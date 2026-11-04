@@ -19,6 +19,7 @@ Parking-domain progress is written into the Session Context under
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import math
 import os
@@ -28,6 +29,7 @@ import traceback
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -47,13 +49,46 @@ import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
+from vln.carla.parking_scenarios import ParkingScenario  # noqa: E402
+from vln.carla.route_arbitration import (  # noqa: E402
+    ApproachContinuationMode,
+)
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
 from vln.client import HostClient  # noqa: E402
+from vln.memory import (  # noqa: E402
+    AgentKernelMemoryClient,
+    ParkingSceneQuery,
+    retrieve_and_inject_experience,
+)
+from vln.nav.binding_recovery import (  # noqa: E402
+    RECOVERY_OCCUPIED,
+    RECOVERY_VACANT,
+    assess_target_occupancy,
+    build_recovery_binding,
+)
+from vln.nav.parking_request import ParkingInstruction  # noqa: E402
+from vln.nav.target_binding import CandidateObservation  # noqa: E402
+from vln.observability.trace import (  # noqa: E402
+    TraceRecorder,
+    configure_recorder,
+    span,
+)
+from vln.session_closure import close_kernel_session  # noqa: E402
 from vln.parking.autonomous import (  # noqa: E402
     authorize_entry,
     approach_state_from_result,
 )
+from vln.parking.goal_understanding import (  # noqa: E402
+    SOURCE_DETERMINISTIC,
+    GoalUnderstandingResult,
+    ParkingGoal,
+    binding_instruction_for_goal,
+    goal_from_parking_instruction,
+    resolve_goal_understanding,
+    taichu_goal_result,
+)
 from vln.parking.session_decision import (  # noqa: E402
+    TaskUnderstandingAction,
     evaluate_task_understanding,
     parse_task_understanding,
     build_task_understanding_prompt,
@@ -74,9 +109,57 @@ GEOMETRY_PROBE = REPO_ROOT / "docs/evidence/carla-07a/geometry_probe.json"
 BINDING_SPAWN = (-5.1, -9.9, 6.7, -75.0)
 STOP_SPEED_MPS = 0.25
 
+DEFAULT_SCENARIO = ParkingScenario(
+    scenario_id="cap08c02_reference_w6",
+    start_node="w6",
+    start_previous_node="w5",
+    start_yaw_deg=-75.0,
+    spawn={
+        "x": BINDING_SPAWN[0],
+        "y": BINDING_SPAWN[1],
+        "z": BINDING_SPAWN[2],
+        "yaw_deg": BINDING_SPAWN[3],
+    },
+    target_bay="bay03",
+    target_slot_node="park_slot",
+    parked_obstacle_bay="bay11",
+    instruction=INSTRUCTION,
+    expected_navigable_approach=("w6", "w7", "w8", "park_entry", "park_slot"),
+    success_conditions=(
+        "PARKING_COMPLETED",
+        "FinalParkingVerifier 30/30",
+        "zero collisions",
+        "Kernel-authorized motion only",
+        "leftover_vln_actors=0",
+    ),
+    description="CAP-08C-02 reference scene",
+)
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _close_kernel_session(
+    host_client,
+    session_id: str,
+    task_id: str,
+    close_reason: str,
+    run_state: dict,
+) -> dict:
+    """Close a Kernel session idempotently and record structured evidence.
+
+    Wrapper around close_kernel_session that passes session01._session_control.
+    """
+
+    return close_kernel_session(
+        host_client,
+        session01._session_control,
+        session_id,
+        task_id,
+        close_reason,
+        run_state,
+    )
 
 
 def _state(session, ego) -> dict:
@@ -110,7 +193,22 @@ def _connection_snapshot(session, ego, label: str) -> dict:
     }
 
 
-def _run_task_understanding(
+def _constraints_text_for_goal(goal: ParkingGoal) -> str:
+    return (
+        f"target_selection={goal.target_selection}; "
+        f"target_bay_id={goal.target_bay_id or 'none'}; "
+        f"occupancy={goal.occupancy}; side={goal.side}; "
+        f"landmark={goal.landmark or 'none'}"
+    )
+
+
+def _fast_path_enabled_for_memory(expected_ids) -> bool:
+    """A Memory experiment validates the first Taichu prompt, not the fast path."""
+
+    return not bool(tuple(expected_ids or ()))
+
+
+def _run_taichu_task_understanding(
     *,
     session,
     ego,
@@ -118,18 +216,49 @@ def _run_task_understanding(
     session_id: str,
     state: dict,
     out_dir: Path,
-) -> dict:
-    parsed = binder.parse_parking_instruction(INSTRUCTION)
-    constraints = (
-        f"target_kind={parsed.target_kind}; occupancy={parsed.occupancy}; "
-        f"side={parsed.side}; landmark={parsed.landmark or 'none'}"
+    instruction: str,
+    fallback_state: dict,
+) -> GoalUnderstandingResult:
+    """The existing multi-view Taichu task-understanding path."""
+
+    attempts = fallback_state["attempts"]
+    try:
+        parsed = binder.parse_parking_instruction(instruction)
+        constraints = (
+            f"target_kind={parsed.target_kind}; occupancy={parsed.occupancy}; "
+            f"side={parsed.side}; landmark={parsed.landmark or 'none'}"
+        )
+        parsed_error = ""
+    except Exception as error:
+        # The deterministic constraint parser is a hard gate in the old chain.
+        # The fast-path prefix lets this instruction reach Taichu; the binding
+        # hand-off stays unavailable unless that parser produced an object.
+        parsed = None
+        constraints = (
+            "unresolved: the deterministic constraint parser did not accept "
+            "this instruction"
+        )
+        parsed_error = f"{type(error).__name__}: {error}"
+    fallback_state["parsed_constraints"] = constraints
+    fallback_state["binding_instruction"] = parsed
+    fallback_state["binding_instruction_error"] = (
+        ""
+        if parsed is not None
+        else f"parking_instruction_unavailable: {parsed_error}"
     )
+
     vehicle = _state(session, ego)
     vehicle_text = (
         f"x={vehicle['x']:.3f}, y={vehicle['y']:.3f}, "
         f"yaw={vehicle['yaw_deg']:.3f} deg, speed={vehicle['speed']:.3f} m/s"
     )
-    attempts = []
+    last_understanding = None
+    last_evaluated = None
+    last_decision = None
+    last_error = None
+    last_model_request_id = None
+    last_model_duration_ms = None
+
     for attempt_index, (name, offset, pitch, yaw, fov) in enumerate(
         session01.GOAL_VIEWS, start=1
     ):
@@ -147,7 +276,7 @@ def _run_task_understanding(
             overlay=False,
         )
         prompt = build_task_understanding_prompt(
-            instruction=INSTRUCTION,
+            instruction=instruction,
             parsed_constraints=constraints,
             vehicle_state=vehicle_text,
         )
@@ -181,10 +310,16 @@ def _run_task_understanding(
                 entry04.CONTEXT_REVISION = client.context_revision_after
             exchange = client.last_exchange
             server_response_id = None
+            model_duration_ms = None
             if exchange is not None:
                 output = exchange.output or {}
                 server = output.get("server_response") or {}
                 server_response_id = server.get("server_response_id")
+                bridge_latency_ms = output.get("bridge_latency_ms")
+                if isinstance(bridge_latency_ms, (int, float)) and not isinstance(
+                    bridge_latency_ms, bool
+                ):
+                    model_duration_ms = float(bridge_latency_ms)
                 request_record.update(
                     {
                         "request_id": exchange.request_id,
@@ -195,63 +330,596 @@ def _run_task_understanding(
                         "context_selection": output.get("context_selection"),
                         "server_response": server,
                         "model": output.get("model"),
+                        "bridge_latency_ms": bridge_latency_ms,
                     }
                 )
+            last_understanding = understanding.to_metadata()
+            last_evaluated = evaluated
+            last_decision = understanding.decision
+            last_model_request_id = server_response_id
+            last_model_duration_ms = model_duration_ms
             attempt = {
                 "attempt": attempt_index,
                 "observation": record,
                 "request": request_record,
                 "raw_output": raw,
                 "server_response_id": server_response_id,
-                "parsed": understanding.to_metadata(),
+                "model_duration_ms": model_duration_ms,
+                "parsed": last_understanding,
                 "evaluated": evaluated,
             }
             attempts.append(attempt)
             if evaluated.get("start_task"):
-                return {
-                    "ok": True,
-                    "parsed_constraints": constraints,
-                    "understanding": understanding.to_metadata(),
-                    "evaluated": evaluated,
-                    "attempts": attempts,
-                    "server_response_id": server_response_id,
-                }
+                fallback_state.update(
+                    understanding=last_understanding,
+                    evaluated=evaluated,
+                    server_response_id=server_response_id,
+                    reasons=[],
+                )
+                goal = (
+                    goal_from_parking_instruction(instruction, parsed)
+                    if parsed is not None
+                    else ParkingGoal(raw_instruction=instruction)
+                )
+                return taichu_goal_result(
+                    instruction=instruction,
+                    decision=TaskUnderstandingAction.START_TASK,
+                    goal=goal,
+                    model_request_id=server_response_id,
+                    model_duration_ms=model_duration_ms,
+                    session_id=session_id,
+                )
             if evaluated.get("safe_stop"):
-                return {
-                    "ok": False,
-                    "safe_stop": True,
-                    "understanding": understanding.to_metadata(),
-                    "evaluated": evaluated,
-                    "attempts": attempts,
-                    "reasons": ["task_understanding_safe_stop"],
-                }
+                fallback_state.update(
+                    understanding=last_understanding,
+                    evaluated=evaluated,
+                    server_response_id=server_response_id,
+                    reasons=["task_understanding_safe_stop"],
+                )
+                return taichu_goal_result(
+                    instruction=instruction,
+                    decision=TaskUnderstandingAction.SAFE_STOP,
+                    goal=None,
+                    model_request_id=server_response_id,
+                    model_duration_ms=model_duration_ms,
+                    session_id=session_id,
+                )
         except HostPlannerError as error:
+            last_error = f"HostPlannerError: {error}"
             request_record["model_error"] = str(error)
             attempts.append(
                 {
                     "attempt": attempt_index,
                     "observation": record,
                     "request": request_record,
-                    "error": f"HostPlannerError: {error}",
+                    "error": last_error,
                 }
             )
         except Exception as error:
-            request_record["error"] = f"{type(error).__name__}: {error}"
+            last_error = f"{type(error).__name__}: {error}"
+            request_record["error"] = last_error
             attempts.append(
                 {
                     "attempt": attempt_index,
                     "observation": record,
                     "request": request_record,
-                    "error": request_record["error"],
+                    "error": last_error,
                     "traceback": traceback.format_exc(),
                 }
             )
-    return {
-        "ok": False,
+    fallback_state.update(
+        understanding=last_understanding,
+        evaluated=last_evaluated,
+        server_response_id=last_model_request_id,
+        reasons=["task_understanding_not_started"],
+    )
+    return taichu_goal_result(
+        instruction=instruction,
+        decision=last_decision,
+        goal=None,
+        error=last_error or "task_understanding_not_started",
+        model_request_id=last_model_request_id,
+        model_duration_ms=last_model_duration_ms,
+        session_id=session_id,
+    )
+
+
+def _run_task_understanding(
+    *,
+    session,
+    ego,
+    host_client,
+    session_id: str,
+    state: dict,
+    out_dir: Path,
+    instruction: str,
+    fast_path_enabled: bool = True,
+    supported_explicit_bay_ids: frozenset[str] | set[str] | tuple[str, ...] = (),
+) -> dict:
+    """Resolve Goal Understanding through the fast path or the Taichu path.
+
+    Both paths return this one dict contract.  The deterministic path performs
+    no image capture, no host call and no Taichu request; it only constructs
+    the Binding input when the current driver can execute the selected target.
+    """
+
+    fallback_state: dict[str, object] = {
+        "attempts": [],
         "understanding": None,
         "evaluated": None,
+        "parsed_constraints": None,
+        "server_response_id": None,
+        "binding_instruction": None,
+        "binding_instruction_error": "",
+        "reasons": [],
+    }
+
+    def _taichu_fallback() -> GoalUnderstandingResult:
+        return _run_taichu_task_understanding(
+            session=session,
+            ego=ego,
+            host_client=host_client,
+            session_id=session_id,
+            state=state,
+            out_dir=out_dir,
+            instruction=instruction,
+            fallback_state=fallback_state,
+        )
+
+    result = resolve_goal_understanding(
+        instruction,
+        taichu_fallback=_taichu_fallback,
+        fast_path_enabled=fast_path_enabled,
+        session_id=session_id,
+    )
+
+    binding_instruction = None
+    binding_error: str = cast(
+        str, fallback_state.get("binding_instruction_error") or ""
+    )
+    if result.complete and result.goal is not None:
+        gated, gate_reason = binding_instruction_for_goal(
+            result.goal,
+            supported_explicit_bay_ids=supported_explicit_bay_ids,
+        )
+        if gated is None:
+            binding_error = gate_reason
+        else:
+            candidate = fallback_state.get("binding_instruction")
+            binding_instruction = (
+                cast(ParkingInstruction, candidate)
+                if candidate is not None
+                else gated
+            )
+            binding_error = ""
+    elif not binding_error:
+        binding_error = "goal_incomplete"
+
+    if result.source == SOURCE_DETERMINISTIC:
+        fallback_state["understanding"] = result.to_metadata()
+        fallback_state["evaluated"] = {
+            "valid": result.complete,
+            "start_task": result.complete,
+            "request_observation": False,
+            "safe_stop": False,
+            "checks": {"goal_complete": result.complete},
+            "reasons": [] if result.complete else list(result.unresolved_fields),
+            "decision": result.decision,
+        }
+        if result.goal is not None:
+            fallback_state["parsed_constraints"] = _constraints_text_for_goal(
+                result.goal
+            )
+    elif fallback_state.get("understanding") is None:
+        fallback_state["understanding"] = result.to_metadata()
+
+    reasons = list(
+        cast(tuple[str, ...], fallback_state.get("reasons") or ())
+    )
+    if result.error and not reasons:
+        reasons.append(result.error)
+    if (
+        not reasons
+        and binding_error
+        and result.complete
+        and result.decision == TaskUnderstandingAction.START_TASK
+    ):
+        reasons.append(binding_error)
+
+    return {
+        "ok": (
+            result.complete
+            and result.decision == TaskUnderstandingAction.START_TASK
+            and result.error is None
+        ),
+        "source": result.source,
+        "complete": result.complete,
+        "goal": None if result.goal is None else result.goal.to_metadata(),
+        "goal_understanding": result.to_metadata(),
+        "fallback_reason": result.fallback_reason,
+        "duration_ms": result.duration_ms,
+        "taichu_called": result.taichu_called,
+        "trace_metadata": result.to_trace_metadata(),
+        "fast_path_enabled": fast_path_enabled,
+        "attempts": fallback_state["attempts"],
+        "understanding": fallback_state["understanding"],
+        "evaluated": fallback_state["evaluated"],
+        "parsed_constraints": fallback_state["parsed_constraints"],
+        "server_response_id": fallback_state.get("server_response_id"),
+        "reasons": reasons,
+        "binding_instruction_error": binding_error,
+        "binding_instruction_metadata": (
+            None
+            if binding_instruction is None
+            else binding_instruction.to_metadata()
+        ),
+        "_binding_instruction": binding_instruction,
+    }
+
+
+# The former (0, 0, 3.6) overhead view sits above this low car-park ceiling:
+# it was rejected as NEAR_BLACK/LOW_VALID_PIXELS and its bay corners fell out of
+# frame, so it could never contribute identity or occupancy evidence.  The
+# high recovery view below stays under the ceiling, is geometrically
+# independent from the normal high views (>0.5 m and >8 deg), and was measured
+# at 0.03 critical LOS occlusion with all four bay corners in frame.
+RECOVERY_VIEWS = (
+    ("v1_volume", (2.4, 0.0, 1.6), -20.0, -55.0, 110.0),
+    ("v_high_recovery", (2.4, 1.0, 2.8), -22.0, -50.0, 110.0),
+    ("left_volume", (1.0, 2.0, 2.0), -20.0, -60.0, 110.0),
+)
+RECOVERY_TARGET_BAY = "bay03"
+RECOVERY_TARGET_SLOT = "park_slot"
+RECOVERY_MAX_VIEWS = 3
+RECOVERY_MIN_AGREEING_VACANT = 2
+
+
+def _run_binding_recovery(
+    *,
+    session,
+    ego,
+    out_dir: Path,
+    parsed_instruction,
+    normal_attempts: list,
+    normal_evidence: list,
+    normal_identities: list,
+    max_views: int = RECOVERY_MAX_VIEWS,
+    min_agreeing_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
+) -> dict:
+    """Bounded target-only re-observation under one unified assessment.
+
+    Ordinary multi-bay evidence is never discarded: every recovery view is
+    added to the same evidence set, and the assessment applies the same
+    identity, quality, visibility and conflict rules to both sources.
+    Camera-only observation performs no vehicle motion.
+    """
+
+    backend = ZDTaichuServerBackend(
+        max_new_tokens=1024,
+        timeout=240.0,
+        temperature=0.0,
+        enable_thinking=True,
+    )
+    recovery_evidence = []
+    recovery_identities = []
+    observation_records = []
+    attempts = []
+    assessment = None
+    for index, (viewpoint, offset, pitch, yaw, fov) in enumerate(RECOVERY_VIEWS):
+        if index >= max_views:
+            break
+        name = f"recovery_{index:02d}_{viewpoint}"
+        item, identity, record = binder.run_target_occupancy_observation(
+            session,
+            ego,
+            target_bay_id=RECOVERY_TARGET_BAY,
+            request=parsed_instruction,
+            backend=backend,
+            out_dir=out_dir,
+            name=name,
+            viewpoint=viewpoint,
+            fov=fov,
+            camera_offset=offset,
+            camera_pitch=pitch,
+            camera_yaw=yaw,
+        )
+        recovery_evidence.append(item)
+        recovery_identities.append(identity)
+        observation_records.append(record)
+        combined = list(normal_evidence) + recovery_evidence
+        combined_identities = list(normal_identities) + recovery_identities
+        current_frame = max(entry.frame_id for entry in combined)
+        with span(
+            "binding.assessment",
+            metadata={
+                "phase": "recovery",
+                "evidence_count": len(combined),
+                "min_views": min_agreeing_vacant,
+            },
+        ) as assessment_span:
+            assessment = assess_target_occupancy(
+                combined,
+                target_bay_id=RECOVERY_TARGET_BAY,
+                target_slot_node_id=RECOVERY_TARGET_SLOT,
+                identity_observations=combined_identities,
+                current_frame=current_frame,
+                min_views=min_agreeing_vacant,
+                max_frame_age=300,
+            )
+            assessment_span.set(
+                occupancy=assessment.occupancy,
+                sufficient=assessment.sufficient,
+                decision_code=assessment.decision_code,
+                accepted=assessment.accepted_count,
+                excluded=assessment.excluded_count,
+            )
+        attempts.append(
+            {
+                "attempt": len(normal_attempts) + index + 1,
+                "view": viewpoint,
+                "stage": "TARGET_ONLY_VOLUME",
+                "frame_id": item.frame_id,
+                "image_ref": item.image_ref,
+                "image_sha256": item.image_sha256,
+                "target_visibility": item.target_visibility,
+                "occupancy": item.occupancy,
+                "acceptance_status": item.acceptance_status,
+                "exclusion_reasons": list(item.exclusion_reasons),
+                "occlusion_verified": bool(
+                    (item.occlusion_metrics or {}).get("verified")
+                ),
+                "critical_occluded_ratio": (
+                    (item.occlusion_metrics or {}).get(
+                        "critical_occluded_ratio"
+                    )
+                ),
+                "boundary_occluded_ratio": (
+                    (item.occlusion_metrics or {}).get(
+                        "boundary_occluded_ratio"
+                    )
+                ),
+                "identity": identity.to_metadata(),
+                "evidence": item.to_metadata(),
+                "assessment": assessment.to_metadata(),
+            }
+        )
+    if assessment is None:
+        with span(
+            "binding.assessment",
+            metadata={
+                "phase": "recovery_fallback",
+                "evidence_count": len(normal_evidence),
+                "min_views": min_agreeing_vacant,
+            },
+        ) as assessment_span:
+            assessment = assess_target_occupancy(
+                list(normal_evidence),
+                target_bay_id=RECOVERY_TARGET_BAY,
+                target_slot_node_id=RECOVERY_TARGET_SLOT,
+                identity_observations=list(normal_identities),
+                min_views=min_agreeing_vacant,
+            )
+            assessment_span.set(
+                occupancy=assessment.occupancy,
+                sufficient=assessment.sufficient,
+                decision_code=assessment.decision_code,
+                accepted=assessment.accepted_count,
+                excluded=assessment.excluded_count,
+            )
+
+    chosen_identity = next(
+        (
+            identity
+            for identity in recovery_identities
+            if identity.all_corners_in_frame
+            and math.isfinite(identity.bearing_deg)
+            and math.isfinite(identity.distance_m)
+        ),
+        None,
+    )
+    if chosen_identity is None:
+        chosen_identity = next(
+            (
+                identity
+                for identity in normal_identities
+                if identity.all_corners_in_frame
+                and math.isfinite(identity.bearing_deg)
+                and math.isfinite(identity.distance_m)
+            ),
+            None,
+        )
+    candidate = CandidateObservation(
+        label="A",
+        bay_id=RECOVERY_TARGET_BAY,
+        slot_node_id=RECOVERY_TARGET_SLOT,
+        occupancy=(
+            "vacant"
+            if assessment.occupancy == RECOVERY_VACANT
+            else "unknown"
+        ),
+        visible=True,
+        side=chosen_identity.side if chosen_identity is not None else "LEFT",
+        bearing_deg=(
+            chosen_identity.bearing_deg if chosen_identity is not None else 0.0
+        ),
+        distance_m=(
+            chosen_identity.distance_m if chosen_identity is not None else 0.0
+        ),
+        image_bbox=chosen_identity.image_bbox if chosen_identity is not None else None,
+    )
+    all_identities = list(normal_identities) + recovery_identities
+    all_evidence = list(normal_evidence) + recovery_evidence
+    recovery_evidence_payload = {
+        "schema": "vln.cap10b01b.binding_recovery.v1",
+        "target_bay_id": RECOVERY_TARGET_BAY,
+        "target_slot_node_id": RECOVERY_TARGET_SLOT,
+        "recovery_budget": max_views,
+        "views_attempted": len(attempts),
+        "normal_binding_attempts": len(normal_attempts),
+        "normal_evidence_count": len(normal_evidence),
+        "recovery_evidence_count": len(recovery_evidence),
+        "identity_observations": [
+            identity.to_metadata() for identity in all_identities
+        ],
+        "observations": [item.to_metadata() for item in all_evidence],
+        "assessment": assessment.to_metadata(),
+        "observation_records": observation_records,
+    }
+    binding = build_recovery_binding(
+        parsed_instruction,
+        target_bay_id=RECOVERY_TARGET_BAY,
+        target_slot_node_id=RECOVERY_TARGET_SLOT,
+        assessment=assessment,
+        candidate=candidate,
+        round_index=len(normal_attempts),
+        evidence=recovery_evidence_payload,
+    )
+    status = (
+        "RECOVERED"
+        if binding.executable
+        else "REFUSED_OCCUPIED"
+        if assessment.occupancy == RECOVERY_OCCUPIED
+        else "SAFE_STOP"
+    )
+    summary = {
+        "schema": "vln.cap10b01b.binding_recovery_summary.v1",
+        "status": status,
+        "decision_code": assessment.decision_code,
+        "target_bay_id": RECOVERY_TARGET_BAY,
+        "target_slot_node_id": RECOVERY_TARGET_SLOT,
+        "budget": max_views,
+        "normal_binding_attempts": len(normal_attempts),
+        "normal_evidence_count": len(normal_evidence),
+        "recovery_evidence_count": len(recovery_evidence),
+        "normal_binding_results": [
+            {
+                "attempt": attempt.get("attempt"),
+                "view": attempt.get("view"),
+                "status": (attempt.get("binding") or {}).get("status"),
+                "bay_id": (attempt.get("binding") or {}).get("bay_id"),
+            }
+            for attempt in normal_attempts
+        ],
+        "attempts": [
+            {
+                key: attempt[key]
+                for key in (
+                    "attempt",
+                    "view",
+                    "stage",
+                    "frame_id",
+                    "image_ref",
+                    "image_sha256",
+                    "target_visibility",
+                    "occupancy",
+                    "acceptance_status",
+                    "exclusion_reasons",
+                    "occlusion_verified",
+                    "critical_occluded_ratio",
+                    "boundary_occluded_ratio",
+                )
+            }
+            for attempt in attempts
+        ],
+        "identity": [identity.to_metadata() for identity in all_identities],
+        "assessment": assessment.to_metadata(),
+        "binding": binding.to_metadata(),
+        "reasons": list(assessment.reasons),
+    }
+    context_summary = {
+        "schema": "vln.cap10b01b.binding_recovery_context.v1",
+        "status": status,
+        "decision_code": assessment.decision_code,
+        "target_bay_id": RECOVERY_TARGET_BAY,
+        "target_slot_node_id": RECOVERY_TARGET_SLOT,
+        "budget": max_views,
+        "normal_binding_attempts": len(normal_attempts),
+        "normal_evidence_count": len(normal_evidence),
+        "recovery_evidence_count": len(recovery_evidence),
+        "attempts": [
+            {
+                key: attempt[key]
+                for key in (
+                    "attempt",
+                    "view",
+                    "frame_id",
+                    "occupancy",
+                    "acceptance_status",
+                    "target_visibility",
+                )
+            }
+            for attempt in attempts
+        ],
+        "assessment": assessment.to_summary(),
+        "binding": {
+            "status": binding.status,
+            "bay_id": binding.bay_id,
+            "slot_node_id": binding.slot_node_id,
+            "reason": binding.reason,
+        },
+        "reasons": list(assessment.reasons),
+        "evidence_assessment_path": str(
+            out_dir / "evidence_assessment.json"
+        ),
+    }
+    session01._write_json(out_dir / "recovery.json", recovery_evidence_payload)
+    session01._write_json(
+        out_dir / "evidence_assessment.json", assessment.to_metadata()
+    )
+    session01._write_json(
+        out_dir / "all_evidence.json",
+        {
+            "schema": "vln.cap10b01b.all_evidence.v1",
+            "target_bay_id": RECOVERY_TARGET_BAY,
+            "target_slot_node_id": RECOVERY_TARGET_SLOT,
+            "normal_evidence": [
+                item.to_metadata() for item in normal_evidence
+            ],
+            "recovery_evidence": [
+                item.to_metadata() for item in recovery_evidence
+            ],
+            "identity_observations": [
+                identity.to_metadata() for identity in all_identities
+            ],
+        },
+    )
+    session01._write_json(
+        out_dir / "recovery_assessment.json", assessment.to_metadata()
+    )
+    session01._write_json(out_dir / "recovery_summary.json", summary)
+    record = {
+        "round_index": len(normal_attempts),
+        "timestamp": _utc_now(),
+        "instruction": parsed_instruction.raw,
+        "request": parsed_instruction.to_metadata(),
+        "binding": binding.to_metadata(),
+        "model_text": (
+            recovery_evidence[-1].model_text if recovery_evidence else ""
+        ),
+        "recovery": summary,
+        "assessment": assessment.to_metadata(),
+        "recovery_observations": observation_records,
+    }
+    binding_path = None
+    if binding.executable:
+        binding_path = out_dir / "binding.json"
+        session01._write_json(binding_path, binding.to_metadata())
+        session01._write_json(out_dir / "binding_round.json", record)
+    return {
+        "ok": binding.executable,
+        "binding": binding,
+        "binding_metadata": binding.to_metadata(),
+        "binding_path": str(binding_path) if binding_path else None,
+        "record": record,
         "attempts": attempts,
-        "reasons": ["task_understanding_not_started"],
+        "summary": summary,
+        "context_summary": context_summary,
+        "assessment": assessment,
+        "reason": (
+            "unified evidence recovery bound bay03/park_slot"
+            if binding.executable
+            else "unified evidence recovery did not bind bay03/park_slot"
+        ),
     }
 
 
@@ -261,23 +929,37 @@ def _run_binding(
     ego,
     out_dir: Path,
     parsed_instruction,
+    recovery_max_views: int = RECOVERY_MAX_VIEWS,
+    recovery_min_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
 ) -> dict:
-    """Bounded real-image binding attempts.
+    """Bounded real-image binding with one cross-source occupancy assessment.
 
-    The model is re-observed from several independent real camera views if the
-    first view is ambiguous or identifies the wrong bay. No occupancy or bay is
-    fabricated; the first real observation that correctly binds bay03/park_slot
-    is accepted, otherwise the caller must safe-stop.
+    Every ordinary binding round becomes TargetOccupancyEvidence. A normal
+    bay03 binding is accepted only when the unified assessment has enough
+    independent VACANT evidence. Otherwise bounded target-only recovery views
+    are added to the same evidence set and the final assessment decides.
     """
 
+    # Clear high views run first.  A deep bay next to an occupied bay is
+    # physically occluded from the low views; those views cannot prove VACANT
+    # but can still veto with a model OCCUPIED answer.  The two high views are
+    # 0.02-0.03 critical LOS occlusion at the valid w7 start and see the whole
+    # bay, so the formal two-independent-VACANT contract can be met before the
+    # occluded low views are asked for a judgement.  At w6 the high views are
+    # still occluded and all views are excluded, preserving the safe refusal.
     views = (
+        ("v_high", (2.4, 0.0, 2.8), -25.0, -55.0, 100.0),
+        ("v_high_oblique", (2.4, 2.0, 2.8), -25.0, -55.0, 100.0),
         ("v1", (2.4, 0.0, 1.6), -20.0, -55.0, 110.0),
         ("v_left", (1.0, 2.0, 2.0), -20.0, -60.0, 110.0),
         ("v_left2", (0.0, 3.0, 2.0), -15.0, -55.0, 100.0),
-        ("v_high", (2.4, 0.0, 2.8), -25.0, -55.0, 100.0),
     )
     attempts = []
+    normal_evidence = []
+    normal_identities = []
+    normal_assessment = None
     selected = None
+    bay03_candidate = None
     for index, (name, offset, pitch, yaw, fov) in enumerate(views):
         backend = ZDTaichuServerBackend(
             max_new_tokens=1024,
@@ -311,7 +993,27 @@ def _run_binding(
             "model_text": record.get("model_text"),
             "overlay": record.get("overlay_png"),
             "raw_image": (record.get("camera") or {}).get("raw_png"),
+            "frame_id": (record.get("camera") or {}).get("image_frame"),
+            "timestamp": record.get("timestamp"),
+            "image_sha256": record.get("overlay_png_sha256"),
+            "raw_image_sha256": (record.get("camera") or {}).get(
+                "raw_png_sha256"
+            ),
+            "candidate_quality": record.get("candidate_quality"),
         }
+        built = binder.build_normal_binding_evidence(
+            record,
+            attempt_index=index + 1,
+            view=name,
+            target_bay_id="bay03",
+            target_slot_node_id="park_slot",
+        )
+        if built is not None:
+            evidence, identity = built
+            normal_evidence.append(evidence)
+            normal_identities.append(identity)
+            attempt["evidence"] = evidence.to_metadata()
+            attempt["identity"] = identity.to_metadata()
         attempts.append(attempt)
         if (
             binding.status == "bound"
@@ -319,12 +1021,84 @@ def _run_binding(
             and binding.bay_id == "bay03"
             and binding.slot_node_id == "park_slot"
         ):
-            selected = (binding, record, attempt)
-            break
+            bay03_candidate = (binding, record, attempt)
+        if normal_evidence:
+            with span(
+                "binding.assessment",
+                metadata={
+                    "phase": "normal",
+                    "evidence_count": len(normal_evidence),
+                    "min_views": recovery_min_vacant,
+                },
+            ) as assessment_span:
+                normal_assessment = assess_target_occupancy(
+                    normal_evidence,
+                    target_bay_id="bay03",
+                    target_slot_node_id="park_slot",
+                    identity_observations=normal_identities,
+                    current_frame=max(item.frame_id for item in normal_evidence),
+                    min_views=recovery_min_vacant,
+                    max_frame_age=300,
+                )
+                assessment_span.set(
+                    occupancy=normal_assessment.occupancy,
+                    sufficient=normal_assessment.sufficient,
+                    decision_code=normal_assessment.decision_code,
+                    accepted=normal_assessment.accepted_count,
+                    excluded=normal_assessment.excluded_count,
+                )
+            attempt["assessment"] = normal_assessment.to_metadata()
+            if (
+                normal_assessment.occupancy == RECOVERY_VACANT
+                and normal_assessment.sufficient
+                and bay03_candidate is not None
+            ):
+                selected = bay03_candidate
+                break
+    recovery = None
+    final_assessment = normal_assessment
+    if selected is None:
+        recovery = _run_binding_recovery(
+            session=session,
+            ego=ego,
+            out_dir=out_dir,
+            parsed_instruction=parsed_instruction,
+            normal_attempts=attempts,
+            normal_evidence=normal_evidence,
+            normal_identities=normal_identities,
+            max_views=recovery_max_views,
+            min_agreeing_vacant=recovery_min_vacant,
+        )
+        attempts.extend(recovery["attempts"])
+        final_assessment = recovery["assessment"]
+        if recovery["ok"]:
+            selected = (
+                recovery["binding"],
+                recovery["record"],
+                recovery["attempts"][-1],
+            )
     session01._write_json(
-        out_dir / "binding_attempts.json", {"attempts": attempts}
+        out_dir / "binding_attempts.json",
+        {
+            "attempts": attempts,
+            "recovery": None if recovery is None else recovery["summary"],
+            "normal_assessment": (
+                None
+                if normal_assessment is None
+                else normal_assessment.to_metadata()
+            ),
+            "final_assessment": (
+                None
+                if final_assessment is None
+                else final_assessment.to_metadata()
+            ),
+        },
     )
     if selected is None:
+        refused = (
+            final_assessment is not None
+            and final_assessment.occupancy == RECOVERY_OCCUPIED
+        )
         return {
             "ok": False,
             "binding": None,
@@ -332,9 +1106,47 @@ def _run_binding(
             "binding_path": None,
             "record": None,
             "attempts": attempts,
-            "reason": "no real binding attempt selected bay03/park_slot",
+            "recovery": None if recovery is None else recovery["summary"],
+            "recovery_context": (
+                None if recovery is None else recovery["context_summary"]
+            ),
+            "assessment": (
+                None
+                if final_assessment is None
+                else final_assessment.to_metadata()
+            ),
+            "assessment_summary": (
+                None
+                if final_assessment is None
+                else final_assessment.to_summary()
+            ),
+            "normal_assessment": (
+                None
+                if normal_assessment is None
+                else normal_assessment.to_metadata()
+            ),
+            "normal_assessment_summary": (
+                None
+                if normal_assessment is None
+                else normal_assessment.to_summary()
+            ),
+            "reason": (
+                "unified occupancy evidence refused bay03/park_slot"
+                if refused
+                else "unified occupancy evidence did not bind bay03/park_slot"
+            ),
         }
     binding, record, attempt = selected
+    if recovery is None and final_assessment is not None:
+        binding = replace(
+            binding,
+            evidence={
+                **(binding.evidence or {}),
+                "evidence_source": "NORMAL_BINDING",
+                "target_occupancy_assessment": final_assessment.to_metadata(),
+            },
+        )
+        attempt["binding"] = binding.to_metadata()
     binding_path = out_dir / "binding.json"
     session01._write_json(binding_path, binding.to_metadata())
     session01._write_json(out_dir / "binding_round.json", record)
@@ -345,9 +1157,38 @@ def _run_binding(
         "binding_path": str(binding_path),
         "record": record,
         "attempts": attempts,
-        "selected_attempt": attempt["attempt"],
-        "selected_view": attempt["view"],
+        "recovery": None if recovery is None else recovery["summary"],
+        "recovery_context": (
+            None if recovery is None else recovery["context_summary"]
+        ),
+        "assessment": (
+            None if final_assessment is None else final_assessment.to_metadata()
+        ),
+        "assessment_summary": (
+            None if final_assessment is None else final_assessment.to_summary()
+        ),
+        "normal_assessment": (
+            None
+            if normal_assessment is None
+            else normal_assessment.to_metadata()
+        ),
+        "normal_assessment_summary": (
+            None
+            if normal_assessment is None
+            else normal_assessment.to_summary()
+        ),
+        "selected_attempt": attempt.get("attempt"),
+        "selected_view": attempt.get("view"),
     }
+
+
+def _approach_instruction_text(instruction: str) -> str:
+    if any("\u4e00" <= char <= "\u9fff" for char in instruction):
+        return instruction + "。本次只需安全接近目标车位，不要进入车位泊车。"
+    return (
+        instruction
+        + " Only approach the target bay safely; do not enter the bay or park."
+    )
 
 
 def _run_approach(
@@ -359,22 +1200,25 @@ def _run_approach(
     session_id: str,
     binding_path: str,
     out_dir: Path,
+    scenario,
+    instruction: str,
+    approach_continuation: str,
 ) -> dict:
     argv = [
         "--scenario", "carpark_parking",
         "--host", "127.0.0.1",
         "--port", "2000",
-        "--start-node", "w6",
-        "--start-previous-node", "w5",
-        "--start-yaw-deg", "-75.0",
+        "--start-node", scenario.start_node,
+        "--start-previous-node", scenario.start_previous_node,
+        "--start-yaw-deg", str(scenario.start_yaw_deg),
         "--target-binding-json", binding_path,
-        "--parking-instruction", INSTRUCTION,
+        "--parking-instruction", instruction,
         "--target-approach-only",
         "--task-id", TASK_ID,
         "--task-label", "M1-VLN-AVP-CAP-08C-02",
         "--target-id", "bay03",
         "--run-prefix", "cap08c02-approach",
-        "--instruction", INSTRUCTION + "。本次只需安全接近目标车位，不要进入车位泊车。",
+        "--instruction", _approach_instruction_text(instruction),
         "--targets", "B1",
         "--output-dir", str(out_dir),
         "--kernel-host", str(KERNEL_HOST),
@@ -384,6 +1228,7 @@ def _run_approach(
         "--max-recovery-attempts", "1",
         "--max-new-tokens", "4096",
         "--timeout", "240",
+        "--approach-continuation", approach_continuation,
     ]
     runtime = {
         "session": session,
@@ -494,9 +1339,69 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     parser.add_argument(
         "--session-id", default=f"{TASK_ID}-s1-{int(time.time())}"
     )
+    parser.add_argument("--scenario-config", default=None)
+    parser.add_argument(
+        "--instruction",
+        default=None,
+        help="override scenario.instruction for Goal Understanding",
+    )
+    parser.add_argument(
+        "--binding-recovery-max-views", type=int, default=RECOVERY_MAX_VIEWS
+    )
+    parser.add_argument(
+        "--binding-recovery-min-vacant",
+        type=int,
+        default=RECOVERY_MIN_AGREEING_VACANT,
+    )
+    parser.add_argument("--memory-enabled", action="store_true", default=False)
+    parser.add_argument("--memory-db", default=None)
+    parser.add_argument(
+        "--approach-continuation",
+        choices=ApproachContinuationMode.ALL,
+        default=ApproachContinuationMode.BASELINE,
+        help=(
+            "A/B arm for the live Approach segment budget; passed through to "
+            "carla_vln_navigate.py unchanged"
+        ),
+    )
+    parser.add_argument(
+        "--experiment-group",
+        choices=("baseline", "memory_assisted"),
+        default=None,
+    )
     args = parser.parse_args(argv)
 
+    if args.experiment_group == "baseline" and args.memory_enabled:
+        raise SystemExit("baseline group cannot enable memory")
+    if args.experiment_group == "memory_assisted" and not args.memory_enabled:
+        raise SystemExit("memory_assisted group requires --memory-enabled")
+    if args.memory_enabled and not args.memory_db:
+        raise SystemExit("--memory-enabled requires --memory-db")
+    experiment_group = args.experiment_group or (
+        "memory_assisted" if args.memory_enabled else "baseline"
+    )
+    scenario = (
+        ParkingScenario.from_path(args.scenario_config)
+        if args.scenario_config
+        else DEFAULT_SCENARIO
+    )
+    instruction = (args.instruction or scenario.instruction).strip()
+    if not instruction:
+        raise SystemExit("--instruction must be non-blank")
+    if not (
+        2
+        <= args.binding_recovery_min_vacant
+        <= args.binding_recovery_max_views
+        <= RECOVERY_MAX_VIEWS
+    ):
+        raise SystemExit(
+            "binding recovery budget must satisfy "
+            "2 <= min_vacant <= max_views <= "
+            f"{RECOVERY_MAX_VIEWS}"
+        )
+
     output = Path(args.output_dir)
+    memory_dir = output / "memory"
     binding_dir = output / "target_binding"
     task_dir = output / "goal_understanding"
     approach_dir = output / "approach"
@@ -514,8 +1419,19 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         entry_dir,
         refine_dir,
         final_dir,
+        memory_dir,
     ):
         path.mkdir(parents=True, exist_ok=True)
+
+    trace_recorder = TraceRecorder(
+        output / "trace.jsonl",
+        session_id=args.session_id,
+        trace_id=os.environ.get("VLN_TRACE_ID") or None,
+        producer="live_parking",
+    )
+    configure_recorder(trace_recorder)
+    os.environ.update(trace_recorder.export_env())
+    atexit.register(trace_recorder.close)
 
     host_exe = Path(args.kernel_host).resolve()
     if not (host_exe.is_file() and os.access(host_exe, os.X_OK)):
@@ -524,8 +1440,17 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     result: dict = {
         "schema": "vln.cap08c02.live_parking.v1",
         "task_id": TASK_ID,
+        "scenario_id": scenario.scenario_id,
+        "scenario_config": scenario.to_dict(),
+        "scenario_config_hash": scenario.config_hash,
+        "start_node": scenario.start_node,
         "session_id": args.session_id,
-        "user_instruction": INSTRUCTION,
+        "experiment_group": experiment_group,
+        "approach_continuation": args.approach_continuation,
+        "memory_enabled": bool(args.memory_enabled),
+        "memory": None,
+        "experiment_status": None,
+        "user_instruction": instruction,
         "started_utc": started,
         "git": entry04._git_state(),
         "host": session01._host_evidence(host_exe),
@@ -536,10 +1461,29 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "connections": [],
         "error": None,
     }
+    root_span = span(
+        "task.e2e",
+        session_id=args.session_id,
+        metadata={
+            "scenario_id": scenario.scenario_id,
+            "scenario_config_hash": scenario.config_hash,
+            "start_node": scenario.start_node,
+            "target_bay": scenario.target_bay,
+            "target_slot_node": scenario.target_slot_node,
+            "instruction": instruction,
+            "kernel_host": str(host_exe),
+            "model": {
+                "max_new_tokens": args.max_new_tokens,
+                "enable_thinking": bool(args.enable_thinking),
+                "temperature": 0.0,
+                "endpoint": "http://127.0.0.1:8100/v1/chat/completions",
+            },
+        },
+    )
 
     state: dict = {
         "session_id": args.session_id,
-        "instruction": INSTRUCTION,
+        "instruction": instruction,
         "target": {
             "bay_id": None,
             "slot_node_id": None,
@@ -551,6 +1495,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "stage_results": {},
         "goal_understanding": None,
         "target_binding": None,
+        "binding_recovery": None,
+        "target_occupancy_assessment": None,
         "approach": None,
         "target_verification": None,
         "alignment": None,
@@ -684,13 +1630,25 @@ def main(argv: list[str] | None = None, demo=None) -> int:
 
         refine_kwargs = dict(kwargs)
         refine_kwargs.pop("out_dir", None)
-        outcome = refine05._callback(out_dir=refine_dir, **refine_kwargs)
-        refine_result = outcome.get("result") or {}
+        with span(
+            "stage.POSE_REFINEMENT",
+            metadata={"entry_completed": True},
+        ) as stage_span:
+            outcome = refine05._callback(out_dir=refine_dir, **refine_kwargs)
+            refine_result = outcome.get("result") or {}
+            refine_ok = bool(
+                outcome.get("status") == "PASS"
+                and refine_result.get("parking_pose_ready") is True
+            )
+            stage_span.set(
+                status=outcome.get("status"),
+                decision=outcome.get("decision"),
+                parking_pose_ready=refine_result.get("parking_pose_ready"),
+                kernel_executions=refine_result.get("kernel_executions"),
+                rounds=len(refine_result.get("rounds") or ()),
+            )
+            stage_span.set_status("ok" if refine_ok else "error")
         run_state["refinement"] = outcome
-        refine_ok = bool(
-            outcome.get("status") == "PASS"
-            and refine_result.get("parking_pose_ready") is True
-        )
         state["stage_results"]["POSE_REFINEMENT"] = {
             "ok": refine_ok,
             "decision": outcome.get("decision"),
@@ -733,7 +1691,22 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             host_client=host_client,
         )
 
-        final = final06._run_final_verification(kwargs, outcome, final_dir)
+        with span(
+            "stage.FINAL_VERIFICATION",
+            metadata={"parking_pose_ready": refine_ok},
+        ) as stage_span:
+            final = final06._run_final_verification(kwargs, outcome, final_dir)
+            stage_span.set(
+                verifier_decision=(final.get("verifier") or {}).get("decision"),
+                gate_decision=(final.get("gate") or {}).get("decision"),
+                final_parking_verified=final.get("final_parking_verified"),
+                parking_completed=(final.get("gate") or {}).get(
+                    "parking_completed"
+                ),
+            )
+            stage_span.set_status(
+                "ok" if final.get("final_parking_verified") else "error"
+            )
         run_state["final"] = final
         session01._write_json(final_dir / "session_final.json", final)
         verifier = final.get("verifier") or {}
@@ -751,7 +1724,18 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "ok": bool(final.get("final_parking_verified")),
             "verifier": state["final_verification"],
         }
-        composite = session01._composite_completion_decision(final)
+        with span(
+            "stage.COMPLETION",
+            metadata={"source": "final_parking_verifier"},
+        ) as stage_span:
+            composite = session01._composite_completion_decision(final)
+            stage_span.set(
+                composite=composite,
+                parking_completed=(
+                    None if composite is None else composite.get("parking_completed")
+                ),
+            )
+            stage_span.set_status("ok" if composite is not None else "error")
         state["completion_gate"] = composite
         state["stage_results"]["COMPLETION"] = {
             "ok": composite is not None,
@@ -791,27 +1775,30 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 host_client=host_client,
             )
 
-        run_state["session"]["get"] = session01._session_control(
-            host_client,
-            "session.get",
-            {"session_id": args.session_id},
-            f"{TASK_ID}-session-get",
-            session_id=args.session_id,
-        )
-        run_state["session"]["close"] = session01._session_control(
-            host_client,
-            "session.close",
-            {"session_id": args.session_id},
-            f"{TASK_ID}-session-close",
-            session_id=args.session_id,
-        )
-        run_state["session"]["get_after_close"] = session01._session_control(
-            host_client,
-            "session.get",
-            {"session_id": args.session_id},
-            f"{TASK_ID}-session-get-after-close",
-            session_id=args.session_id,
-        )
+        if not run_state.get("_session_closed"):
+            if state.get("current_stage") == "COMPLETED" and (
+                (state.get("completion_gate") or {}).get("parking_completed") is True
+            ):
+                success_reason = "SUCCESS"
+            elif run_state.get("failure"):
+                last_stage = state.get("current_stage")
+                stage_result = (state.get("stage_results") or {}).get(last_stage) or {}
+                stage_status = stage_result.get("status")
+                if stage_status in ("safe_stop", "blocked"):
+                    success_reason = "SAFETY_STOP"
+                else:
+                    success_reason = "FAILURE"
+            else:
+                success_reason = "FAILURE"
+            closure = _close_kernel_session(
+                host_client,
+                args.session_id,
+                TASK_ID,
+                success_reason,
+                run_state,
+            )
+            run_state["session_closure"] = closure
+            run_state["_session_closed"] = True
 
     bridge_state = None
     bridge = None
@@ -819,16 +1806,23 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     session = None
     ego = None
     entry_started = False
+    lifecycle_span = None
     old_env = {}
     try:
-        bridge_state = bridge_runner._start_planner_bridge(
-            args.python,
-            max_new_tokens=args.max_new_tokens,
-            model_timeout=args.model_timeout,
-            enable_thinking=bool(args.enable_thinking),
-            log_path=output / "planner_bridge_stderr.log",
-            cwd=REPO_ROOT,
-        )
+        with span("planner_bridge.start") as item:
+            bridge_state = bridge_runner._start_planner_bridge(
+                args.python,
+                max_new_tokens=args.max_new_tokens,
+                model_timeout=args.model_timeout,
+                enable_thinking=bool(args.enable_thinking),
+                log_path=output / "planner_bridge_stderr.log",
+                cwd=REPO_ROOT,
+            )
+            item.set(
+                endpoint=bridge_state["endpoint"],
+                ready=bridge_state["ready"],
+                log_path=bridge_state["log_path"],
+            )
         result["planner_bridge"] = {
             "endpoint": bridge_state["endpoint"],
             "ready": bridge_state["ready"],
@@ -848,34 +1842,63 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         }
         os.environ.update(env)
 
-        session = nav01b.Session(
-            args.host, args.port, str(output), map_name="UndergroundCarPark"
-        )
-        leftovers = leftover_actors(session.world)
-        if leftovers:
-            raise RuntimeError(
-                "world already contains vln_ actors; refusing to run the live "
-                "parking task on an unknown scene"
+        with span(
+            "carla.session_setup",
+            metadata={"scenario_id": scenario.scenario_id},
+        ) as setup_span:
+            session = nav01b.Session(
+                args.host, args.port, str(output), map_name="UndergroundCarPark"
             )
-        ego = session.spawn_vehicle(
-            nav01e.EGO_ROLE,
-            BINDING_SPAWN[0],
-            BINDING_SPAWN[1],
-            BINDING_SPAWN[2],
-            BINDING_SPAWN[3],
+            leftovers = leftover_actors(session.world)
+            if leftovers:
+                raise RuntimeError(
+                    "world already contains vln_ actors; refusing to run the live "
+                    "parking task on an unknown scene"
+                )
+            ego = session.spawn_vehicle(
+                nav01e.EGO_ROLE,
+                scenario.spawn["x"],
+                scenario.spawn["y"],
+                scenario.spawn["z"],
+                scenario.spawn["yaw_deg"],
+            )
+            parked = None
+            if scenario.parked_obstacle_bay:
+                parked = binder.spawn_parked_vehicle(
+                    session, scenario.parked_obstacle_bay
+                )
+            session.tick(40)
+            ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))
+            session.tick(10)
+            result["parked_obstacle"] = (
+                {
+                    "actor_id": int(parked.id),
+                    "type_id": parked.type_id,
+                    "role_name": parked.attributes.get("role_name"),
+                    "purpose": (
+                        "scenario obstruction in "
+                        f"{scenario.parked_obstacle_bay}"
+                    ),
+                }
+                if parked is not None
+                else None
+            )
+            setup_span.set(
+                map=session.world.get_map().name,
+                server_version=session.client.get_server_version(),
+                ego_actor_id=int(ego.id),
+                ego_type_id=ego.type_id,
+                parked_obstacle_id=(
+                    None if parked is None else int(parked.id)
+                ),
+                spawn=dict(scenario.spawn),
+            )
+        spawn_label = (
+            f"SPAWN_{scenario.start_node.upper()}_WITH_"
+            f"{(scenario.parked_obstacle_bay or 'NO_OBSTACLE').upper()}"
         )
-        parked = binder.spawn_parked_vehicle(session, "bay11")
-        session.tick(40)
-        ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))
-        session.tick(10)
-        result["parked_obstacle"] = {
-            "actor_id": int(parked.id),
-            "type_id": parked.type_id,
-            "role_name": parked.attributes.get("role_name"),
-            "purpose": "recreate the accepted CAP-07A occupied bay11 scene",
-        }
         result["connections"].append(
-            _connection_snapshot(session, ego, "SPAWN_W6_WITH_BAY11_OCCUPIED")
+            _connection_snapshot(session, ego, spawn_label)
         )
         if demo is not None:
             demo.on_ego(session, ego, parked, output)
@@ -891,26 +1914,216 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "segment_success": False,
             }
 
-        bridge = CarlaExecutionBridge(_no_stage)
-        bridge.start()
+        with span("carla.execution_bridge.start") as item:
+            bridge = CarlaExecutionBridge(_no_stage)
+            bridge.start()
+            item.set(endpoint=bridge.endpoint)
         host_env = {
             **os.environ.copy(),
             "VLN_CARLA_EXEC_BRIDGE": bridge.endpoint,
             "VLN_CARLA_EXEC_TOKEN": bridge.token,
             "VLN_CARLA_EXEC_TIMEOUT_MS": str(args.kernel_exec_timeout_ms),
         }
-        host_client = HostClient([str(host_exe)], env=host_env)
+        with span("kernel.host.start") as item:
+            host_client = HostClient([str(host_exe)], env=host_env)
+            item.set(host_exe=str(host_exe), bridge_endpoint=bridge.endpoint)
 
-        task = _run_task_understanding(
-            session=session,
-            ego=ego,
-            host_client=host_client,
+        lifecycle_span = span(
+            "session.lifecycle",
             session_id=args.session_id,
-            state=state,
-            out_dir=task_dir,
+            metadata={"kernel_host": str(host_exe)},
         )
+        with span("session.create", metadata={"phase": "create"}) as item:
+            created = session01._session_control(
+                host_client,
+                "session.create",
+                {"session_id": args.session_id},
+                f"{TASK_ID}-session-create",
+                session_id=args.session_id,
+            )
+            item.set(
+                accepted=created.get("accepted"),
+                context_revision=created.get("context_revision"),
+                session_state=created.get("session_state"),
+                error=created.get("error"),
+            )
+            item.set_status("ok" if created.get("accepted") else "error")
+        if not created.get("accepted"):
+            raise RuntimeError(
+                "session.create failed: "
+                f"{created.get('error') or created}"
+            )
+        entry04.CONTEXT_REVISION = created.get("context_revision")
+
+        memory_record = {
+            "enabled": bool(args.memory_enabled),
+            "group": experiment_group,
+            "db_path": str(args.memory_db) if args.memory_db else None,
+            "scene_query": None,
+            "retrieval_status": "disabled",
+            "retrieved_experience_ids": [],
+            "match_levels": {},
+            "injection": None,
+            "context_revision_before_injection": None,
+            "context_revision_after_injection": None,
+            "first_prompt_contains_experience": None,
+        }
+        result["memory"] = memory_record
+
+        if args.memory_enabled:
+            map_name = session.world.get_map().name
+            scene = ParkingSceneQuery(
+                map_name=map_name,
+                target_type="parking_bay",
+                parking_type=None,
+                obstacle_condition={
+                    "parked_obstacle_actor_id": int(parked.id),
+                    "parked_obstacle_role": parked.attributes.get("role_name"),
+                    "recovery_used": False,
+                },
+                environment_features={},
+            )
+            with span(
+                "memory.pipeline",
+                metadata={
+                    "db_path": str(args.memory_db),
+                    "limit": 3,
+                    "create_session": False,
+                },
+            ) as memory_span:
+                retrieval, injection = retrieve_and_inject_experience(
+                    host_client,
+                    args.session_id,
+                    scene,
+                    memory_client=AgentKernelMemoryClient(args.memory_db),
+                    limit=3,
+                    create_session=False,
+                    request_id_prefix=f"{TASK_ID}-memory",
+                )
+                memory_span.set(
+                    retrieval_status=retrieval.status,
+                    candidate_matches=len(retrieval.matches),
+                    decision_matches=len(retrieval.decision_matches),
+                    injected=injection.injected,
+                    injected_experience_ids=list(injection.experience_ids),
+                    context_revision_before=injection.context_revision_before,
+                    context_revision_after=injection.context_revision_after,
+                )
+                memory_span.set_status(
+                    "ok"
+                    if retrieval.status == "matched" and injection.injected
+                    else "error"
+                )
+            decision_ids = [
+                match.experience.experience_id
+                for match in retrieval.decision_matches
+            ]
+            memory_record.update(
+                {
+                    "scene_query": scene.to_dict(),
+                    "retrieval_status": retrieval.status,
+                    "retrieved_experience_ids": decision_ids,
+                    "match_levels": {
+                        match.experience.experience_id: match.match.level
+                        for match in retrieval.decision_matches
+                    },
+                    "injection": injection.to_metadata(),
+                    "context_revision_before_injection": (
+                        injection.context_revision_before
+                    ),
+                    "context_revision_after_injection": (
+                        injection.context_revision_after
+                    ),
+                }
+            )
+            session01._write_json(
+                memory_dir / "retrieval.json", retrieval.to_metadata()
+            )
+            session01._write_json(
+                memory_dir / "context_injection.json",
+                injection.to_metadata(),
+            )
+            if retrieval.status != "matched" or not injection.injected:
+                result["experiment_status"] = "INVALID_EXPERIMENT_SETUP"
+                run_state["failure"] = (
+                    "INVALID_EXPERIMENT_SETUP: memory retrieval/injection did "
+                    f"not produce a matched experience "
+                    f"(status={retrieval.status}, error={injection.error})"
+                )
+                raise RuntimeError(run_state["failure"])
+            entry04.CONTEXT_REVISION = injection.context_revision_after
+            if isinstance(injection.historical_experience, dict):
+                state["historical_experience"] = (
+                    injection.historical_experience
+                )
+        else:
+            session01._write_json(memory_dir / "retrieval.json", memory_record)
+
+        expected_ids: tuple[str, ...] = tuple(
+            cast(
+                tuple[str, ...],
+                memory_record.get("retrieved_experience_ids") or (),
+            )
+        )
+        # A Memory experiment validates that the injected experience reaches
+        # the first model prompt.  It therefore must use the original image +
+        # Taichu path even for an instruction the fast path understands.
+        fast_path_enabled = _fast_path_enabled_for_memory(expected_ids)
+
+        with span(
+            "stage.GOAL_UNDERSTANDING",
+            metadata={"skill": "vln.parking.task_understanding"},
+        ) as stage_span:
+            task = _run_task_understanding(
+                session=session,
+                ego=ego,
+                host_client=host_client,
+                session_id=args.session_id,
+                state=state,
+                out_dir=task_dir,
+                instruction=instruction,
+                fast_path_enabled=fast_path_enabled,
+                supported_explicit_bay_ids=frozenset({scenario.target_bay}),
+            )
+            # The Binding input is a live object; keep it out of the JSON task
+            # record and hand it to main through a private key.
+            binding_instruction = task.pop("_binding_instruction", None)
+            stage_span.set(
+                ok=task.get("ok"),
+                attempts=len(task.get("attempts") or ()),
+                evaluated=task.get("evaluated"),
+                server_response_id=task.get("server_response_id"),
+                **dict(task.get("trace_metadata") or {}),
+            )
+            stage_span.set_status("ok" if task.get("ok") else "error")
         run_state["task"] = task
         session01._write_json(task_dir / "result.json", task)
+        if args.memory_enabled:
+            first_prompts = [
+                ((attempt.get("request") or {}).get("final_prompt") or "")
+                for attempt in task.get("attempts") or ()
+            ]
+            contains = bool(expected_ids) and any(
+                experience_id in prompt
+                for experience_id in expected_ids
+                for prompt in first_prompts
+            )
+            memory_record["first_prompt_contains_experience"] = contains
+            session01._write_json(
+                memory_dir / "first_prompt_check.json",
+                {
+                    "expected_experience_ids": list(expected_ids),
+                    "attempt_count": len(first_prompts),
+                    "first_prompt_contains_experience": contains,
+                },
+            )
+            if not contains:
+                result["experiment_status"] = "INVALID_EXPERIMENT_SETUP"
+                run_state["failure"] = (
+                    "INVALID_EXPERIMENT_SETUP: the first planning input did "
+                    "not contain the injected historical experience"
+                )
+                raise RuntimeError(run_state["failure"])
         if not task.get("ok"):
             run_state["failure"] = (
                 "task understanding did not start: "
@@ -932,7 +2145,31 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "ok": True,
             "understanding": task.get("understanding"),
             "parsed_constraints": task.get("parsed_constraints"),
+            "source": task.get("source"),
+            "goal": task.get("goal"),
         }
+        if binding_instruction is None:
+            binding_reason = (
+                task.get("binding_instruction_error")
+                or "binding_instruction_unavailable"
+            )
+            run_state["failure"] = (
+                "target selection is not supported by the current driver: "
+                + binding_reason
+            )
+            state["stage_results"]["GOAL_UNDERSTANDING"] = {
+                "ok": True,
+                "reason": run_state["failure"],
+                "goal_understanding": task.get("goal_understanding"),
+                "binding_instruction_error": binding_reason,
+            }
+            _set_stage(
+                "GOAL_UNDERSTANDING",
+                status="blocked",
+                request_id=f"{TASK_ID}-stage-target-support-blocked",
+                host_client=host_client,
+            )
+            raise RuntimeError(run_state["failure"])
         _set_stage(
             "TARGET_BINDING",
             completed=["GOAL_UNDERSTANDING"],
@@ -941,14 +2178,43 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             host_client=host_client,
         )
 
-        parsed_instruction = binder.parse_parking_instruction(INSTRUCTION)
-        binding_run = _run_binding(
-            session=session,
-            ego=ego,
-            out_dir=binding_dir,
-            parsed_instruction=parsed_instruction,
-        )
+        parsed_instruction = binding_instruction
+        with span(
+            "stage.TARGET_BINDING",
+            metadata={"skill": "vln.parking.target_binding"},
+        ) as stage_span:
+            binding_run = _run_binding(
+                session=session,
+                ego=ego,
+                out_dir=binding_dir,
+                parsed_instruction=parsed_instruction,
+                recovery_max_views=args.binding_recovery_max_views,
+                recovery_min_vacant=args.binding_recovery_min_vacant,
+            )
+            stage_span.set(
+                ok=binding_run.get("ok"),
+                attempts=len(binding_run.get("attempts") or ()),
+                selected_view=binding_run.get("selected_view"),
+                selected_attempt=binding_run.get("selected_attempt"),
+                recovery_used=binding_run.get("recovery") is not None,
+                bay_id=(
+                    None
+                    if not isinstance(binding_run.get("binding_metadata"), dict)
+                    else binding_run["binding_metadata"].get("bay_id")
+                ),
+                reason=binding_run.get("reason"),
+            )
+            stage_span.set_status(
+                "ok" if binding_run.get("ok") else "error"
+            )
         run_state["binding"] = binding_run
+        recovery_context = binding_run.get("recovery_context") or binding_run.get(
+            "recovery"
+        )
+        state["binding_recovery"] = recovery_context
+        state["target_occupancy_assessment"] = binding_run.get(
+            "assessment_summary"
+        )
         if not binding_run.get("ok"):
             run_state["failure"] = (
                 "live target binding did not select bay03/park_slot"
@@ -956,6 +2222,9 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             state["stage_results"]["TARGET_BINDING"] = {
                 "ok": False,
                 "binding": binding_run.get("binding_metadata"),
+                "recovery": recovery_context,
+                "assessment": binding_run.get("assessment_summary"),
+                "reason": binding_run.get("reason"),
             }
             _set_stage(
                 "TARGET_BINDING",
@@ -976,6 +2245,9 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "ok": True,
             "binding": binding_run["binding_metadata"],
             "model_text": binding_run["record"].get("model_text"),
+            "recovery": binding_run.get("recovery_context")
+            or binding_run.get("recovery"),
+            "assessment": binding_run.get("assessment_summary"),
         }
         _set_stage(
             "APPROACH",
@@ -986,15 +2258,36 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         )
 
         nav01e.PARKING_CONTEXT = session01._context_payload(state)
-        approach_run = _run_approach(
-            session=session,
-            ego=ego,
-            host_client=host_client,
-            bridge=bridge,
-            session_id=args.session_id,
-            binding_path=binding_run["binding_path"],
-            out_dir=approach_dir,
-        )
+        with span(
+            "stage.APPROACH",
+            metadata={"skill": "vln.navigation.approach"},
+        ) as stage_span:
+            approach_run = _run_approach(
+                session=session,
+                ego=ego,
+                host_client=host_client,
+                bridge=bridge,
+                session_id=args.session_id,
+                binding_path=binding_run["binding_path"],
+                out_dir=approach_dir,
+                scenario=scenario,
+                instruction=instruction,
+                approach_continuation=args.approach_continuation,
+            )
+            stage_span.set(
+                ok=approach_run.get("ok"),
+                code=approach_run.get("code"),
+                status=(approach_run.get("result") or {}).get("status"),
+                task_status=(approach_run.get("result") or {}).get(
+                    "task_status"
+                ),
+                rounds=len(
+                    (approach_run.get("result") or {}).get("rounds") or ()
+                ),
+            )
+            stage_span.set_status(
+                "ok" if approach_run.get("ok") else "error"
+            )
         run_state["approach"] = approach_run
         if not approach_run.get("ok"):
             run_state["failure"] = "live approach did not reach park_entry"
@@ -1042,17 +2335,30 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             source="live approach in the current session",
         )
         nav01e.PARKING_CONTEXT = session01._context_payload(state)
-        verification = session01._run_verification_attempts(
-            session=session,
-            ego=ego,
-            out_dir=verification_dir,
-            binding=binding,
-            approach_live=approach_live,
-            host_client=host_client,
-            session_id=args.session_id,
-            state=state,
-            collision_count=len(approach_result.get("collision_events") or ()),
-        )
+        with span(
+            "stage.TARGET_VERIFICATION",
+            metadata={"skill": "vln.parking.autonomous"},
+        ) as stage_span:
+            verification = session01._run_verification_attempts(
+                session=session,
+                ego=ego,
+                out_dir=verification_dir,
+                binding=binding,
+                approach_live=approach_live,
+                host_client=host_client,
+                session_id=args.session_id,
+                state=state,
+                collision_count=len(approach_result.get("collision_events") or ()),
+            )
+            stage_span.set(
+                ok=verification.get("ok"),
+                stage=verification.get("stage"),
+                attempts=len(verification.get("attempts") or ()),
+                recovery_used=verification.get("recovery_used"),
+            )
+            stage_span.set_status(
+                "ok" if verification.get("ok") else "error"
+            )
         result_object = verification.pop("result_object", None)
         run_state["verification"] = verification
         session01._write_json(verification_dir / "result.json", verification)
@@ -1120,18 +2426,32 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         align03.PARKING_CONTEXT = session01._context_payload(state)
         align03.SESSION_ID = args.session_id
         align03.CONTEXT_REVISION = entry04.CONTEXT_REVISION
-        alignment_run = _run_alignment(
-            session=session,
-            ego=ego,
-            host_client=host_client,
-            bridge=bridge,
-            session_id=args.session_id,
-            binding_path=binding_run["binding_path"],
-            approach_result_path=approach_run["path"],
-            entry_authorization_path=str(entry_authorization_path),
-            verification_path=str(verification_path),
-            out_dir=alignment_dir,
-        )
+        with span(
+            "stage.ALIGNMENT",
+            metadata={"skill": "vln.parking.alignment"},
+        ) as stage_span:
+            alignment_run = _run_alignment(
+                session=session,
+                ego=ego,
+                host_client=host_client,
+                bridge=bridge,
+                session_id=args.session_id,
+                binding_path=binding_run["binding_path"],
+                approach_result_path=approach_run["path"],
+                entry_authorization_path=str(entry_authorization_path),
+                verification_path=str(verification_path),
+                out_dir=alignment_dir,
+            )
+            stage_span.set(
+                ok=alignment_run.get("ok"),
+                decision=(alignment_run.get("result") or {}).get("decision"),
+                rounds=len(
+                    (alignment_run.get("result") or {}).get("rounds") or ()
+                ),
+            )
+            stage_span.set_status(
+                "ok" if alignment_run.get("ok") else "error"
+            )
         run_state["alignment"] = alignment_run
         if not alignment_run.get("ok"):
             run_state["failure"] = "live alignment did not complete"
@@ -1189,16 +2509,35 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "--ttl-s", "1800",
         ]
         entry_started = True
-        entry_code = entry04.main(
-            entry_args,
-            runtime={
-                "session": session,
-                "ego": ego,
-                "host_client": host_client,
-                "bridge": bridge,
-            },
-            after_entry=_after_entry,
-        )
+        with span(
+            "stage.ENTRY",
+            metadata={"skill": "vln.parking.entry"},
+        ) as entry_stage:
+            entry_code = entry04.main(
+                entry_args,
+                runtime={
+                    "session": session,
+                    "ego": ego,
+                    "host_client": host_client,
+                    "bridge": bridge,
+                },
+                after_entry=_after_entry,
+            )
+            entry_stage.set(
+                exit_code=entry_code,
+                entry_completed=(
+                    (run_state.get("entry") or {}).get("completed")
+                ),
+                refinement_ok=(
+                    (run_state.get("refinement") or {}).get("status")
+                ),
+                final_verified=(
+                    (run_state.get("final") or {}).get(
+                        "final_parking_verified"
+                    )
+                ),
+            )
+            entry_stage.set_status("ok" if entry_code == 0 else "error")
         result["entry_exit_code"] = entry_code
         result["entry_result"] = (
             json.loads((entry_dir / "result.json").read_text(encoding="utf-8"))
@@ -1215,11 +2554,6 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             except Exception:
                 pass
             try:
-                if host_client is not None:
-                    host_client.close()
-            except Exception:
-                pass
-            try:
                 if session is not None:
                     cleanup = cleanup_session(
                         session.world, session.actors, session.original
@@ -1233,7 +2567,44 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     f"{type(cleanup_error).__name__}: {cleanup_error}"
                 )
     finally:
-        bridge_stopped = bridge_runner._stop_planner_bridge(bridge_state)
+        if (
+            host_client is not None
+            and args.session_id
+            and not run_state.get("_session_closed")
+        ):
+            if result.get("error"):
+                failure_reason = "EXCEPTION"
+            elif state.get("current_stage") == "COMPLETED" and result.get("parking_completed"):
+                failure_reason = "SUCCESS"
+            else:
+                last_stage = state.get("current_stage")
+                stage_result = (state.get("stage_results") or {}).get(last_stage) or {}
+                stage_status = stage_result.get("status")
+                if stage_status == "safe_stop" or stage_status == "blocked":
+                    failure_reason = "SAFETY_STOP"
+                elif run_state.get("failure"):
+                    failure_reason = "FAILURE"
+                else:
+                    failure_reason = "FAILURE"
+            closure = _close_kernel_session(
+                host_client,
+                args.session_id,
+                TASK_ID,
+                failure_reason,
+                run_state,
+            )
+            run_state["session_closure"] = closure
+            run_state["_session_closed"] = True
+        if host_client is not None:
+            try:
+                host_client.close()
+            except Exception as exc:
+                result.setdefault("kernel_cleanup", {})["host_close_error"] = (
+                    f"{type(exc).__name__}: {exc}"
+                )
+        with span("planner_bridge.stop") as item:
+            bridge_stopped = bridge_runner._stop_planner_bridge(bridge_state)
+            item.set(stopped=bridge_stopped)
         for key, value in old_env.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -1254,6 +2625,35 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     result["refinement"] = run_state.get("refinement")
     result["final"] = run_state.get("final")
     result["session"] = run_state.get("session")
+    session_closure = run_state.get("session_closure")
+    if session_closure is not None:
+        result["session_closure"] = {
+            key: value
+            for key, value in session_closure.items()
+            if not key.startswith("_")
+        }
+    elif host_client is not None and args.session_id:
+        result["session_closure"] = {
+            "session_id": args.session_id,
+            "close_required": True,
+            "close_requested": False,
+            "close_attempted": False,
+            "close_succeeded": False,
+            "close_error": "session_close_not_reached",
+            "close_reason": "EXCEPTION",
+            "state_after_close": "UNKNOWN",
+        }
+    else:
+        result["session_closure"] = {
+            "session_id": args.session_id,
+            "close_required": False,
+            "close_requested": False,
+            "close_attempted": False,
+            "close_succeeded": False,
+            "close_error": None,
+            "close_reason": "NO_SESSION",
+            "state_after_close": "NOT_CREATED",
+        }
     result["parking_state"] = state
     result["stage_revisions"] = run_state.get("revisions")
     result["planner_bridge_stopped"] = bridge_stopped
@@ -1262,12 +2662,26 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         and (state.get("completion_gate") or {}).get("parking_completed") is True
     )
     result["status"] = (
-        "PASS"
+        "INVALID_EXPERIMENT_SETUP"
+        if result.get("experiment_status") == "INVALID_EXPERIMENT_SETUP"
+        else "FAIL"
+        if result["parking_completed"]
+        and (result.get("session_closure") or {}).get("close_required")
+        and not (result.get("session_closure") or {}).get("close_succeeded")
+        else "PASS"
         if result["parking_completed"]
         else "SAFE_STOP"
         if run_state.get("failure")
         else "FAIL"
     )
+    if (
+        result["parking_completed"]
+        and (result.get("session_closure") or {}).get("close_required")
+        and not (result.get("session_closure") or {}).get("close_succeeded")
+    ):
+        result["error"] = (
+            result.get("error") or "session_close_failed"
+        )
     if result["parking_completed"]:
         result["completion_level"] = [
             "IMPLEMENTED",
@@ -1281,10 +2695,48 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     result["error"] = result.get("error") or run_state.get("failure")
     result["finished_utc"] = _utc_now()
     session01._write_json(output / "result.json", result)
+    if lifecycle_span is not None and not lifecycle_span.finished:
+        lifecycle_span.set(
+            close_state=(
+                (run_state.get("session") or {}).get("close") or {}
+            ).get("session_state"),
+            final_context_revision=(
+                (run_state.get("session") or {}).get("get") or {}
+            ).get("context_revision"),
+            parking_completed=result["parking_completed"],
+            error=result.get("error"),
+            status=result["status"],
+            stages_completed=list(state.get("completed_stages") or ()),
+        )
+        lifecycle_span.set_status(
+            "ok" if result["parking_completed"] else "error"
+        )
+        lifecycle_span.finish()
+    root_span.set(
+        status=result["status"],
+        parking_completed=result["parking_completed"],
+        current_stage=state.get("current_stage"),
+        completed_stages=list(state.get("completed_stages") or ()),
+        session_id=args.session_id,
+        error=result.get("error"),
+        finish_reason=(
+            None
+            if not isinstance(result.get("final"), dict)
+            else (result["final"].get("gate") or {}).get("decision")
+        ),
+        memory_enabled=bool(args.memory_enabled),
+        experiment_group=experiment_group,
+    )
+    root_span.set_status(
+        "ok" if result["parking_completed"] else "error"
+    )
+    root_span.finish()
+    trace_recorder.close()
     print(
         json.dumps(
             {
                 "status": result["status"],
+                "scenario_id": scenario.scenario_id,
                 "session_id": args.session_id,
                 "parking_completed": result["parking_completed"],
                 "current_stage": state.get("current_stage"),
@@ -1293,12 +2745,18 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     (run_state.get("task") or {}).get("evaluated")
                 ),
                 "binding": {
-                    "bay_id": (run_state.get("binding") or {})
-                    .get("binding_metadata", {})
-                    .get("bay_id"),
-                    "selected_label": (run_state.get("binding") or {})
-                    .get("binding_metadata", {})
-                    .get("selected_label"),
+                    "bay_id": (
+                        (run_state.get("binding") or {}).get(
+                            "binding_metadata"
+                        )
+                        or {}
+                    ).get("bay_id"),
+                    "selected_label": (
+                        (run_state.get("binding") or {}).get(
+                            "binding_metadata"
+                        )
+                        or {}
+                    ).get("selected_label"),
                 },
                 "approach": (
                     (run_state.get("approach") or {}).get("result", {}).get(
@@ -1321,6 +2779,9 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                         (run_state.get("final") or {}).get("gate") or {}
                     ).get("decision"),
                 },
+                "memory": result.get("memory"),
+                "experiment_group": result.get("experiment_group"),
+                "experiment_status": result.get("experiment_status"),
                 "session": {
                     "close": (
                         (run_state.get("session") or {}).get("close") or {}

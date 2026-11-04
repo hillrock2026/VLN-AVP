@@ -62,17 +62,75 @@ def destroy_actors(actors: Iterable[object]) -> list:
     """Destroy the given actors in reverse order, returning per-actor errors.
 
     An actor that is already dead is skipped. A destroy failure is collected as
-    ``"<type>: <message>"`` instead of aborting the remaining cleanup, so one
-    stale handle cannot prevent the others from being removed.
+    a structured dict instead of aborting the remaining cleanup, so one stale
+    handle cannot prevent the others from being removed. Each error dict
+    contains ``actor_id``, ``operation``, ``error_type``, and ``message``.
     """
 
     errors = []
     for actor in reversed(list(actors)):
+        actor_id = getattr(actor, "id", None)
+        actor_type = type(actor).__name__
+        alive = None
         try:
-            if getattr(actor, "is_alive", True):
+            try:
+                raw_alive = getattr(actor, "is_alive", None)
+            except Exception as exc:
+                errors.append({
+                    "actor_id": actor_id,
+                    "actor_type": actor_type,
+                    "operation": "check_alive",
+                    "error_type": type(exc).__name__,
+                    "message": f"failed to read is_alive: {exc}",
+                })
+                continue
+            if raw_alive is None:
+                alive = True
+            elif callable(raw_alive):
+                try:
+                    alive = bool(raw_alive())
+                except Exception as exc:
+                    errors.append({
+                        "actor_id": actor_id,
+                        "actor_type": actor_type,
+                        "operation": "check_alive",
+                        "error_type": type(exc).__name__,
+                        "message": f"failed to call is_alive(): {exc}",
+                    })
+                    continue
+            else:
+                try:
+                    alive = bool(raw_alive)
+                except Exception as exc:
+                    errors.append({
+                        "actor_id": actor_id,
+                        "actor_type": actor_type,
+                        "operation": "check_alive",
+                        "error_type": type(exc).__name__,
+                        "message": f"failed to read is_alive property: {exc}",
+                    })
+                    continue
+            if alive:
                 actor.destroy()
-        except Exception as exc:  # cleanup must continue for the other actors
-            errors.append(f"{type(exc).__name__}: {exc}")
+        except RuntimeError as exc:
+            message = str(exc).lower()
+            if "already destroyed" in message or "does not exist" in message:
+                continue
+            errors.append({
+                "actor_id": actor_id,
+                "actor_type": actor_type,
+                "operation": "destroy",
+                "error_type": type(exc).__name__,
+                "message": str(exc),
+            })
+        except Exception as exc:
+            errors.append({
+                "actor_id": actor_id,
+                "actor_type": actor_type,
+                "operation": "destroy",
+                "error_type": type(exc).__name__,
+                "message": str(exc),
+            })
     return errors
 
 
@@ -104,9 +162,13 @@ def cleanup_session(world: object, actors: Iterable[object], snapshot: dict) -> 
     except Exception:
         pass
     after = restore_settings(world, snapshot)
+    final_leftovers = leftover_actors(world)
     return {
         "destroy_errors": errors,
-        "leftover_vln_actors": len(leftover_actors(world)),
+        "leftover_vln_actors": len(final_leftovers),
+        "leftover_actor_ids": [
+            getattr(actor, "id", None) for actor in final_leftovers
+        ],
         "settings_after": after,
         "settings_restored": snapshot == after,
     }
