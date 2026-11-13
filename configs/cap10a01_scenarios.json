@@ -1,0 +1,81 @@
+{
+  "schema": "vln.cap10a01.scenarios.v1",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "notes": [
+    "All scenarios use the verified bay03/park_slot target because Alignment, Entry, Pose Refinement and Final Verification currently use bay03-specific measured geometry.",
+    "parked_obstacle_bay=bay11 keeps bay11 occupied so bay03 is the unique vacant target. No synthetic trajectory or model answer is provided.",
+    "Start nodes and spawn headings are validated UndergroundCarPark aisle waypoints; each run uses a fresh Session and a CARLA world reset."
+  ],
+  "scenarios": [
+    {
+      "scenario_id": "S1_w6_reference",
+      "description": "Reference start at w6, same as the accepted CAP-08C-02 scene.",
+      "start_node": "w6",
+      "start_previous_node": "w5",
+      "start_yaw_deg": -75.0,
+      "spawn": {"x": -5.1, "y": -9.9, "z": 6.7, "yaw_deg": -75.0},
+      "target_bay": "bay03",
+      "target_slot_node": "park_slot",
+      "parked_obstacle_bay": "bay11",
+      "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+      "expected_navigable_approach": ["w6", "w7", "w8", "park_entry", "park_slot"],
+      "success_conditions": ["PARKING_COMPLETED", "FinalParkingVerifier 30/30", "zero collisions", "Kernel-authorized motion only", "leftover_vln_actors=0"]
+    },
+    {
+      "scenario_id": "S2_w5_aisle_mid",
+      "description": "Mid-aisle start at w5 with a longer approach to bay03.",
+      "start_node": "w5",
+      "start_previous_node": "w4",
+      "start_yaw_deg": -50.0,
+      "spawn": {"x": -6.3, "y": -8.5, "z": 6.7, "yaw_deg": -50.0},
+      "target_bay": "bay03",
+      "target_slot_node": "park_slot",
+      "parked_obstacle_bay": "bay11",
+      "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+      "expected_navigable_approach": ["w5", "w6", "w7", "w8", "park_entry", "park_slot"],
+      "success_conditions": ["PARKING_COMPLETED", "FinalParkingVerifier 30/30", "zero collisions", "Kernel-authorized motion only", "leftover_vln_actors=0"]
+    },
+    {
+      "scenario_id": "S3_w4_aisle_far",
+      "description": "Far-aisle start at w4 with a different initial heading and longest approach.",
+      "start_node": "w4",
+      "start_previous_node": "w3",
+      "start_yaw_deg": -35.0,
+      "spawn": {"x": -7.6, "y": -7.6, "z": 6.7, "yaw_deg": -35.0},
+      "target_bay": "bay03",
+      "target_slot_node": "park_slot",
+      "parked_obstacle_bay": "bay11",
+      "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+      "expected_navigable_approach": ["w4", "w5", "w6", "w7", "w8", "park_entry", "park_slot"],
+      "success_conditions": ["PARKING_COMPLETED", "FinalParkingVerifier 30/30", "zero collisions", "Kernel-authorized motion only", "leftover_vln_actors=0"]
+    },
+    {
+      "scenario_id": "S4_w7_short_aisle",
+      "description": "Short-aisle start at w7 with a more southbound initial heading.",
+      "start_node": "w7",
+      "start_previous_node": "w6",
+      "start_yaw_deg": -83.0,
+      "spawn": {"x": -4.2, "y": -11.7, "z": 6.7, "yaw_deg": -83.0},
+      "target_bay": "bay03",
+      "target_slot_node": "park_slot",
+      "parked_obstacle_bay": "bay11",
+      "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+      "expected_navigable_approach": ["w7", "w8", "park_entry", "park_slot"],
+      "success_conditions": ["PARKING_COMPLETED", "FinalParkingVerifier 30/30", "zero collisions", "Kernel-authorized motion only", "leftover_vln_actors=0"]
+    },
+    {
+      "scenario_id": "S5_w8_near_entry",
+      "description": "Near-entry start at w8; shortest approach but closer camera geometry.",
+      "start_node": "w8",
+      "start_previous_node": "w7",
+      "start_yaw_deg": -90.0,
+      "spawn": {"x": -3.9, "y": -14.0, "z": 6.7, "yaw_deg": -90.0},
+      "target_bay": "bay03",
+      "target_slot_node": "park_slot",
+      "parked_obstacle_bay": "bay11",
+      "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+      "expected_navigable_approach": ["w8", "park_entry", "park_slot"],
+      "success_conditions": ["PARKING_COMPLETED", "FinalParkingVerifier 30/30", "zero collisions", "Kernel-authorized motion only", "leftover_vln_actors=0"]
+    }
+  ]
+}

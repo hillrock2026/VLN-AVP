@@ -52,6 +52,7 @@ __all__ = [
     "parse_binding_decision",
     "resolve_target_binding",
     "parse_binding_artifact",
+    "assert_binding_matches_target",
     "binding_goal_node",
     "INTERNAL_VACANT",
     "INTERNAL_OCCUPIED",
@@ -747,6 +748,25 @@ def parse_binding_artifact(metadata: Mapping[str, object]) -> BindingArtifact:
         selected_label=selected,
         reason=reason,
     )
+
+
+def assert_binding_matches_target(
+    binding: object,
+    *,
+    target_bay_id: str,
+    target_slot_node_id: str,
+) -> None:
+    """Fail closed when the final binding is not the declared scenario target."""
+
+    bay_id = getattr(binding, "bay_id", None)
+    slot_node_id = getattr(binding, "slot_node_id", None)
+    if (bay_id, slot_node_id) != (target_bay_id, target_slot_node_id):
+        raise RuntimeError(
+            "final binding identity does not match the scenario target: "
+            f"binding={bay_id!r}/{slot_node_id!r}, "
+            f"scenario={target_bay_id!r}/{target_slot_node_id!r}; refusing "
+            "downstream execution instead of switching the target"
+        )
 
 
 def binding_goal_node(artifact: BindingArtifact) -> str:

@@ -51,11 +51,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 from urllib import error as urlerror
 from urllib import request as urlrequest
 from urllib.parse import urlsplit
+
+from vln.observability.trace import get_recorder
 
 from .image_input import ImagePart, load_image_part
 from .model_client import ModelCallError
@@ -250,13 +253,20 @@ _OPENER = urlrequest.build_opener(_RefuseRedirects())
 
 
 def _post_once(
-    endpoint: str, api_key: Optional[str], body: bytes, timeout: float
+    endpoint: str,
+    api_key: Optional[str],
+    body: bytes,
+    timeout: float,
+    *,
+    response_meta: Optional[dict] = None,
 ) -> dict:
     """Send exactly one POST through :data:`_OPENER` and decode its JSON object.
 
     Never retried and never redirected: a 3xx raises before any second request
     could be built. ``api_key`` is ``None`` when the owner configured none, in
-    which case no ``Authorization`` header is added at all.
+    which case no ``Authorization`` header is added at all. When
+    ``response_meta`` is supplied it receives the HTTP status and raw response
+    size; it is evidence only and never changes the request.
     """
 
     headers = {"Content-Type": "application/json"}
@@ -270,7 +280,11 @@ def _post_once(
     )
     try:
         with _OPENER.open(request, timeout=timeout) as response:
+            if response_meta is not None:
+                response_meta["http_status"] = getattr(response, "status", None)
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
+            if response_meta is not None:
+                response_meta["response_bytes"] = len(raw)
     except urlerror.HTTPError as exc:
         # `from None` keeps the request object (which holds the header) out of
         # the exception chain and out of any traceback a caller may print.
@@ -372,7 +386,58 @@ class ZDTaichuServerBackend:
             stop=self.stop,
         )
         api_key = _optional_api_key(self.api_key_env)
-        return _assistant_content(_post_once(self._endpoint, api_key, body, self.timeout))
+        response_meta: dict = {}
+        recorder = get_recorder()
+        started = time.perf_counter()
+        with recorder.span(
+            "model.http",
+            metadata={
+                "phase": "text",
+                "endpoint": self._endpoint,
+                "requested_max_tokens": self.max_new_tokens,
+                "temperature": self.temperature,
+                "enable_thinking": self.enable_thinking,
+                "model_name": self.model_name,
+                "body_bytes": len(body),
+            },
+        ) as item:
+            try:
+                payload = _post_once(
+                    self._endpoint,
+                    api_key,
+                    body,
+                    self.timeout,
+                    response_meta=response_meta,
+                )
+                content = _assistant_content(payload)
+            except Exception as error:
+                item.set(
+                    http_status=response_meta.get("http_status"),
+                    response_bytes=response_meta.get("response_bytes"),
+                    error=f"{type(error).__name__}: {error}",
+                )
+                raise
+            http_ms = round((time.perf_counter() - started) * 1000.0, 3)
+            item.set(
+                http_status=response_meta.get("http_status", 200),
+                response_bytes=response_meta.get("response_bytes"),
+                usage=payload.get("usage"),
+                usage_source=(
+                    "server_response_usage" if payload.get("usage") else "unavailable"
+                ),
+                server_response_id=payload.get("id"),
+                finish_reason=(payload.get("choices") or [{}])[0].get(
+                    "finish_reason"
+                ),
+                assistant_chars=len(content),
+                client_timing_ms={"http_roundtrip": http_ms},
+                ttft_ms=None,
+                ttft_status="unavailable_non_streaming",
+                prefill_ms=None,
+                decode_ms=None,
+                model_internal_timing_status="unavailable_server_does_not_expose",
+            )
+        return content
 
     def generate_image(self, image_path: str, instruction: str) -> str:
         """Return the server's raw assistant text for one image + instruction.
@@ -401,34 +466,114 @@ class ZDTaichuServerBackend:
         evidence, not a second inference call.
         """
 
-        part = load_image_part(image_path)
-        messages = build_image_messages(part, instruction)
-        body = _build_payload(
-            messages,
-            model_name=self.model_name,
-            max_new_tokens=self.max_new_tokens,
-            temperature=self.temperature,
-            enable_thinking=self.enable_thinking,
-            stop=self.stop,
-        )
-        api_key = _optional_api_key(self.api_key_env)
-        payload = _post_once(self._endpoint, api_key, body, self.timeout)
-        content = _assistant_content(payload)
-        choice = (payload.get("choices") or [{}])[0]
-        message = choice.get("message") if isinstance(choice, dict) else None
-        message = message if isinstance(message, dict) else {}
-        metadata = {
-            "server_response_id": payload.get("id"),
-            "response_model": payload.get("model"),
-            "finish_reason": choice.get("finish_reason")
-            if isinstance(choice, dict)
-            else None,
-            "usage": payload.get("usage"),
-            "reasoning_content": message.get("reasoning_content"),
-            "request_body_sha256": hashlib.sha256(body).hexdigest(),
-            "assistant_content_sha256": hashlib.sha256(
-                content.encode("utf-8")
-            ).hexdigest(),
-            "image": part.safe_description(),
-        }
-        return content, metadata
+        recorder = get_recorder()
+        response_meta: dict = {}
+        started = time.perf_counter()
+        with recorder.span(
+            "model.http",
+            metadata={
+                "phase": "image",
+                "endpoint": self._endpoint,
+                "requested_max_tokens": self.max_new_tokens,
+                "temperature": self.temperature,
+                "enable_thinking": self.enable_thinking,
+                "model_name": self.model_name,
+                "image_path": os.fspath(image_path),
+                "instruction_chars": len(instruction),
+            },
+        ) as item:
+            try:
+                part = load_image_part(image_path)
+                prepared = time.perf_counter()
+                messages = build_image_messages(part, instruction)
+                messages_built = time.perf_counter()
+                body = _build_payload(
+                    messages,
+                    model_name=self.model_name,
+                    max_new_tokens=self.max_new_tokens,
+                    temperature=self.temperature,
+                    enable_thinking=self.enable_thinking,
+                    stop=self.stop,
+                )
+                payload_built = time.perf_counter()
+                api_key = _optional_api_key(self.api_key_env)
+                payload = _post_once(
+                    self._endpoint,
+                    api_key,
+                    body,
+                    self.timeout,
+                    response_meta=response_meta,
+                )
+                http_done = time.perf_counter()
+                content = _assistant_content(payload)
+                choice = (payload.get("choices") or [{}])[0]
+                message = choice.get("message") if isinstance(choice, dict) else None
+                message = message if isinstance(message, dict) else {}
+                usage = payload.get("usage")
+                metadata = {
+                    "server_response_id": payload.get("id"),
+                    "response_model": payload.get("model"),
+                    "finish_reason": choice.get("finish_reason")
+                    if isinstance(choice, dict)
+                    else None,
+                    "usage": usage,
+                    "usage_source": (
+                        "server_response_usage" if usage else "unavailable"
+                    ),
+                    "reasoning_content": message.get("reasoning_content"),
+                    "request_body_sha256": hashlib.sha256(body).hexdigest(),
+                    "assistant_content_sha256": hashlib.sha256(
+                        content.encode("utf-8")
+                    ).hexdigest(),
+                    "image": part.safe_description(),
+                    "request_body_bytes": len(body),
+                    "http_status": response_meta.get("http_status", 200),
+                    "response_bytes": response_meta.get("response_bytes"),
+                    "ttft_ms": None,
+                    "ttft_status": "unavailable_non_streaming",
+                    "prefill_ms": None,
+                    "decode_ms": None,
+                    "model_internal_timing_status": (
+                        "unavailable_server_does_not_expose"
+                    ),
+                }
+                finished = time.perf_counter()
+                timing = {
+                    "image_prepare": round((prepared - started) * 1000.0, 3),
+                    "message_build": round((messages_built - prepared) * 1000.0, 3),
+                    "payload_build": round((payload_built - messages_built) * 1000.0, 3),
+                    "http_roundtrip": round((http_done - payload_built) * 1000.0, 3),
+                    "response_parse": round((finished - http_done) * 1000.0, 3),
+                    "total": round((finished - started) * 1000.0, 3),
+                }
+                metadata["client_timing_ms"] = timing
+                item.set(
+                    http_status=metadata["http_status"],
+                    response_bytes=metadata["response_bytes"],
+                    body_bytes=len(body),
+                    image_bytes=part.size_bytes,
+                    image_encoded_chars=len(part.data_uri),
+                    image_media_type=part.media_type,
+                    usage=usage,
+                    usage_source=metadata["usage_source"],
+                    server_response_id=metadata["server_response_id"],
+                    finish_reason=metadata["finish_reason"],
+                    assistant_chars=len(content),
+                    client_timing_ms=timing,
+                    ttft_ms=None,
+                    ttft_status="unavailable_non_streaming",
+                    prefill_ms=None,
+                    decode_ms=None,
+                    model_internal_timing_status=(
+                        "unavailable_server_does_not_expose"
+                    ),
+                )
+                return content, metadata
+            except Exception as error:
+                item.set(
+                    http_status=response_meta.get("http_status"),
+                    response_bytes=response_meta.get("response_bytes"),
+                    elapsed_ms=round((time.perf_counter() - started) * 1000.0, 3),
+                    error=f"{type(error).__name__}: {error}",
+                )
+                raise

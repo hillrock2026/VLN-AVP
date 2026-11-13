@@ -66,8 +66,15 @@ def _observation(index=1, **overrides):
         frame_id=1000 + index,
         captured_at="2026-10-30T00:00:00+00:00",
         pose={"x": -3.894, "y": -17.177, "z": 5.791, "yaw": -86.352},
-        camera={"x": -5.2, "y": -12.2, "z": 8.1, "yaw": -111.4},
+        camera={
+            "x": -5.2 + 0.5 * index,
+            "y": -12.2 + 0.4 * index,
+            "z": 8.1 + 0.1 * index,
+            "yaw": -111.4 + 6.0 * index,
+            "pitch": -12.0 - 2.0 * index,
+        },
         view_signature=f"view-{index}",
+        view_name=f"view_{index}",
         model_request_id=f"req-{index}",
         server_response_id=f"resp-{index}",
         model_text="A: 空闲\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: A",
@@ -288,11 +295,18 @@ def test_observation_for_another_bay_is_rejected_without_rebinding() -> None:
 def test_occupied_target_is_rejected() -> None:
     verification = verify_target(
         _approach(),
-        (_observation(1), _observation(2, occupancy="occupied")),
+        (
+            _observation(1, occupancy="occupied"),
+            _observation(2, occupancy="occupied"),
+        ),
         binding=_binding(),
         stopped=True,
     )
     assert verification.stage == AutonomousParkingStage.REJECTED
+    assert any(
+        reason.startswith("target_occupied")
+        for reason in verification.reasons
+    )
 
 
 def test_parse_failure_is_unverified() -> None:
@@ -324,13 +338,18 @@ def test_empty_model_request_is_unverified() -> None:
 
 
 def test_occupancy_disagreement_is_not_authorized() -> None:
-    rejected = verify_target(
+    conflict = verify_target(
         _approach(),
         (_observation(1), _observation(2, occupancy="occupied")),
         binding=_binding(),
         stopped=True,
     )
-    assert rejected.stage == AutonomousParkingStage.REJECTED
+    assert conflict.stage == AutonomousParkingStage.UNVERIFIED
+    assert conflict.conflict is True
+    assert any(
+        reason.startswith("occupancy_conflict")
+        for reason in conflict.reasons
+    )
     unverified = verify_target(
         _approach(),
         (_observation(1), _observation(2, occupancy="unknown")),
@@ -461,7 +480,10 @@ def test_non_authorized_decisions_cannot_enter(decision: str) -> None:
     elif decision == "REJECTED":
         verification = verify_target(
             _approach(),
-            (_observation(1), _observation(2, occupancy="occupied")),
+            (
+                _observation(1, occupancy="occupied"),
+                _observation(2, occupancy="occupied"),
+            ),
             binding=_binding(),
             stopped=True,
         )

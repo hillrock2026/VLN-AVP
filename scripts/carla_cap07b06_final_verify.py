@@ -49,6 +49,7 @@ from vln.carla.parking_verdict import (  # noqa: E402
     PARKING_FOOTPRINT,
 )
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.observability.trace import span  # noqa: E402
 from vln.parking.completion import (  # noqa: E402
     CollisionEvidence,
     CompletionRequest,
@@ -489,7 +490,17 @@ def _run_final_verification(
         },
     }
     actor_id = int(ego.id)
-    artifacts = _artifact_copies(refinement_result, actor_id)
+    with span(
+        "verification.artifacts",
+        metadata={"actor_id": actor_id},
+    ) as artifact_span:
+        artifacts = _artifact_copies(refinement_result, actor_id)
+        artifact_span.set(
+            entry_artifact_sha256=artifacts.get("entry_artifact_sha256"),
+            pose_ready_artifact_sha256=artifacts.get(
+                "pose_ready_artifact_sha256"
+            ),
+        )
 
     entry_reestablished = refinement_result.get("entry_reestablished") or {}
     entry_final_state = entry_reestablished.get("final_state") or {}
@@ -507,16 +518,45 @@ def _run_final_verification(
 
     # Final verification window: attach a fresh collision sensor, then sample
     # the stopped vehicle. No throttle is ever applied.
-    sensor, final_events, final_monitor = _spawn_collision_sensor(session, ego)
-    samples, actor_evidence = _collect_stability(session, ego)
-    final_state = entry04._state(session, ego)
+    with span(
+        "verification.collision_sensor",
+        metadata={"actor_id": actor_id},
+    ) as sensor_span:
+        sensor, final_events, final_monitor = _spawn_collision_sensor(session, ego)
+        sensor_span.set(
+            sensor_id=getattr(sensor, "id", None),
+            started_frame=final_monitor.get("started_frame"),
+        )
+    with span(
+        "verification.stability",
+        metadata={"actor_id": actor_id},
+    ) as stability_span:
+        samples, actor_evidence = _collect_stability(session, ego)
+        stability_span.set(
+            samples=len(samples),
+            actor_alive=actor_evidence.get("actor_alive"),
+            actor_id_consistent=actor_evidence.get("actor_id_consistent"),
+        )
+    with span(
+        "verification.final_state",
+        metadata={"actor_id": actor_id},
+    ):
+        final_state = entry04._state(session, ego)
     final_monitor["ended_frame"] = final_state["frame"]
     final_monitor["ended_utc"] = _utc_now()
     if not actor_evidence["actor_alive"] or not actor_evidence["actor_id_consistent"]:
         raise RuntimeError("vehicle actor changed or died during final verification")
 
-    probe = _live_obstacle_probe(session, ego)
-    obstacle_evidence = _build_obstacle_evidence(probe)
+    with span(
+        "verification.obstacle_probe",
+        metadata={"actor_id": actor_id},
+    ) as probe_span:
+        probe = _live_obstacle_probe(session, ego)
+        obstacle_evidence = _build_obstacle_evidence(probe)
+        probe_span.set(
+            live_points=obstacle_evidence.live_point_count,
+            total_points=len(obstacle_evidence.points),
+        )
 
     task_collision_events = tuple(kwargs.get("collision_events") or ())
     entry_collision_monitor = dict(kwargs.get("collision_monitor") or {})
@@ -607,7 +647,26 @@ def _run_final_verification(
         tolerances=tolerances,
         now=_utc_now(),
     )
-    result = FinalParkingVerifier().verify(inputs)
+    with span(
+        "verification.final_verifier",
+        metadata={
+            "task_id": inputs.task_id,
+            "bay_id": inputs.bay_id,
+            "stability_samples": len(inputs.stability_samples),
+            "obstacle_points": len(inputs.obstacle_evidence.points),
+        },
+    ) as verifier_span:
+        result = FinalParkingVerifier().verify(inputs)
+        checks = getattr(result, "checks", {}) or {}
+        verification_passed = not result.failed_checks
+        verifier_span.set(
+            decision=getattr(result, "decision", None),
+            verification_passed=verification_passed,
+            checks_passed=sum(1 for value in checks.values() if value is True),
+            checks_total=len(checks),
+            failed_checks=list(result.failed_checks),
+        )
+        verifier_span.set_status("ok" if verification_passed else "error")
     gate = ParkingCompletionGate(tolerances)
     request = CompletionRequest(
         source=CompletionSource.FINAL_PARKING_VERIFIER,
@@ -619,7 +678,23 @@ def _run_final_verification(
         current_frame=vehicle.frame,
         now=inputs.now,
     )
-    decision = gate.submit(request)
+    with span(
+        "verification.completion_gate",
+        metadata={
+            "task_id": request.task_id,
+            "bay_id": request.bay_id,
+            "vehicle_actor_id": request.vehicle_actor_id,
+        },
+    ) as gate_span:
+        decision = gate.submit(request)
+        gate_span.set(
+            decision=decision.decision,
+            parking_completed=decision.parking_completed,
+            failed_checks=list(decision.failed_checks or ()),
+        )
+        gate_span.set_status(
+            "ok" if decision.parking_completed else "error"
+        )
 
     carla_state = {
         "map": session.world.get_map().name,

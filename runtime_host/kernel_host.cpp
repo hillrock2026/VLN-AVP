@@ -1440,6 +1440,34 @@ ordered_json HandlePlannerPlan(const ValidatedRequest& request) {
         }
         domain = *domain_it;
     }
+    if (!domain.is_object()) {
+        domain = ordered_json::object();
+    }
+    // The Session Context owns the injected historical experience. A
+    // planning request may carry its own domain snapshot, but it must not
+    // silently drop the experience block that was retrieved for this Session.
+    ordered_json prior_historical;
+    bool has_prior_historical = false;
+    if (context_before.is_object() && context_before.contains("domain") &&
+        context_before.at("domain").is_object()) {
+        const ordered_json& prior_domain = context_before.at("domain");
+        if (prior_domain.contains("parking") &&
+            prior_domain.at("parking").is_object()) {
+            const ordered_json& prior_parking = prior_domain.at("parking");
+            if (prior_parking.contains("historical_experience") &&
+                prior_parking.at("historical_experience").is_object()) {
+                prior_historical =
+                    prior_parking.at("historical_experience");
+                has_prior_historical = true;
+            }
+        }
+    }
+    if (!domain.contains("parking") || !domain.at("parking").is_object()) {
+        domain["parking"] = ordered_json::object();
+    }
+    if (has_prior_historical) {
+        domain["parking"]["historical_experience"] = prior_historical;
+    }
 
     if (g_planner == nullptr) {
         auto response = ErrorResponse(request.request_id, kErrPlannerUnavailable,
@@ -1773,9 +1801,22 @@ ordered_json HandleSessionContextUpdate(const ValidatedRequest& request) {
         }
         kind = kind_it->get<std::string>();
     }
-    if (kind != "stage_transition") {
-        return ErrorResponse(request.request_id, kErrInvalidField,
-                             "context update kind must be stage_transition");
+    if (kind != "stage_transition" && kind != "experience_retrieval") {
+        return ErrorResponse(
+            request.request_id, kErrInvalidField,
+            "context update kind must be stage_transition or "
+            "experience_retrieval");
+    }
+    const auto historical_it = input.find("historical_experience");
+    if (historical_it != input.end() && !historical_it->is_object()) {
+        return ErrorResponse(
+            request.request_id, kErrInvalidField,
+            "context update historical_experience must be an object");
+    }
+    if (kind == "experience_retrieval" && historical_it == input.end()) {
+        return ErrorResponse(
+            request.request_id, kErrInvalidField,
+            "experience_retrieval requires historical_experience");
     }
     std::string status = "recorded";
     const auto status_it = input.find("status");
@@ -1789,11 +1830,26 @@ ordered_json HandleSessionContextUpdate(const ValidatedRequest& request) {
     }
 
     ordered_json domain = ordered_json::object();
+    ordered_json prior_parking = ordered_json::object();
     if (context_before.is_object() && context_before.contains("domain") &&
         context_before.at("domain").is_object()) {
         domain = context_before.at("domain");
+        if (domain.contains("parking") && domain.at("parking").is_object()) {
+            prior_parking = domain.at("parking");
+        }
     }
-    domain["parking"] = *parking_it;
+    // Parking updates replace the current snapshot, but a previously injected
+    // historical experience is preserved unless this update explicitly
+    // replaces it. This keeps ordinary stage transitions from erasing it.
+    ordered_json parking = *parking_it;
+    if (historical_it != input.end()) {
+        parking["historical_experience"] = *historical_it;
+    } else if (prior_parking.contains("historical_experience") &&
+               prior_parking.at("historical_experience").is_object()) {
+        parking["historical_experience"] =
+            prior_parking.at("historical_experience");
+    }
+    domain["parking"] = parking;
 
     const std::uint64_t next_turn = session->turn + 1;
     ordered_json history_entry;

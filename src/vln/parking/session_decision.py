@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
 
 from vln.nav.target_binding import INTERNAL_VACANT
 from vln.nav.target_verification import (
@@ -38,6 +39,7 @@ __all__ = [
     "TaskUnderstandingParseError",
     "build_task_understanding_prompt",
     "parse_task_understanding",
+    "summarize_prior_views",
     "evaluate_task_understanding",
     "GoalUnderstandingAction",
     "GoalUnderstanding",
@@ -493,6 +495,152 @@ class SessionDecision:
         }
 
 
+_OCCUPANCY_LABELS = {
+    "vacant": "空闲",
+    "occupied": "占用",
+    "unknown": "无法确定",
+}
+_MAX_PRIOR_VIEWS = 8
+_MAX_RAW_PREVIEW = 200
+
+
+def _short_text(value: object, limit: int = _MAX_RAW_PREVIEW) -> str:
+    if value is None:
+        return "无"
+    text = str(value).replace("\n", " ").replace("\r", " ").strip()
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 1)] + "…"
+
+
+def summarize_prior_views(
+    prior_views: Sequence[Mapping[str, Any]] | None,
+) -> dict:
+    """Summarise already-captured views for the next verification prompt.
+
+    The summary preserves every view independently and reports an occupancy
+    conflict instead of collapsing contradictory evidence into one value.
+    """
+
+    views = [
+        dict(item)
+        for item in (prior_views or ())
+        if isinstance(item, Mapping)
+    ]
+    accepted = [item for item in views if item.get("status") != "excluded"]
+    excluded = [item for item in views if item.get("status") == "excluded"]
+    accepted_occupancies = {
+        item.get("occupancy") for item in accepted if item.get("occupancy")
+    }
+    conflicts: list[dict] = []
+    if "occupied" in accepted_occupancies and "vacant" in accepted_occupancies:
+        conflicts.append(
+            {
+                "field": "occupancy",
+                "values": ["occupied", "vacant"],
+                "observation_ids": [
+                    item.get("observation_id")
+                    for item in accepted
+                    if item.get("occupancy") in ("occupied", "vacant")
+                ],
+            }
+        )
+    identity_mismatch = [
+        item.get("observation_id")
+        for item in views
+        if item.get("identity_mismatch")
+    ]
+    if identity_mismatch:
+        conflicts.append(
+            {
+                "field": "identity",
+                "values": ["map_projected_identity_mismatch"],
+                "observation_ids": identity_mismatch,
+            }
+        )
+    excluded_reasons = [
+        {
+            "observation_id": item.get("observation_id"),
+            "reasons": list(item.get("reasons") or ()),
+        }
+        for item in excluded
+    ]
+    return {
+        "total": len(views),
+        "accepted": len(accepted),
+        "excluded": len(excluded),
+        "conflict": bool(conflicts),
+        "conflicts": conflicts,
+        "excluded_reasons": excluded_reasons,
+        "observation_ids": [item.get("observation_id") for item in views],
+    }
+
+
+def _render_prior_views(
+    prior_views: Sequence[Mapping[str, Any]],
+    summary: Mapping[str, Any],
+) -> str:
+    lines = [
+        "本轮已采集的多视角证据（每个视角独立采集；不得合并、覆盖或改写；"
+        "与当前视角冲突时必须如实报告）：",
+    ]
+    for item in list(prior_views)[-_MAX_PRIOR_VIEWS:]:
+        occupancy = item.get("occupancy") or "unknown"
+        occupancy_label = _OCCUPANCY_LABELS.get(occupancy, "无法确定")
+        lines.append(
+            f"- view={item.get('view') or 'unknown'} "
+            f"observation_id={item.get('observation_id')} "
+            f"frame_id={item.get('frame_id')} "
+            f"captured_at={item.get('captured_at')} "
+            f"image_sha256={item.get('image_sha256')}"
+        )
+        lines.append(
+            f"  visibility={'visible' if item.get('visible', True) else 'not_visible'} "
+            f"occupancy={occupancy_label}({occupancy}) "
+            f"boundary={'清晰' if item.get('boundary_clear') else '不清晰'} "
+            f"occlusion={'有' if item.get('occluded') else '无'} "
+            f"evidence={'充分' if item.get('evidence_sufficient') else '不足'} "
+            f"identity={'verified' if item.get('identity_verified') else 'unknown'}"
+        )
+        lines.append(
+            f"  source={item.get('source') or 'vln.parking.autonomous'} "
+            f"model_request_id={item.get('model_request_id')} "
+            f"server_response_id={item.get('server_response_id')} "
+            f"context_revision={item.get('context_revision')} "
+            f"status={item.get('status') or 'accepted'}"
+        )
+        camera = item.get("camera")
+        if isinstance(camera, Mapping) and camera:
+            lines.append(
+                "  camera_pose="
+                f"(x={camera.get('x')}, y={camera.get('y')}, z={camera.get('z')}) "
+                f"yaw={camera.get('yaw')} pitch={camera.get('pitch')} "
+                f"view_signature={item.get('view_signature')} "
+                f"view_direction={item.get('view') or 'unknown'}"
+            )
+        reasons = list(item.get("reasons") or ())
+        if reasons:
+            lines.append(f"  excluded_reason={'; '.join(str(r) for r in reasons)}")
+        raw_preview = item.get("raw_output_preview")
+        if raw_preview:
+            lines.append(f"  raw_output_preview={_short_text(raw_preview)!r}")
+    if summary.get("conflict"):
+        rendered = []
+        for conflict in summary.get("conflicts") or ():
+            rendered.append(
+                f"{conflict.get('field')}={'/'.join(conflict.get('values') or ())} "
+                f"观察={','.join(str(v) for v in conflict.get('observation_ids') or ())}"
+            )
+        lines.append("证据冲突：存在——" + "；".join(rendered))
+    else:
+        lines.append("证据冲突：不存在（仅表示已采集视角之间无冲突，不代表目标已确认）")
+    lines.append(
+        "当前视角必须独立判断；不得因旧视角是空闲就假定当前车位空闲，"
+        "也不得因旧视角是占用就跳过当前图像检查。"
+    )
+    return "\n".join(lines)
+
+
 def build_session_decision_prompt(
     *,
     instruction: str,
@@ -502,6 +650,8 @@ def build_session_decision_prompt(
     completed_stages: tuple[str, ...],
     recent_feedback: str,
     label: str = "A",
+    prior_views: Sequence[Mapping[str, Any]] = (),
+    prior_context_revision: int | None = None,
 ) -> str:
     """Build the target-verification action prompt over the overlay image."""
 
@@ -554,7 +704,21 @@ def build_session_decision_prompt(
         "证据: 充分、不足或无法确定\n"
         "Selected: A 或 无法确定\n"
     )
-    return context + "\n" + base + output_block
+    views = [
+        dict(item) for item in (prior_views or ()) if isinstance(item, Mapping)
+    ]
+    evidence_block = ""
+    if views:
+        summary = summarize_prior_views(views)
+        revision_line = (
+            ""
+            if prior_context_revision is None
+            else f"证据上下文 revision={prior_context_revision}。\n"
+        )
+        evidence_block = (
+            "\n" + revision_line + _render_prior_views(views, summary) + "\n"
+        )
+    return context + evidence_block + "\n" + base + output_block
 
 
 def parse_session_decision(raw_text: str, label: str = "A") -> SessionDecision:

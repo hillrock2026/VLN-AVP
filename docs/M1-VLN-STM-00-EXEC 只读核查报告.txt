@@ -1,0 +1,401 @@
+M1-VLN-STM-00-EXEC 只读核查报告
+
+本次仅做静态源码核查：未运行 pytest、未启动 Host、未调用模型、未下载依赖、未修改任何文件、未操作独立兄弟仓库。以下行号对应当前工作树文件。
+
+---
+
+核查范围、Git HEAD 与工作树状态
+
+仓库根目录：/home/gaosong/Agentic_Program/VLN-AVP
+HEAD：c25f28e077a4e7d522d64e9ca0fd6c44bda21063
+工作树：存在未提交修改，未执行 reset / clean / checkout / switch。
+
+已跟踪但已修改的文件：
+
+pyproject.toml
+src/vln/observation.py
+src/vln/pipeline.py
+src/vln/vlm/__init__.py
+src/vln/vlm/server_client.py
+tests/vln/test_server_client.py
+
+此外工作树中已有未跟踪的 src/vln/nav/、src/vln/nav_execution.py、src/vln/visual_loop.py、src/vln/vlm/nav_prompt.py 等当前实现文件。本报告以当前工作树为准，不以 HEAD 提交内容替代。
+
+本次实际只读检查的关键文件：
+
+Agent-Kernel 执行/状态接口：runtime_invocation_request.hpp、runtime_submission_result.hpp、runtime_observation.hpp、runtime_interaction_port.hpp、runtime_execution_authority.hpp、execution_request.hpp、execution_result.hpp、task.hpp、session.hpp、state.hpp、object_id.hpp、task_execution_descriptor.hpp
+Agent-Kernel 实现：runtime_public_api_adapter.cpp、runtime.cpp、runtime_executor.cpp、task.cpp
+Host：runtime_host/kernel_host.cpp
+VLN-AVP：src/vln/ipc/envelope.py、src/vln/client/host_client.py、src/vln/client/request_builder.py、src/vln/intent/agent_intent.py、src/vln/intent/model_output.py、src/vln/pipeline.py、src/vln/app.py、src/vln/observation.py、src/vln/nav_execution.py、src/vln/visual_loop.py、src/vln/nav/adapter.py、src/vln/nav/visual_decision.py、src/vln/vlm/nav_prompt.py、src/vln/vlm/image_path_client.py
+
+未启动 Host，因此 Host 的运行时行为结论均来自源码，不是运行时观测结果。
+
+---
+
+三个问题的直接结论
+
+问题一：Agent-Kernel 现有机制
+
+Agent-Kernel 已有单次执行请求 ID、提交状态、观察/输出、执行结果关联，这些机制被当前 Host 调用链实际使用；但没有跨轮导航任务身份，Task/Session/Workflow ID 只在内核内部按单次提交创建，未暴露给 VLN-AVP，也未被当前 VLN 调用链消费。EventBus 和 Task Observer 接口存在，但在本次限定范围内未发现 Host 订阅事件或 Task Observer 回调被触发。
+
+问题二：STM 必须消费的可信事实
+
+STM 应消费：
+
+Agent-Kernel/Host 事实：request_id、host_kind、accepted、submission_status、observation_status、execution_status、error.code/message、output；
+VLN-AVP 应用层事实：task_id、轮次、intent_id/action/target、视觉判断与验证结果、图像/帧来源、历史观察与事实状态。
+
+当前 IPC 的 request_id 足以关联单轮动作与响应，但不能替代跨轮任务 ID；跨轮任务身份应由 VLN-AVP 应用层生成和维护。execution_status 只是软件执行状态，parking.move 的 stub_completed 绝不等于真实车辆到达。
+
+问题三：是否需要修改接口
+
+NO KERNEL CHANGE REQUIRED
+
+现有 Response、request_id 关联、状态字段和反馈编码已经足够支撑 STM 的最小事实采集。需要补的是 VLN-AVP 应用层的任务标识与每轮记录/上下文组装，不是 Agent-Kernel 或 Host 接口。现有循环丢弃了每轮的 AgentIntent / VisualParkingExecution 语义证据，但这可以在应用层通过调用方包装或记录器解决，不需要改内核。
+
+---
+
+关键调用链与源码证据
+
+3.1 当前生产 App 的实际调用链
+
+src/vln/app.py 的 SimulatedVlnApp.run() 调用的是默认 run_parking_loop，没有注入 round_executor：
+
+src/vln/app.py:70-81：SimulatedVlnApp.run() → run_parking_loop(...)
+src/vln/__main__.py:97-104：build_simulated_loop(...) → app.run(...)
+
+默认路径：
+
+app.run
+  -> run_parking_loop                         pipeline.py:154-261
+     -> model.generate                        pipeline.py:216-221
+     -> parse_model_output                    pipeline.py:230
+        -> AgentIntent                        model_output.py:138-163
+     -> build_request(intent, request_id=...) pipeline.py:236-238
+     -> HostClient.send(request)              pipeline.py:240-241
+        -> Request.to_line()                  envelope.py:152-155
+        -> Host stdin                          host_client.py:194-200
+        -> kernel_host response                kernel_host.cpp:583-606
+        -> parse_response_line                 envelope.py:372-445
+        -> request_id 匹配检查                 host_client.py:167-174
+     -> responses.append(response)             pipeline.py:251
+     -> current_observation = response         pipeline.py:258-259
+
+关键事实：
+
+request_id 由调用方通过 request_id_factory(round_index) 提供，pipeline.py:236-238、:204-206。
+intent_id 与 request_id 明确是独立身份，request_builder.py:9-16、:30-50。
+默认请求 ID 工厂是 vln-sim-req-{round_index + 1}，app.py:41-44；每次运行都会从 1 重新开始，不是跨运行/跨任务身份。
+循环把上一轮真实 Response 作为下一轮 observation，pipeline.py:258-259；没有累计历史。
+循环用 response.ok 判断是否继续，pipeline.py:253-256。
+
+3.2 视觉导航路径（当前存在，但未接入 app.py）
+
+src/vln/visual_loop.py 提供 NAV-11A 组合：
+
+visual_loop.py:92-146：run_visual_parking_loop(...)
+visual_loop.py:125-135：_round_executor 调用 execute_visual_decision(...)，只返回 execution.response
+visual_loop.py:137-146：再交给 run_parking_loop(round_executor=...)
+
+src/vln/nav_execution.py 的单轮链路：
+
+model.generate
+  -> parse_visual_decision          nav_execution.py:262
+  -> verify_visual_decision         nav_execution.py:263
+  -> to_agent_intent                nav_execution.py:264
+  -> build_request                  nav_execution.py:266
+  -> HostClient.send                nav_execution.py:268-269
+  -> _validated_stub_output         nav_execution.py:271
+
+该路径在 src/vln 中没有被 app.py 或 __main__.py 调用；调用它的是集成测试（如 tests/integration/test_vln_nav_11a.py、test_vln_nav_11c.py）。因此当前“生产组合入口”仍是默认 run_parking_loop，但 Host/Kernel 执行链相同。
+
+视觉导航六字段契约仍独立存在，未被改写为 JSON：
+
+src/vln/nav/visual_decision.py:84-100：Target、Identified as、Visible、Relative position、Next direction、Evidence
+visual_decision.py:155-167：NavigationDirective
+visual_decision.py:270-357：verify_visual_decision
+src/vln/nav/adapter.py:122-162：to_agent_intent
+
+3.3 Host / Kernel 执行链
+
+kernel_host.cpp 每个请求：
+
+创建新的 Runtime：kernel_host.cpp:505
+注册 test.echo 和 parking.move stub：:506-516
+走授权路径：IssueRuntimeExecutionAuthority(*runtime) → authority.Port()，:520-521
+构造 RuntimeRequestId 和 RuntimeInvocationRequest：:523-525
+调用 Submit 和 Observe：:527-530
+直接读取 Runtime 的 per-invocation 结果：:532-539
+停止 Runtime：:540
+组装 Response：:542-578
+
+状态映射：
+
+MapExecutionStatus：kernel_host.cpp:471-485
+accepted：:542-543
+submission_status：:545-551
+observation_status：:553-557
+execution_status：:559-561
+output / error：:563-578
+
+Host 的 BuildResponse 只包含协议字段，没有 Task/Session/Workflow 字段：
+
+kernel_host.cpp:286-300
+
+3.4 跨轮生命周期
+
+当前每轮都会新建并关闭 HostClient：
+
+pipeline.py:240-241：with host_client_factory() as client:
+host_client.py:150-155：__enter__ 启动、__exit__ 关闭
+kernel_host.cpp:503-505：每个请求新建 Runtime
+kernel_host.cpp:610-633：Host 进程按行处理请求，一次一个
+
+因此：
+
+Agent-Kernel 的 Runtime、EventBus 订阅、Session/Workflow/Task 对象均不会跨轮保留。
+跨轮唯一真实传递的对象是上一轮的 Response（pipeline.py:258-259）。
+默认 request_id 每次运行重新编号（app.py:41-44），不具备跨运行唯一性。
+
+3.5 当前视觉模型输入的反馈方式
+
+src/vln/observation.py:79-91：反馈字段固定为 Response 字段 + ok + truncated
+observation.py:130-211：ResponseFeedbackEncoder 只接受 Response
+observation.py:71-74、:159-161：output 和 error.message 是自由文本，超过 4096 字符会截断
+visual_loop.py:75-88：后续轮把上一轮 Response 编码为文本，并通过 image_client.generate_with_feedback(...) 发送
+image_path_client.py:38、:85-113：反馈追加在当前指令之后，带明确分隔标题
+visual_loop.py:64-89：视觉反馈轮仍使用同一个 image_path，没有新帧
+
+结论：当前只有“上一轮 Response”反馈，没有累计历史、事实状态、未解决问题或场景适用性维护。
+
+---
+
+现有机制与实际使用情况对照表
+
+机制  类型/实现是否存在  当前 VLN 调用链是否使用  可否可靠关联/消费  证据
+
+单次执行请求 ID  类型 + 实现存在  是  是（单轮）  RuntimeRequestId 定义及“非 Task/Session/Workflow”语义：runtime_invocation_request.hpp:47-76；Host 构造：kernel_host.cpp:523-525；Python 传入：request_builder.py:30-50；响应回显与匹配：kernel_host.cpp:286-292、host_client.py:167-174
+执行提交状态  类型 + 实现存在  是  是，但需按完整状态组合解释  SubmissionStatus：runtime_submission_result.hpp:31-50；adapter 成功/失败映射：runtime_public_api_adapter.cpp:184-197；Host 映射：kernel_host.cpp:545-551
+执行观察与输出  类型 + 实现存在  是  是（软件能力输出）  RuntimeObservation：runtime_observation.hpp:32-51；adapter Observe：runtime_public_api_adapter.cpp:200-258；Host 调用与输出映射：kernel_host.cpp:527-530、:553-578
+执行状态 execution_status  类型 + 实现存在  部分使用  有条件：必须限制为已知枚举且 host_kind == "kernel"  ExecutionStatus：execution_result.hpp:28-34；Host 直接读取 Runtime 结果：kernel_host.cpp:532-539、:559-561；Python 只校验为字符串：envelope.py:418-420；Response.ok 不包含它：envelope.py:310-318
+Task ID / Session ID / Workflow ID  类型 + 实现存在，但仅内核内部  否  否  ID 定义：object_id.hpp:48-58；adapter 每次 Submit 新建 Session/Workflow/Task：runtime_public_api_adapter.cpp:156-178；adapter 计数器重置：runtime_public_api_adapter.hpp:115-117；Host 每请求新建 Runtime：kernel_host.cpp:505；IPC 无这些字段：envelope.py:131-155、:296-318
+执行事件 / Observer  接口存在；EventBus 有发布；Task Observer 未见触发  否  否  ITaskObserver：task.hpp:60-67；Task::Complete() 只改状态：task.cpp:64-69；Observer 注册：task.cpp:76-82；Runtime 发布 EventBus：runtime.cpp:336-348；Host 未调用 GetEventBus()/Subscribe，本次 kernel_host.cpp 全文未发现事件消费
+跨轮导航任务身份  未发现  否  否  IPC 仅 request_id/capability_id/payload：envelope.py:131-155、protocol/v1/messages.md:12-18；响应仅固定字段：envelope.py:58-69、:296-318；默认 request ID 每次运行重置：app.py:41-44
+执行结果与请求关联  实现存在  是  是（依赖 request_id）  Runtime 按 request_id 存储：runtime.cpp:213-223、:324-331；adapter Observe 按 request_id 查结果：runtime_public_api_adapter.cpp:225-250；Host 回显：kernel_host.cpp:286-292；客户端匹配：host_client.py:167-174；视觉链二次校验：nav_execution.py:153-159
+
+补充说明：
+
+submission_status=completed 在当前 Host 实现中来自 Runtime::Run 成功（runtime_public_api_adapter.cpp:184-189），因此当前实现下它同时蕴含软件执行成功；但字段名称本身并不构成“执行成功”的协议不变量，STM 不应只凭这个字段判断。
+observation_status=success 在当前 adapter 中还要求 ExecutionResult 存在且输出为字符串（runtime_public_api_adapter.cpp:234-250）。
+Response.ok 只检查 accepted + submission_status=completed + observation_status=success（envelope.py:310-318），不检查 execution_status，也不检查 host_kind；STM 不应只使用 ok。
+
+---
+
+STM 必须消费的最小可信事实
+
+5.1 最小字段清单
+
+事实  来源  语义边界 / STM 处理
+
+task_id  VLN-AVP 应用层生成  导航任务/回合的稳定身份；不能从 Kernel Session/request ID 推导；建议 UUID 或调用方提供的稳定 ID
+round_index / 序号  应用层循环  轮次顺序；用于历史排序与“最近一次”判断
+intent_id  AgentIntent，agent_intent.py:156-190  语义意图身份；应用层保存；Envelope 不携带它（request_builder.py:9-16）
+action / capability_id  AgentIntent.action / Request.capability_id  应用层保存；不要从响应推断
+target / 车辆 pose  AgentIntent.target、VehiclePose  提交给内核的目标与调用方姿态；pose 没有本地定位来源，不能当作真实定位
+request_id  Request.request_id / Response.request_id  单轮调用的关联 ID；必须与响应一致；不是任务 ID，也不是幂等键
+host_kind  Response.host_kind  仅 "kernel" 才代表 Agent-Kernel Host；"stub" 不能当作内核执行证据
+accepted  Response.accepted  是否被接受；不等于执行成功
+submission_status  Response.submission_status  completed / rejected / failed；需结合其他字段解释
+observation_status  Response.observation_status  success / failure；失败可能是结果不可观察，不一定是执行失败
+execution_status  Response.execution_status  软件执行状态；仅在内核 Host 上有意义；需限制为已知值，未知值按不可信处理
+error.code / error.message  Response.error  code 是机器码；message 是自由文本，不能当作结构化事实
+output  Response.output  能力输出，格式由具体 capability 定义；parking.move 的 stub_completed 只是模拟完成
+视觉判断：identified_as、position、direction、evidence、expected_identity  VisualNavigationDecision / NavigationDirective  模型声明 + 本应用的格式/一致性校验；不是物理世界确认事实
+图像/帧来源  应用层  需要记录当前轮使用的帧；当前视觉循环每轮复用同一 image_path（visual_loop.py:64-89）
+时间/观察序号  应用层  用于判断历史信息是否仍适用
+normalized_outcome  应用层派生  建议枚举：rejected、failed_before_execution、execution_failed、observation_failed、software_succeeded、uncertain
+epistemic_status  应用层  Observed / Confirmed / Hypothesized / Rejected / Stale；由应用层维护
+physical_arrival  不可用  本阶段应保持 Unknown；不能从 stub_completed 推导
+
+5.2 问题 2.1：是否需要单独的 task_id？
+
+需要。 当前没有跨轮导航任务身份：
+
+IPC 只有 request_id，没有 task/session/workflow 字段：envelope.py:131-155、:296-318。
+Kernel 的 SessionID/WorkflowID/TaskID 是内部对象身份，adapter 每次 Submit 新建，且 session_counter_ 随 adapter 重置：runtime_public_api_adapter.cpp:156-178、runtime_public_api_adapter.hpp:115-117。
+Host 每个请求新建 Runtime：kernel_host.cpp:505。
+默认 request ID 每次运行从 1 开始：app.py:41-44。
+
+因此 task_id 应由 VLN-AVP 应用层生成并维护，不需要修改内核。
+
+5.3 问题 2.2：能否用现有 IPC request_id 关联上一轮动作与响应？
+
+可以，但仅限单轮关联。
+
+应用层生成 request_id，pipeline.py:236-238 / app.py:41-44。
+build_request 原样放入 Request，request_builder.py:46-50。
+Host 原样回显，kernel_host.cpp:286-292。
+HostClient.send 校验响应 request_id 与请求一致，host_client.py:167-174。
+视觉链再次校验，nav_execution.py:153-159。
+
+限制：
+
+request_id 不是任务 ID，也不是幂等键；协议明确没有去重/exactly-once，protocol/v1/messages.md:96-97。
+同一 request_id 在 Runtime 内会覆盖结果（runtime.cpp:219-223），Host 也没有去重。
+默认工厂跨运行会重复，因此 STM 需要自己保证跨轮/跨运行唯一性，并把 request_id 与 task_id 分开保存。
+
+5.4 问题 2.3：如何区分拒绝、执行失败、观察失败、结果不确定和明确成功？
+
+建议把 Response 映射为应用层 normalized_outcome：
+
+情形  accepted  submission_status  observation_status  execution_status  error  STM 分类
+
+Envelope 层拒绝（JSON/版本/字段/超长等）  false  null  null  null  envelope 错误码  rejected（未提交）
+Kernel adapter 拒绝（如空 capability/payload）  false  rejected  failure  null  invalid-field，消息含 invalid-invocation  rejected
+执行前失败（如 capability 不存在）  true  failed  failure  null（通常）  capability-not-found  failed_before_execution
+执行失败（能力调用抛错/解析失败等）  true  failed  failure  failed（通常）  capability-invocation-failed / internal-error  execution_failed
+执行完成但结果不可观察（输出缺失/类型错误）  true  completed  failure  completed（可能）  capability-invocation-failed  observation_failed / uncertain，不能算成功
+成功  true  completed  success  completed  null  software_succeeded
+传输失败/无响应/Host 终止/响应 ID 不匹配  无 Response  —  —  —  TransportError / HostTerminatedError / UncertainOutcomeError / ResponseMismatchError  uncertain，禁止重发或重启 Host
+状态组合不符合 Host 实现或 execution_status 未知  任意  任意  任意  任意  —  uncertain / 不可信
+
+两处必须强调：
+
+response.ok 只覆盖 accepted + completed + success，不检查 execution_status，envelope.py:310-318；STM 应按上表显式映射，而不是只用 ok。
+即使映射为 software_succeeded，也只表示软件能力执行完成；parking.move 是模拟 stub，kernel_host.cpp:100-110、:214-283，不是真实车辆到达。
+
+5.5 问题 2.4：是否需要把 AgentIntent 的动作/意图标识与响应关联保存？
+
+需要，而且应由应用层保存。
+
+Envelope 不携带 intent_id：envelope.py:131-155、:296-318。
+intent_id 在 payload 内部传输：agent_intent.py:192-221、request_builder.py:46-50。
+parking.move 的输出恰好回显 intent_id 和 target：kernel_host.cpp:275-282；视觉链也校验它们：nav_execution.py:216-239。
+但这是具体 capability 的输出契约，不能假设所有未来能力都会回显 intent_id。
+
+因此 STM 应把 intent_id、action、target、request_id、Response 一起按轮次保存；不要从 output 反推意图身份。
+
+5.6 问题 2.5：Response 中哪些可直接用，哪些必须映射/限制？
+
+可以直接使用（前提是 request_id 已匹配）：
+
+request_id
+host_kind
+accepted
+submission_status
+observation_status
+execution_status（仅限已知枚举且 host_kind == "kernel"）
+output（作为不透明字符串）
+error.code
+error.message（仅自由文本）
+
+必须映射或限制：
+
+四个状态字段 → 应用层 normalized_outcome；不能单独把 submission_status=completed 当作执行成功。
+execution_status → 只接受已知值；envelope.py 只检查它是字符串，envelope.py:418-420。
+output → 只有已知 capability 的输出契约才解析；parking.move 的 status=stub_completed、execution_mode=simulation 只是模拟。
+output / error.message 若通过 ResponseFeedbackEncoder 进入下一轮，会被截断到 4096 字符，observation.py:71-74、:159-161；STM 若需要完整输出，应保存原始 Response，不要只保存反馈文本。
+ok → 只能作为辅助判断，不能作为完整语义结论。
+
+5.7 问题 2.6：哪些信息必须由 VLN-AVP 自行维护？
+
+必须由应用层维护，不应放进 Agent-Kernel：
+
+task_id / episode 身份、轮次、时间/序号；
+已观察到的地标、车位编号、车道、路口；
+最近确认的导航子目标；
+历史观察的轮次和来源（图像/帧）；
+Observed / Confirmed / Hypothesized / Rejected / Stale 等事实状态；
+尚未解决的问题；
+历史信息是否仍适用于当前场景；
+AgentIntent、视觉判断、验证结果与 Response 的关联；
+上下文组装、反馈编码、给模型的累计历史；
+“是否到达真实目标”的判断边界（本阶段应为 Unknown）。
+
+---
+
+Agent-Kernel 与 VLN-AVP 的职责边界
+
+层  负责  不负责
+
+Agent-Kernel Runtime  单次 invocation 的提交、执行、结果存储；软件执行状态；能力输出  导航任务身份、跨轮历史、地标/车位语义、真实车辆到达
+Runtime Host  IPC 校验、单请求 Runtime 生命周期、Kernel 状态到 Response 的映射  导航策略、STM、视觉判断、跨轮状态
+VLN-AVP 应用层  task_id、轮次、意图、视觉决策、验证、STM、上下文组装、结果解释  不修改 Kernel 授权/执行规则；不把 stub 当真实执行
+
+关键边界证据：
+
+RuntimeRequestId 明确“不是 Session/Workflow/Task/Event/Scheduler/Executor ID”：runtime_invocation_request.hpp:47-53。
+Kernel 的 Task/Session/Workflow 对象由 adapter 在单次 Submit 内构造：runtime_public_api_adapter.cpp:156-178。
+Host 响应没有任务身份字段：kernel_host.cpp:286-300、envelope.py:58-69。
+当前视觉反馈只传上一轮 Response：pipeline.py:258-259、observation.py:130-211。
+
+---
+
+最小接口缺口
+
+内核/Host 侧
+
+未发现必须修改 Agent-Kernel 或 Host 的接口缺口。
+
+理由：
+
+单轮结果关联已有 request_id，并且 Host/客户端/视觉链都做了匹配校验。
+提交、观察、执行状态和输出均已映射到 Response。
+跨轮任务身份不需要内核提供；应用层可以生成并维护。
+导航语义、历史、事实状态不应进入内核。
+
+因此结论是：
+
+NO KERNEL CHANGE REQUIRED
+
+VLN-AVP 应用层的最小缺口（不涉及内核）
+
+以下缺口存在，但均可在应用层解决：
+
+缺少 task_id
+现状：默认 request_id 每次运行重置，Kernel Session 每请求重建。
+解决：STM-01 在应用层生成 task_id，并让 request_id 在 task 内唯一。
+证据：app.py:41-44、runtime_public_api_adapter.hpp:115-117、kernel_host.cpp:505。
+
+每轮意图/视觉执行证据被循环丢弃
+默认路径：intent 和 request 是 run_parking_loop 的局部变量，循环结果只保留 Response，pipeline.py:230-251。
+视觉路径：_round_executor 只返回 execution.response，VisualParkingExecution 中的 decision、directive、intent、pose 被丢弃，visual_loop.py:125-135。
+解决：STM-01 在应用层包装 round_executor 或增加一个只读记录器，按轮保存 AgentIntent / VisualParkingExecution / Response；不需要改变 Kernel/Host。
+证据：nav_execution.py:243-281 已返回完整 VisualParkingExecution；pipeline.py:163 提供可注入的 round_executor。
+
+没有累计上下文，只有上一轮 Response
+pipeline.py:258-259 每轮用上一轮 Response 替换 observation。
+CompositeObservationEncoder 只支持 Response 或默认 str/PIL，observation.py:214-237、zdtaichu_client.py:110-128。
+解决：STM-01 在应用层新增上下文对象/编码器，把 STM 快照与当前指令一起给模型；不改内核或 IPC。
+
+视觉反馈轮没有新图像
+VisualLoopModelClient 每轮使用同一个 image_path，visual_loop.py:64-89。
+解决：STM 需要记录帧身份与新鲜度；若后续需要新帧，应由应用层按轮提供，不属于 Kernel 接口。
+
+---
+
+下一步建议
+
+建议进入 STM-01，但范围应严格限定为 VLN-AVP 应用层：
+
+引入应用层 task_id 和 round_index；保证 request_id 在 task 内唯一。
+建立每轮只读记录（ledger），至少保存：
+task_id、round_index
+intent_id、action、target、pose
+视觉判断与验证结果
+request_id、完整 Response（含 response.ok、状态、错误、原始 output）
+应用层 normalized_outcome
+用完整状态组合做结果映射，不以 response.ok 或 submission_status=completed 单独判定成功。
+明确 physical_arrival 在本阶段始终为 Unknown；stub_completed 只表示模拟完成。
+再决定是否把 STM 快照编码进下一轮模型输入；优先复用现有 ResponseFeedbackEncoder，新增的累计上下文由应用层编码器负责。
+
+建议的针对性测试（STM-01 实施时）：
+
+request_id 正常匹配、缺失、错配；
+拒绝 / 执行前失败 / 执行失败 / 观察失败 / 成功 / 传输不确定六类映射；
+每轮 ledger 保留 intent_id、action、target 与 Response；
+task_id 跨轮稳定，request_id 轮内唯一；
+从 parking.move 的 stub_completed 不得推导出真实车辆到达；
+现有 Host/授权路径不被修改，不新增 Kernel capability，不改变安全边界。
+
+最终结论：STM 的最小实现不需要修改 Agent-Kernel 或 Host；应先在 VLN-AVP 应用层补齐任务身份、每轮记录与状态归一化。

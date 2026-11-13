@@ -24,7 +24,7 @@ ledger but omits stale-fact bookkeeping.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from vln.ipc.envelope import HostKind, ObservationStatus, Response, SubmissionStatus
@@ -39,6 +39,7 @@ __all__ = [
     "MemoryFact",
     "UnresolvedQuestion",
     "NavigationRoundRecord",
+    "RoundEvent",
     "TargetBindingState",
     "NavigationTaskMemory",
     "classify_response",
@@ -172,6 +173,47 @@ class NavigationRoundRecord:
 
 
 @dataclass(frozen=True)
+class RoundEvent:
+    """One domain event that happened inside a formal planning round.
+
+    A round event is not a second formal round. It records the real evidence a
+    round produced before the round record exists, for example an initial model
+    rejection, a bounded visual re-observation, or the recovery model result.
+    ``round_index`` links it to the formal round that owns the event;
+    ``event_index`` gives it its own strictly increasing order inside the task.
+    """
+
+    task_id: str
+    event_index: int
+    round_index: int
+    event_type: str
+    source: str
+    outcome: Optional[str] = None
+    occurred_utc: Optional[str] = None
+    payload: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.payload, Mapping):
+            raise TypeError("RoundEvent.payload must be a mapping")
+
+    @property
+    def event_id(self) -> str:
+        return f"{self.task_id}:r{self.round_index}:e{self.event_index}"
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "event_id": self.event_id,
+            "event_index": self.event_index,
+            "round": self.round_index,
+            "type": self.event_type,
+            "source": self.source,
+            "outcome": self.outcome,
+            "occurred_utc": self.occurred_utc,
+            "payload": dict(self.payload),
+        }
+
+
+@dataclass(frozen=True)
 class TargetBindingState:
     """One round's parking-target binding, as carried across the task.
 
@@ -225,6 +267,7 @@ class NavigationTaskMemory:
         max_facts: int = 16,
         max_unresolved: int = 8,
         max_context_chars: int = 1200,
+        max_events: int = 64,
     ) -> None:
         if not isinstance(task_id, str) or task_id.strip() == "":
             raise ValueError("task_id must be a non-blank str")
@@ -238,17 +281,21 @@ class NavigationTaskMemory:
             raise ValueError("max_unresolved must be a positive integer")
         if type(max_context_chars) is not int or max_context_chars < 128:
             raise ValueError("max_context_chars must be an integer >= 128")
+        if type(max_events) is not int or max_events < 1:
+            raise ValueError("max_events must be a positive integer")
 
         self.task_id = task_id
         self.max_entries = max_entries
         self.max_facts = max_facts
         self.max_unresolved = max_unresolved
         self.max_context_chars = max_context_chars
+        self.max_events = max_events
         self.stop_reason: Optional[str] = None
         self._records: list[NavigationRoundRecord] = []
         self._facts: list[MemoryFact] = []
         self._unresolved: list[UnresolvedQuestion] = []
         self._bindings: list[TargetBindingState] = []
+        self._events: list[RoundEvent] = []
 
     # -- read-only views -------------------------------------------------
 
@@ -267,6 +314,17 @@ class NavigationTaskMemory:
     @property
     def target_bindings(self) -> tuple[TargetBindingState, ...]:
         return tuple(self._bindings)
+
+    @property
+    def events(self) -> tuple[RoundEvent, ...]:
+        return tuple(self._events)
+
+    def events_for_round(self, round_index: int) -> tuple[RoundEvent, ...]:
+        if type(round_index) is not int or round_index < 0:
+            raise ValueError("round_index must be a non-negative int")
+        return tuple(
+            event for event in self._events if event.round_index == round_index
+        )
 
     @property
     def target_binding(self) -> Optional[TargetBindingState]:
@@ -555,6 +613,54 @@ class NavigationTaskMemory:
             )
         return record
 
+    def record_round_event(
+        self,
+        *,
+        round_index: int,
+        event_type: str,
+        source: str = "carla",
+        outcome: Optional[str] = None,
+        payload: Optional[Mapping[str, Any]] = None,
+        occurred_utc: Optional[str] = None,
+    ) -> RoundEvent:
+        """Append one event that belongs to an existing or upcoming round.
+
+        Only :meth:`record_carla_round` creates a formal round record. Events
+        carry the real observations, model requests/results and recovery
+        decisions that happen *inside* that round, so they never need a second
+        ``round_index`` and never trip the strict-increase rule.
+        """
+
+        if type(round_index) is not int or round_index < 0:
+            raise ValueError("round_index must be a non-negative int")
+        if not isinstance(event_type, str) or event_type.strip() == "":
+            raise ValueError("event_type must be a non-blank str")
+        if not isinstance(source, str) or source.strip() == "":
+            raise ValueError("source must be a non-blank str")
+        if outcome is not None and outcome not in RoundOutcome.ALL:
+            raise ValueError(f"unknown round event outcome: {outcome!r}")
+        if payload is not None and not isinstance(payload, Mapping):
+            raise TypeError("payload must be a mapping or None")
+        if occurred_utc is not None and (
+            not isinstance(occurred_utc, str) or occurred_utc.strip() == ""
+        ):
+            raise ValueError("occurred_utc must be a non-blank str or None")
+
+        event = RoundEvent(
+            task_id=self.task_id,
+            event_index=len(self._events) + 1,
+            round_index=round_index,
+            event_type=event_type,
+            source=source,
+            outcome=outcome,
+            occurred_utc=occurred_utc,
+            payload={} if payload is None else dict(payload),
+        )
+        self._events.append(event)
+        if len(self._events) > self.max_events:
+            del self._events[: len(self._events) - self.max_events]
+        return event
+
     def mark_stopped(self, reason: str) -> None:
         """Attach the loop's terminal stop reason to the task and last round."""
 
@@ -785,6 +891,10 @@ class NavigationTaskMemory:
                 self._record_payload(record)
                 for record in self._records[-self.max_entries :]
             ],
+            "events": [
+                self._event_summary(event)
+                for event in self._events[-self.max_entries :]
+            ],
             "unresolved": [
                 self._unresolved_payload(item)
                 for item in self._unresolved[-self.max_unresolved :]
@@ -804,6 +914,9 @@ class NavigationTaskMemory:
             text = self._dump(payload)
         while payload["unresolved"] and len(text) > limit:
             payload["unresolved"].pop(0)
+            text = self._dump(payload)
+        while payload["events"] and len(text) > limit:
+            payload["events"].pop(0)
             text = self._dump(payload)
         while payload["rounds"] and len(text) > limit:
             payload["rounds"].pop(0)
@@ -844,6 +957,10 @@ class NavigationTaskMemory:
                 self._record_payload(record)
                 for record in self._records[-min(3, self.max_entries):]
             ],
+            "events": [
+                self._event_summary(event)
+                for event in self._events[-min(3, self.max_entries):]
+            ],
             "unresolved": [
                 item.question for item in self._unresolved[-3:]
             ],
@@ -872,9 +989,13 @@ class NavigationTaskMemory:
         while payload["unresolved"] and len(text) > max_chars:
             payload["unresolved"].pop(0)
             text = self._dump(payload)
+        while payload["events"] and len(text) > max_chars:
+            payload["events"].pop(0)
+            text = self._dump(payload)
         if len(text) > max_chars:
             payload["truncated"] = True
             payload["rounds"] = []
+            payload["events"] = []
             payload["facts"] = {
                 key: value
                 for key, value in payload["facts"].items()
@@ -1024,6 +1145,29 @@ class NavigationTaskMemory:
             "visual": visual,
             "verified": directive,
         }
+
+    @staticmethod
+    def _event_summary(event: RoundEvent) -> dict[str, Any]:
+        payload = event.payload
+        summary = {
+            "round": event.round_index,
+            "type": event.event_type,
+            "outcome": event.outcome,
+        }
+        for key in (
+            "attempt",
+            "phase",
+            "status",
+            "error_type",
+            "error_message",
+            "uncertainty_type",
+            "reason",
+            "planner_error",
+        ):
+            value = payload.get(key)
+            if value is not None:
+                summary[key] = value
+        return summary
 
     @staticmethod
     def _unresolved_payload(item: UnresolvedQuestion) -> dict[str, Any]:

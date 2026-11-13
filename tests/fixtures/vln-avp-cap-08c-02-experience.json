@@ -1,0 +1,1220 @@
+{
+  "_source": "Copied from docs/evidence/vln-avp-cap-08c-02/result.json (real CAP-08C-02 run, 2026-10-31). Field values are unmodified; only unrelated large arrays (trajectories, raw logs, full Context snapshots) are omitted.",
+  "schema": "vln.cap08c02.live_parking.v1",
+  "task_id": "cap08c-02",
+  "session_id": "cap08c-02-s1",
+  "status": "PASS",
+  "parking_completed": true,
+  "finished_utc": "2026-10-31T07:29:30.589267+00:00",
+  "git": {
+    "head": "8bf61b1f0aaf851294b542ce72a2114c967de623",
+    "branch": "cap-07b-06-final-parking",
+    "worktree_clean": false,
+    "status_short_count": 302,
+    "status_short": [
+      " M Agent-Kernel/include/agent_kernel/planner/planner.hpp",
+      " M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_execution_authority.hpp",
+      " M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_public_api_adapter.hpp",
+      " M Agent-Kernel/runtime/include/runtime.h",
+      " M Agent-Kernel/runtime/src/runtime.cpp",
+      " M Agent-Kernel/src/planner/planner.cpp",
+      " M Agent-Kernel/src/runtime_integration/runtime_public_api_adapter.cpp",
+      " M Agent-Kernel/tests/planner/planner_session_test.cpp",
+      " M protocol/v1/envelope.schema.json",
+      " M protocol/v1/messages.md",
+      " M runtime_host/CMakeLists.txt",
+      " M runtime_host/README.md",
+      " M runtime_host/kernel_host.cpp",
+      " M scripts/carla_cap07b03_align.py",
+      " M scripts/carla_cap07b04_entry.py",
+      " M scripts/carla_cap07b05_refine.py",
+      " M scripts/carla_vln_navigate.py",
+      " M src/vln/carla/kernel_bridge.py",
+      " M src/vln/client/request_builder.py",
+      " M src/vln/ipc/envelope.py",
+      " M src/vln/nav/__init__.py",
+      " M src/vln/nav/errors.py",
+      " M src/vln/nav/visual_decision.py",
+      " M src/vln/stm.py",
+      " M src/vln/vlm/nav_prompt.py",
+      " M src/vln/vlm/server_client.py",
+      " M tests/vln/test_nav_execution.py",
+      " M tests/vln/test_nav_prompt.py",
+      " M tests/vln/test_server_client.py",
+      " M tests/vln/test_stm.py",
+      " M tests/vln/test_visual_decision.py",
+      "?? \"Robot Agent Kernel + ZDTaichu5.0-9B VLN-AVP System Architecture RFC v0.3.docx\"",
+      "?? docs/ARCHITECTURE-DECISION-SESSION-CENTRIC.md",
+      "?? docs/CAP-08A-00-BASELINE.md",
+      "?? docs/CAP-08A-01-RESULT.md",
+      "?? docs/CAP-08A-01-REVIEW.md",
+      "?? \"docs/M1-03A \\342\\200\\224 VLN-AVP Read-Only Investigation & Interface Baseline Audit whole process.txt\"",
+      "?? \"docs/M1-03A \\342\\200\\224 VLN-AVP Read-Only Investigation & Interface Baseline.txt\"",
+      "?? \"docs/M1-04A \\342\\200\\224 VLN-AVP \\344\\270\\216 Agent-Kernel \\346\\234\\254\\345\\234\\260\\345\\217\\252\\350\\257\\273\\350\\260\\203\\346\\237\\245\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? docs/M1-05C3A_READ_ONLY_REPORT.txt",
+      "?? \"docs/M1-05C3B-02A \\344\\276\\235\\350\\265\\226\\351\\224\\201\\345\\256\\232\\346\\226\\271\\346\\241\\210\\345\\207\\206\\345\\244\\207\\344\\270\\216\\345\\256\\230\\346\\226\\271\\345\\205\\274\\345\\256\\271\\346\\200\\247\\350\\257\\201\\346\\215\\256\\346\\240\\270\\346\\237\\245\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? \"docs/M1-05C3B-02A \\347\\213\\254\\347\\253\\213\\350\\257\\204\\345\\256\\241\\346\\212\\245\\345\\221\\212\\357\\274\\210GLM-5.3\\357\\274\\211.txt\"",
+      "?? \"docs/M1-05C3B-03-EXEC-PREP \\351\\222\\210\\345\\257\\271\\346\\200\\247\\347\\213\\254\\347\\253\\213\\345\\244\\215\\345\\256\\241\\346\\212\\245\\345\\221\\212\\357\\274\\210GLM-5.3\\357\\274\\211.txt\"",
+      "?? docs/M1-05C3B-03-EXEC-PREP.txt",
+      "?? \"docs/M1-05C3B-03-RISK-AUDIT \\346\\212\\245\\345\\221\\212.txt\"",
+      "?? \"docs/M1-05C3B-03-RISK-AUDIT \\347\\213\\254\\347\\253\\213\\345\\244\\215\\345\\256\\241\\346\\212\\245\\345\\221\\212\\357\\274\\210GLM-5.3\\357\\274\\211.txt\"",
+      "?? docs/M1-CAP-07A-RESULT.md",
+      "?? docs/M1-CAP-07A-REVIEW.md",
+      "?? docs/M1-VLN-AUTOWARE-CAPABILITY-01-RESULT.md",
+      "?? docs/M1-VLN-AUTOWARE-CAPABILITY-01-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-AVP-INTEGRATION-01-ACCEPT_REPORT.md",
+      "?? docs/M1-VLN-AVP-INTEGRATION-01-ACCEPT_REVIEW_GLM53.md",
+      "?? docs/M1-VLN-AVP-INTEGRATION-01-PREP_REPORT.md",
+      "?? docs/M1-VLN-AVP-INTEGRATION-01-PREP_REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CAP-01-RESULT.md",
+      "?? docs/M1-VLN-CAP-02A-PR.md",
+      "?? docs/M1-VLN-CAP-02A-RESULT.md",
+      "?? docs/M1-VLN-CAP-02A-REVIEW.md",
+      "?? docs/M1-VLN-CAP-02B-RESULT.md",
+      "?? docs/M1-VLN-CAP-02B-REVIEW.md",
+      "?? docs/M1-VLN-CAP-02C-RESULT.md",
+      "?? docs/M1-VLN-CAP-02C-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-01A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-01A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-01B-RESULT.md",
+      "?? docs/M1-VLN-CARLA-01B-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-01C-RESULT.md",
+      "?? docs/M1-VLN-CARLA-01D-RESULT.md",
+      "?? docs/M1-VLN-CARLA-01D-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-01E-RESULT.md",
+      "?? docs/M1-VLN-CARLA-01E-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-02-RESULT.md",
+      "?? docs/M1-VLN-CARLA-02-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-03A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-03A-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-03B-RESULT.md",
+      "?? docs/M1-VLN-CARLA-03B-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-04A-01-RESULT.md",
+      "?? docs/M1-VLN-CARLA-04A-01-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-04A-02-RESULT.md",
+      "?? docs/M1-VLN-CARLA-04B-RESULT.md",
+      "?? docs/M1-VLN-CARLA-04B-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-04B-REVIEW_PROMPT_GLM53.md",
+      "?? docs/M1-VLN-CARLA-04C-RESULT.md",
+      "?? docs/M1-VLN-CARLA-04C-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-04D-RESULT.md",
+      "?? docs/M1-VLN-CARLA-04D-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-05A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-05A-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-CARLA-05B-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-03-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-03-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-04-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-04-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-05-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-06-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-06-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-01-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-01-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-02-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-02-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-03-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-03-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-04-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-04-REVIEW.md",
+      "?? docs/M1-VLN-CARLA-CAP-07B-05-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-08B-01-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-08B-02-EXEC-RESULT.md",
+      "?? docs/M1-VLN-CARLA-CAP-08C-01-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-01-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-02-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-02-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-03-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-03-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-04-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-04-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-04B-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-04B-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-05A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-05A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-05B-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-05B-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-06A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-06A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-07A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-07A-REVIEW-2-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-07A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-07B-EXEC-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-07B-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-08A-EXEC-RESULT.md",
+      "?? docs/M1-VLN-CARLA-DEMO-08A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-CARLA-DEMO-09A-RESULT.md",
+      "?? docs/M1-VLN-CARLA-PERF-03-RESULT.md",
+      "?? docs/M1-VLN-CARLA-PERF-03-REVIEW.md",
+      "?? \"docs/M1-VLN-MODEL-03A \\345\\217\\252\\350\\257\\273\\350\\260\\203\\346\\237\\245\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? \"docs/M1-VLN-MODEL-03A-R1 \\344\\277\\256\\350\\256\\242\\350\\256\\260\\345\\275\\225.txt\"",
+      "?? \"docs/M1-VLN-MODEL-03B-EXEC-PREP \\346\\211\\247\\350\\241\\214\\345\\207\\206\\345\\244\\207\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? \"docs/M1-VLN-MODEL-04A-R1 \\342\\200\\224 \\344\\277\\256\\350\\256\\242\\344\\272\\244\\344\\273\\230.txt\"",
+      "?? \"docs/M1-VLN-MODEL-04A-R1-R2 \\351\\200\\232\\351\\201\\223\\345\\256\\211\\345\\205\\250\\344\\277\\256\\350\\256\\242\\346\\226\\207\\346\\234\\254.txt\"",
+      "?? docs/M1-VLN-MODEL-04A_READ_ONLY_PREP_REPORT.md",
+      "?? \"docs/M1-VLN-MODEL-04B0-REVIEW \\342\\200\\224 \\347\\213\\254\\347\\253\\213\\345\\237\\272\\347\\272\\277\\350\\257\\201\\346\\215\\256\\345\\244\\215\\345\\256\\241\\347\\273\\223\\350\\256\\272.txt\"",
+      "?? docs/M1-VLN-MODEL-06A_READ_ONLY_REPORT.txt",
+      "?? docs/M1-VLN-MODEL-07A_IMPLEMENTATION_REPORT.md",
+      "?? docs/M1-VLN-MODEL-08A_DECISION_REPORT.md",
+      "?? docs/M1-VLN-MODEL-08A_REVIEW_GLM53.md",
+      "?? docs/M1-VLN-MODEL-08B-PREP-R1_IMPLEMENTATION_RECORD.md",
+      "?? docs/M1-VLN-MODEL-08B-PREP-R1_REVIEW_GLM53.md",
+      "?? docs/M1-VLN-MODEL-08B-PREP_REPORT.md",
+      "?? docs/M1-VLN-MODEL-08B-PREP_REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-07A-RESULT.md",
+      "?? docs/M1-VLN-NAV-07A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-NAV-07B-RESULT.md",
+      "?? docs/M1-VLN-NAV-07B-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-NAV-07C-RESULT.md",
+      "?? docs/M1-VLN-NAV-07C-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-NAV-08A-RAW.jsonl",
+      "?? docs/M1-VLN-NAV-08A-RESULT.md",
+      "?? docs/M1-VLN-NAV-08A-REVIEW-GLM53.md",
+      "?? docs/M1-VLN-NAV-09-RAW.jsonl",
+      "?? docs/M1-VLN-NAV-09-RESULT.md",
+      "?? docs/M1-VLN-NAV-09-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-10-RAW.jsonl",
+      "?? docs/M1-VLN-NAV-10-RESULT.md",
+      "?? docs/M1-VLN-NAV-10-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-11A-RESULT.md",
+      "?? docs/M1-VLN-NAV-11A-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-11B-RESULT.md",
+      "?? docs/M1-VLN-NAV-11B-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-11C-FAILURE-ANALYSIS.json",
+      "?? docs/M1-VLN-NAV-11C-FOLLOWUP-B-LEDGER.jsonl",
+      "?? docs/M1-VLN-NAV-11C-FOLLOWUP-B-RAW.jsonl",
+      "?? docs/M1-VLN-NAV-11C-FOLLOWUP-B-RESULT.md",
+      "?? docs/M1-VLN-NAV-11C-PREFLIGHT-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-11C-PREFLIGHT.md",
+      "?? docs/M1-VLN-NAV-11C-RAW.jsonl",
+      "?? docs/M1-VLN-NAV-11C-RESULT.md",
+      "?? docs/M1-VLN-NAV-11C-REVIEW_GLM53.md",
+      "?? \"docs/M1-VLN-NAV-12A-EXEC \\345\\256\\236\\346\\226\\275\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? \"docs/M1-VLN-NAV-12B-EXEC \\345\\256\\236\\346\\226\\275\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? \"docs/M1-VLN-NAV-12C-EXEC \\345\\256\\236\\346\\226\\275\\346\\212\\245\\345\\221\\212.txt\"",
+      "?? docs/M1-VLN-NAV-13A-1-RESULT.md",
+      "?? docs/M1-VLN-NAV-13A-1-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-13A-2-RESULT.md",
+      "?? docs/M1-VLN-NAV-13A-2-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-14-RESULT.md",
+      "?? docs/M1-VLN-NAV-14-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-15-RAW.jsonl",
+      "?? docs/M1-VLN-NAV-15-RESULT.md",
+      "?? docs/M1-VLN-NAV-16-PLANNER-LTM-IMPL_REPORT.md",
+      "?? docs/M1-VLN-NAV-16-PLANNER-LTM-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-17-PLANNER-BRIDGE-RESULT.md",
+      "?? docs/M1-VLN-NAV-17-PLANNER-BRIDGE-REVIEW_GLM53.md",
+      "?? docs/M1-VLN-NAV-18-RESULT.md",
+      "?? docs/M1-VLN-NAV-19-RESULT.md",
+      "?? docs/M1-VLN-PERF-01-RESULT.md",
+      "?? docs/M1-VLN-PERF-02-RESULT.md",
+      "?? docs/M1-VLN-PERF-05-RESULT.md",
+      "?? docs/M1-VLN-PERF-06-RESULT.md",
+      "?? docs/M1-VLN-REAL-MODEL-01-READINESS_REPORT.md",
+      "?? docs/M1-VLN-REAL-MODEL-01-READINESS_REVIEW_GLM53.md"
+    ]
+  },
+  "host": {
+    "path": "/home/gaosong/workspace/Agentic_Program/m1-cap08b02-build/kernel_host",
+    "sha256": "7b128b8a86e5abbd6095b63a5f999aa14c0e5e21cf2b045dcae9d511c07edb07",
+    "size": 777016,
+    "mtime": "2026-10-31T06:44:24.078695+00:00",
+    "build_dir": "/home/gaosong/workspace/Agentic_Program/m1-cap08b02-build"
+  },
+  "goal_understanding": {
+    "ok": true,
+    "parsed_constraints": "target_kind=车位; occupancy=vacant; side=LEFT; landmark=near_exit",
+    "understanding": {
+      "task_type": "AUTONOMOUS_VALET_PARKING",
+      "constraints": "将车辆停入左侧靠近出口的空闲车位",
+      "decision": "START_TASK",
+      "evidence": "车辆处于静止状态，左侧靠近出口的区域在图像中可见且目标约束明确",
+      "raw_text": "Task: AUTONOMOUS_VALET_PARKING\nConstraints: 将车辆停入左侧靠近出口的空闲车位\nDecision: START_TASK\nEvidence: 车辆处于静止状态，左侧靠近出口的区域在图像中可见且目标约束明确。"
+    },
+    "evaluated": {
+      "valid": true,
+      "start_task": true,
+      "request_observation": false,
+      "safe_stop": false,
+      "checks": {
+        "task_type": true,
+        "constraints_present": true,
+        "evidence_present": true
+      },
+      "reasons": [],
+      "decision": "START_TASK"
+    },
+    "attempts": [
+      {
+        "attempt": 1,
+        "observation": {
+          "observation_id": "task_01_goal_a",
+          "view": "goal_a",
+          "frame_id": 11613800,
+          "raw_image": "docs/evidence/vln-avp-cap-08c-02/goal_understanding/task_01_goal_a_raw_11613800.png",
+          "raw_image_sha256": "38e4b41a07fe141fd34343c44a78e4dc16846feefb4931f643d6faa9a9778153",
+          "camera": {
+            "actor_id": 806,
+            "role_name": "vln_cap07a_bind_cam",
+            "fov": 100.0,
+            "width": 1280,
+            "height": 720,
+            "image_frame": 11613800,
+            "local_offset": [
+              0.0,
+              0.0,
+              2.0
+            ],
+            "local_pitch": -5.0,
+            "local_yaw": 0.0,
+            "world_transform": {
+              "x": -5.1014,
+              "y": -9.8943,
+              "z": 7.7848,
+              "pitch": -4.7946,
+              "yaw": -75.0004,
+              "roll": 0.0036
+            },
+            "raw_png": "docs/evidence/vln-avp-cap-08c-02/goal_understanding/task_01_goal_a_raw_11613800.png",
+            "raw_png_sha256": "38e4b41a07fe141fd34343c44a78e4dc16846feefb4931f643d6faa9a9778153"
+          },
+          "ego": {
+            "x": -5.0997,
+            "y": -9.9013,
+            "z": 5.7848,
+            "yaw": -75.0001,
+            "pitch": 0.2054,
+            "roll": 0.0036
+          },
+          "camera_offset": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "camera_pitch": -5.0,
+          "camera_yaw": 0.0,
+          "fov": 100.0,
+          "overlay_image": null,
+          "overlay_image_sha256": null,
+          "projection": null,
+          "view_signature": "{\"offset\": [0.0, 0.0, 2.0], \"pitch\": -4.795, \"x\": -5.101, \"y\": -9.894, \"yaw\": -75.0, \"z\": 7.785}"
+        },
+        "request": {
+          "observation_id": "task_01_goal_a",
+          "prompt": "你是自主泊车任务的目标理解模块。请只依据用户指令、当前车辆状态和这张刚刚采集的停车场图像，确认任务类型和目标约束；此时还没有绑定具体车位。\n用户原始指令：请将车辆停入左侧靠近出口的空闲车位\n已解析的目标约束：target_kind=车位; occupancy=vacant; side=LEFT; landmark=near_exit\n当前车辆状态：x=-5.100, y=-9.901, yaw=-75.000 deg, speed=0.000 m/s\n请确认任务类型，并用自己的话复述你理解的目标约束。不得在此阶段猜测或指定具体车位编号，具体绑定由后续 Target Binding 的真实观察完成。\n\n请严格按以下字段逐行输出，每行只写一个值，不要输出其他内容：\nTask: AUTONOMOUS_VALET_PARKING\nConstraints: 用一句话复述目标约束\nDecision: START_TASK 或 REQUEST_OBSERVATION 或 SAFE_STOP\nEvidence: 一句话说明你据以判断的依据\n\n规则：\n1. 只有任务类型和约束都明确时，才能选择 START_TASK。\n2. 不得把未绑定的具体车位当作目标；不得猜测车位编号。\n3. 不确定或图像不足时选择 REQUEST_OBSERVATION 或 SAFE_STOP。\n4. 不要照抄本说明中的整句文字。",
+          "raw_image": "docs/evidence/vln-avp-cap-08c-02/goal_understanding/task_01_goal_a_raw_11613800.png",
+          "raw_image_sha256": "38e4b41a07fe141fd34343c44a78e4dc16846feefb4931f643d6faa9a9778153",
+          "request_id": "cap08c02-task-a1-001",
+          "planner_request_id": "1",
+          "context_revision": 1,
+          "final_prompt": "你是自主泊车任务的目标理解模块。请只依据用户指令、当前车辆状态和这张刚刚采集的停车场图像，确认任务类型和目标约束；此时还没有绑定具体车位。\n用户原始指令：请将车辆停入左侧靠近出口的空闲车位\n已解析的目标约束：target_kind=车位; occupancy=vacant; side=LEFT; landmark=near_exit\n当前车辆状态：x=-5.100, y=-9.901, yaw=-75.000 deg, speed=0.000 m/s\n请确认任务类型，并用自己的话复述你理解的目标约束。不得在此阶段猜测或指定具体车位编号，具体绑定由后续 Target Binding 的真实观察完成。\n\n请严格按以下字段逐行输出，每行只写一个值，不要输出其他内容：\nTask: AUTONOMOUS_VALET_PARKING\nConstraints: 用一句话复述目标约束\nDecision: START_TASK 或 REQUEST_OBSERVATION 或 SAFE_STOP\nEvidence: 一句话说明你据以判断的依据\n\n规则：\n1. 只有任务类型和约束都明确时，才能选择 START_TASK。\n2. 不得把未绑定的具体车位当作目标；不得猜测车位编号。\n3. 不确定或图像不足时选择 REQUEST_OBSERVATION 或 SAFE_STOP。\n4. 不要照抄本说明中的整句文字。\n\n【Kernel 持久上下文（历史记录，不是当前图像证据）】\n上下文来源：kernel.session.context.history（session=cap08c-02-s1, revision=0, turn=0, phase=unknown, status=created）\n当前任务：。\n任务进度：已完成执行 0 次，累计位移 0.0 m；最近执行目标节点 None。\n历史条目（旧 → 新；planning 为未验证模型候选，execution 为真实执行反馈）：\n- 当前没有可用的历史条目。\n- 无。\n【上下文使用规则】\n1. 当前图像和用户指令中的当前车辆状态优先于以上历史。\n2. planning 条目只是未经验证的模型候选，不得当作已确认事实或当前可见证据。\n3. execution 条目是真实执行反馈，但不证明目标当前可见、身份仍然成立。\n4. 当前图像与历史冲突时以当前图像为准，并如实输出本轮结论块。\n5. 以上历史不得替代本轮的目标身份、可见性和证据验证。",
+          "final_prompt_sha256": "163e44bd436a6127208bd38a9ee99a32ed79bade61dbb1ad8b14aec458dc07e5",
+          "context_selection": {
+            "source": "kernel.session.context.history",
+            "session_id": "cap08c-02-s1",
+            "context_revision": 0,
+            "turn": 0,
+            "phase": "unknown",
+            "status": "created",
+            "current_task": {
+              "frame_id": 11613800
+            },
+            "progress": {
+              "completed_executions": 0,
+              "total_moved_m": 0.0,
+              "last_execution_target_node_id": null
+            },
+            "selected_entries": [],
+            "selected_count": 0,
+            "stale_count": 0,
+            "omitted_count": 0,
+            "truncated": false,
+            "max_chars": 2600
+          },
+          "server_response": {
+            "server_response_id": "chatcmpl-6cc0c6b0f1794961bb826f8d",
+            "response_model": "ZDTaichu5.0-9B",
+            "finish_reason": "stop",
+            "usage": {
+              "prompt_tokens": 1303,
+              "completion_tokens": 593,
+              "total_tokens": 1896
+            },
+            "reasoning_content": "The user wants to park the vehicle in a specific spot: \"left side near the exit, vacant spot\".\nThe current state shows the vehicle is stationary (speed 0) and facing somewhat towards the left/center of the parking area.\nThe image shows a parking lot with multiple rows. The \"left side near exit\" likely refers to the row on the left where the grey car is parked, or the open spaces near the exit area visible in the distance on the left.\nThe constraints are: target is a parking spot, it must be vacant, on the left side, and near the exit.\nThe task type is Autonomous Valet Parking.\nSince the vehicle is stationary and the target area is visible (left side, near the exit area where the grey car is), and the constraints are clear, I can proceed to start the task (or request observation if I need to confirm the exact spot, but the prompt asks to confirm task type and constraints first).\nHowever, the instruction says \"Please confirm the task type, and restate the target constraints in your own words.\" and then \"Please output strictly according to the following fields...\".\nThe decision should be based on whether I can start the task. The vehicle is at a stop. The target is defined. I will choose START_TASK as the constraints are clear and the vehicle is ready to move.\n\nWait, looking at the image, the \"left side near exit\" might be the row where the grey car is. The spot next to it or further down? The prompt says \"near exit\". The exit seems to be in the distance. The left side has a row of cars. The spot might be the one next to the grey car or further down.\nThe constraints are: target_kind=车位; occupancy=vacant; side=LEFT; landmark=near_exit.\nI will restate this.\nDecision: START_TASK.\nEvidence: The vehicle is stationary and the target area (left side near exit) is visible and defined.\n\nLet's double check. The user says \"Please confirm the task type, and restate the target constraints in your own words.\"\nThen \"Please output strictly according to the following fields...\".\nSo I need to output:\nTask: AUTONOMOUS_VALET_PARKING\nConstraints: [Restated constraints]\nDecision: START_TASK\nEvidence: [Evidence]\n\nRestated constraints: The vehicle needs to park in a vacant parking spot on the left side, located near the exit.\nEvidence: The vehicle is currently stopped and the left side near the exit area is visible in the scene.",
+            "request_body_sha256": "28a99b22c7b9caec234d1311f8390c4de3d874b12940da6040b581e6c2f178f6",
+            "assistant_content_sha256": "4804b2362562f904f426dac5599653f8b7f239b2faf7fd6f0af59353c009cac8",
+            "image": {
+              "path": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/vln-avp-cap-08c-02/goal_understanding/task_01_goal_a_raw_11613800.png",
+              "media_type": "image/png",
+              "size_bytes": 1812148,
+              "sha256": "38e4b41a07fe141fd34343c44a78e4dc16846feefb4931f643d6faa9a9778153",
+              "content_part_type": "image_url",
+              "encoded_chars": 2416222
+            }
+          },
+          "model": {
+            "backend": "zdt-taichu-server",
+            "endpoint": "http://127.0.0.1:8100/v1/chat/completions",
+            "max_new_tokens": 4096,
+            "temperature": 0.0,
+            "enable_thinking": true,
+            "model_name": null
+          }
+        },
+        "raw_output": "Task: AUTONOMOUS_VALET_PARKING\nConstraints: 将车辆停入左侧靠近出口的空闲车位\nDecision: START_TASK\nEvidence: 车辆处于静止状态，左侧靠近出口的区域在图像中可见且目标约束明确。",
+        "server_response_id": "chatcmpl-6cc0c6b0f1794961bb826f8d",
+        "parsed": {
+          "task_type": "AUTONOMOUS_VALET_PARKING",
+          "constraints": "将车辆停入左侧靠近出口的空闲车位",
+          "decision": "START_TASK",
+          "evidence": "车辆处于静止状态，左侧靠近出口的区域在图像中可见且目标约束明确",
+          "raw_text": "Task: AUTONOMOUS_VALET_PARKING\nConstraints: 将车辆停入左侧靠近出口的空闲车位\nDecision: START_TASK\nEvidence: 车辆处于静止状态，左侧靠近出口的区域在图像中可见且目标约束明确。"
+        },
+        "evaluated": {
+          "valid": true,
+          "start_task": true,
+          "request_observation": false,
+          "safe_stop": false,
+          "checks": {
+            "task_type": true,
+            "constraints_present": true,
+            "evidence_present": true
+          },
+          "reasons": [],
+          "decision": "START_TASK"
+        }
+      }
+    ],
+    "server_response_id": "chatcmpl-6cc0c6b0f1794961bb826f8d"
+  },
+  "parked_obstacle": {
+    "actor_id": 805,
+    "type_id": "vehicle.dodge.charger",
+    "role_name": "vln_cap07a_parked_bay11",
+    "purpose": "recreate the accepted CAP-07A occupied bay11 scene"
+  },
+  "planner_bridge": {
+    "ready": {
+      "status": "ready",
+      "endpoint": "127.0.0.1:60865",
+      "backend": "zdt-taichu-server",
+      "model_endpoint": "http://127.0.0.1:8100/v1/chat/completions",
+      "max_new_tokens": 4096,
+      "temperature": 0.0,
+      "enable_thinking": true
+    }
+  },
+  "target_binding": {
+    "binding_metadata": {
+      "schema": "vln.parking_target_binding.v1",
+      "status": "bound",
+      "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+      "round_index": 0,
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "selected_label": "B",
+      "prior_bay_id": null,
+      "reason": "unique visible vacant candidate on the requested side",
+      "executable": true,
+      "candidates": [
+        {
+          "label": "B",
+          "bay_id": "bay03",
+          "slot_node_id": "park_slot",
+          "occupancy": "vacant",
+          "visible": true,
+          "side": "LEFT",
+          "bearing_deg": -36.382,
+          "distance_m": 10.241,
+          "image_bbox": [
+            540.29,
+            253.48,
+            1049.54,
+            329.41
+          ]
+        },
+        {
+          "label": "A",
+          "bay_id": "bay11",
+          "slot_node_id": "bay11_slot",
+          "occupancy": "occupied",
+          "visible": true,
+          "side": "LEFT",
+          "bearing_deg": -50.196,
+          "distance_m": 6.373,
+          "image_bbox": [
+            328.16,
+            273.4,
+            1067.73,
+            547.97
+          ]
+        }
+      ],
+      "evidence": {
+        "request": {
+          "raw": "请将车辆停入左侧靠近出口的空闲车位",
+          "target_kind": "车位",
+          "occupancy": "vacant",
+          "side": "LEFT",
+          "landmark": "near_exit",
+          "landmark_verified": false,
+          "notes": [
+            "landmark near_exit is advisory only: no verified exit anchor exists"
+          ]
+        },
+        "visible_labels": [
+          "B",
+          "A"
+        ],
+        "selected": "B",
+        "model_occupancy_answers": {
+          "A": "occupied",
+          "B": "vacant"
+        },
+        "landmark_used": false,
+        "landmark_verified": false,
+        "candidate_table": [
+          {
+            "label": "B",
+            "bay_id": "bay03",
+            "slot_node_id": "park_slot",
+            "occupancy": "vacant",
+            "visible": true,
+            "side": "LEFT",
+            "bearing_deg": -36.382,
+            "distance_m": 10.241,
+            "image_bbox": [
+              540.29,
+              253.48,
+              1049.54,
+              329.41
+            ]
+          },
+          {
+            "label": "A",
+            "bay_id": "bay11",
+            "slot_node_id": "bay11_slot",
+            "occupancy": "occupied",
+            "visible": true,
+            "side": "LEFT",
+            "bearing_deg": -50.196,
+            "distance_m": 6.373,
+            "image_bbox": [
+              328.16,
+              273.4,
+              1067.73,
+              547.97
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "entry_result": {
+    "decision": "ENTRY_COMPLETED",
+    "obstacle_point_count": 29,
+    "initial_state": {
+      "x": -3.9961,
+      "y": -17.1952,
+      "z": 5.7908,
+      "yaw_deg": -89.5553,
+      "yaw_rad": -1.563035,
+      "pitch": 0.2743,
+      "roll": 0.0356,
+      "speed": 0.0,
+      "frame": 11614666,
+      "sim_time": 3145.2616
+    },
+    "carla": {
+      "server_version": "0.10.0",
+      "map": "Carla/Maps/UndergroundCarPark",
+      "synchronous_mode": true
+    }
+  },
+  "refinement": {
+    "decision": "PARKING_POSE_READY",
+    "status": "PASS"
+  },
+  "final": {
+    "decision": "PARKING_COMPLETED",
+    "parking_completed": true,
+    "final_parking_verified": true,
+    "pose_ready": true,
+    "verifier": {
+      "schema": "vln.parking.final_verification.v1",
+      "skill": "vln.parking.final_verification",
+      "verifier_version": "vln.parking.final_verification.v1",
+      "producer": "final_parking_verifier",
+      "decision": "FINAL_PARKING_VERIFIED",
+      "verification_passed": true,
+      "parking_completed": false,
+      "task_id": "cap07b-06",
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "vehicle_actor_id": 804,
+      "entry_artifact_sha256": "17a68bc73c78fb62e843c1301c9b0dbe7cb30a47a6caa6c164401650997141b6",
+      "pose_ready_artifact_sha256": "60c1d9a2ec9f01a9a3d46c9ac77cf7bf7f8fb3a033f8c021d90bf96b627f49ef",
+      "entry_completion_id": "d27cb2091cd12e808108d35aee9d874b6f6cc521cd210207a781cb343ef848d2",
+      "refinement_plan_hash": "c99c30bc948462c7978247d955d85fe1bb20562eee146b4d19d760e5f0b018f7",
+      "verification_frame": 11617200,
+      "verification_timestamp_utc": "2026-10-31T07:29:29.986240+00:00",
+      "initial_transform": {
+        "x": -9.4817,
+        "y": -21.1965,
+        "yaw_rad": -3.103949,
+        "source": "PARKING_POSE_READY artifact"
+      },
+      "final_transform": {
+        "x": -9.481709480285645,
+        "y": -21.19647216796875,
+        "yaw_rad": -3.103948605265414,
+        "frame": 11617200,
+        "source": "live CARLA transform"
+      },
+      "measurement": {
+        "x": -9.4817,
+        "y": -21.1965,
+        "yaw_rad": -3.103949,
+        "yaw_deg": -177.8432,
+        "heading_error_deg": 2.1568,
+        "lateral_error_m": 0.0565,
+        "longitudinal_error_m": -0.0183,
+        "distance_to_center_m": 0.0594,
+        "footprint_corners": [
+          [
+            -11.9476,
+            -22.2305
+          ],
+          [
+            -12.0184,
+            -20.3509
+          ],
+          [
+            -7.0159,
+            -20.1625
+          ],
+          [
+            -6.9451,
+            -22.0421
+          ]
+        ],
+        "bbox_center_footprint_corners": [
+          [
+            -11.9413,
+            -22.2302
+          ],
+          [
+            -12.0121,
+            -20.3506
+          ],
+          [
+            -7.0096,
+            -20.1622
+          ],
+          [
+            -6.9388,
+            -22.0418
+          ]
+        ],
+        "config_footprint_corners": [
+          [
+            -11.9476,
+            -22.23
+          ],
+          [
+            -12.0183,
+            -20.3513
+          ],
+          [
+            -7.0159,
+            -20.1629
+          ],
+          [
+            -6.9451,
+            -22.0416
+          ]
+        ],
+        "footprint_inside_bay": true,
+        "bbox_center_footprint_inside_bay": true,
+        "config_footprint_inside_bay": true,
+        "boundary_clearance_m": 0.16,
+        "bbox_center_boundary_clearance_m": 0.16,
+        "config_boundary_clearance_m": 0.16,
+        "obstacle_clearance_m": 0.963,
+        "bbox_vs_config_delta_m": 0.000476,
+        "speed_mps": 0.0,
+        "limiting_footprint": "actor"
+      },
+      "stability": {
+        "samples": 10,
+        "max_speed_mps": 0.0,
+        "position_drift_m": 0.0,
+        "heading_drift_deg": 0.0,
+        "frame_monotonic": true,
+        "interval_ok": true,
+        "stable": true,
+        "reasons": []
+      },
+      "collision": {
+        "sensor_available": true,
+        "sensor_role": "vln_cap07b04_collision",
+        "monitoring_started_frame": 11614661,
+        "monitoring_started_utc": "2026-10-31T07:29:07.700975+00:00",
+        "first_motion_frame": 11614666,
+        "current_frame": 11617200,
+        "task_event_count": 0,
+        "verification_event_count": 0,
+        "task_events": [],
+        "verification_events": [],
+        "evidence_gap": false,
+        "gap_note": "the Entry collision sensor was attached before the first commanded Entry segment; the stationary spawn-settle ticks before attachment are not covered and are documented as a limitation"
+      },
+      "obstacle": {
+        "source": "historical_static_samples+live_ray_probe",
+        "live": true,
+        "point_count": 12,
+        "live_point_count": 12,
+        "historical_point_count": 0,
+        "coverage_note": "29 historical static collision-mesh samples plus a sparse live 32-ray, 2-height probe from 2.8 m to 5.8 m around the final pose; not a complete live occupancy model",
+        "points": [
+          [
+            -7.5018,
+            -19.2166
+          ],
+          [
+            -7.7835,
+            -17.0967
+          ],
+          [
+            -9.4817,
+            -17.0967
+          ],
+          [
+            -11.1799,
+            -17.0967
+          ],
+          [
+            -11.2009,
+            -17.0461
+          ],
+          [
+            -14.3924,
+            -19.1624
+          ],
+          [
+            -14.5987,
+            -19.0769
+          ],
+          [
+            -14.5987,
+            -21.1965
+          ],
+          [
+            -14.9988,
+            -21.1965
+          ],
+          [
+            -14.5987,
+            -23.3161
+          ],
+          [
+            -7.7318,
+            -16.9719
+          ],
+          [
+            -9.4817,
+            -16.9746
+          ]
+        ],
+        "clearance_m": 0.963
+      },
+      "velocity_samples": [
+        {
+          "frame": 11617191,
+          "sim_time": 3271.5116,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617192,
+          "sim_time": 3271.5616,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617193,
+          "sim_time": 3271.6116,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617194,
+          "sim_time": 3271.6616,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617195,
+          "sim_time": 3271.7116,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617196,
+          "sim_time": 3271.7616,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617197,
+          "sim_time": 3271.8116,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617198,
+          "sim_time": 3271.8616,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617199,
+          "sim_time": 3271.9116,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        },
+        {
+          "frame": 11617200,
+          "sim_time": 3271.9616,
+          "x": -9.4817,
+          "y": -21.1965,
+          "yaw_rad": -3.103949,
+          "yaw_deg": -177.84317752385238,
+          "speed_mps": 0.0
+        }
+      ],
+      "checks": {
+        "inputs_complete": true,
+        "task_identity": true,
+        "bay_identity": true,
+        "slot_identity": true,
+        "vehicle_identity": true,
+        "vehicle_geometry_consistent": true,
+        "entry_artifact_valid": true,
+        "entry_artifact_hash": true,
+        "pose_ready_artifact_valid": true,
+        "pose_ready_artifact_hash": true,
+        "stage_chain_causal": true,
+        "current_state_matches_pose_ready": true,
+        "footprint_inside_bay": true,
+        "boundary_clearance": true,
+        "lateral_error": true,
+        "longitudinal_error": true,
+        "heading_error": true,
+        "position_tolerance": true,
+        "obstacle_evidence_present": true,
+        "obstacle_clearance": true,
+        "collision_sensor_available": true,
+        "collision_history_complete": true,
+        "no_collision": true,
+        "velocity_readable": true,
+        "stopped": true,
+        "stability_samples": true,
+        "stability_position_drift": true,
+        "stability_heading_drift": true,
+        "actor_stable": true,
+        "bay_stable": true
+      },
+      "failed_checks": [],
+      "reasons": [],
+      "limitations": [
+        "Final verification uses discrete CARLA stability samples, not a continuous-time proof.",
+        "Obstacle evidence combines historical static collision-mesh samples with a sparse live ray probe; it is not a complete live occupancy model.",
+        "Boundary clearance uses the declared bay polygon; painted lines are not physical obstacles.",
+        "The configured footprint and the real CARLA bounding box can differ by sub-millimetre amounts; the stricter clearance of the two is used.",
+        "Collision monitoring starts when the collision sensor is attached; the stationary spawn-settle ticks before attachment are not covered.",
+        "CARLA simulation only; single executor; the existing monocular-RGB perception limits remain.",
+        "This is not a production safety certification."
+      ],
+      "result_sha256": "dad0d9cc0b3d6091eb5ba7e45f70480eee463ae872b1ac33c927c648e47d3fb3"
+    },
+    "gate": {
+      "schema": "vln.parking.completion_gate.v1",
+      "gate_version": "vln.parking.completion_gate.v1",
+      "decision": "PARKING_COMPLETED",
+      "parking_completed": true,
+      "task_id": "cap07b-06",
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "vehicle_actor_id": 804,
+      "verifier_result_sha256": "dad0d9cc0b3d6091eb5ba7e45f70480eee463ae872b1ac33c927c648e47d3fb3",
+      "verification_frame": 11617200,
+      "checks": {
+        "inputs_complete": true,
+        "task_identity": true,
+        "bay_identity": true,
+        "slot_identity": true,
+        "vehicle_identity": true,
+        "vehicle_geometry_consistent": true,
+        "entry_artifact_valid": true,
+        "entry_artifact_hash": true,
+        "pose_ready_artifact_valid": true,
+        "pose_ready_artifact_hash": true,
+        "stage_chain_causal": true,
+        "current_state_matches_pose_ready": true,
+        "footprint_inside_bay": true,
+        "boundary_clearance": true,
+        "lateral_error": true,
+        "longitudinal_error": true,
+        "heading_error": true,
+        "position_tolerance": true,
+        "obstacle_evidence_present": true,
+        "obstacle_clearance": true,
+        "collision_sensor_available": true,
+        "collision_history_complete": true,
+        "no_collision": true,
+        "velocity_readable": true,
+        "stopped": true,
+        "stability_samples": true,
+        "stability_position_drift": true,
+        "stability_heading_drift": true,
+        "actor_stable": true,
+        "bay_stable": true
+      },
+      "failed_checks": [],
+      "reasons": [],
+      "task_state": {
+        "task_id": "cap07b-06",
+        "stage": "PARKING_COMPLETED",
+        "vehicle_actor_id": 804,
+        "bay_id": "bay03",
+        "slot_node_id": "park_slot",
+        "gate_decision_id": "914b446ae1ae4ba25969207ecc480da33742aeff3c6187ff8a7f86088557fb63",
+        "source": "parking_completion_gate",
+        "verifier_result_sha256": "dad0d9cc0b3d6091eb5ba7e45f70480eee463ae872b1ac33c927c648e47d3fb3"
+      },
+      "decided_at_utc": "2026-10-31T07:29:29.986240+00:00",
+      "decision_id": "914b446ae1ae4ba25969207ecc480da33742aeff3c6187ff8a7f86088557fb63",
+      "idempotent_replay": false,
+      "limitations": [
+        "Final verification uses discrete CARLA stability samples, not a continuous-time proof.",
+        "Obstacle evidence combines historical static collision-mesh samples with a sparse live ray probe; it is not a complete live occupancy model.",
+        "Boundary clearance uses the declared bay polygon; painted lines are not physical obstacles.",
+        "The configured footprint and the real CARLA bounding box can differ by sub-millimetre amounts; the stricter clearance of the two is used.",
+        "Collision monitoring starts when the collision sensor is attached; the stationary spawn-settle ticks before attachment are not covered.",
+        "CARLA simulation only; single executor; the existing monocular-RGB perception limits remain.",
+        "This is not a production safety certification."
+      ]
+    },
+    "task_state": {
+      "task_id": "cap07b-06",
+      "stage": "PARKING_COMPLETED",
+      "vehicle_actor_id": 804,
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "gate_decision_id": "914b446ae1ae4ba25969207ecc480da33742aeff3c6187ff8a7f86088557fb63",
+      "source": "parking_completion_gate",
+      "verifier_result_sha256": "dad0d9cc0b3d6091eb5ba7e45f70480eee463ae872b1ac33c927c648e47d3fb3"
+    },
+    "inputs_summary": {
+      "entry_artifact_sha256": "17a68bc73c78fb62e843c1301c9b0dbe7cb30a47a6caa6c164401650997141b6",
+      "pose_ready_artifact_sha256": "60c1d9a2ec9f01a9a3d46c9ac77cf7bf7f8fb3a033f8c021d90bf96b627f49ef",
+      "entry_completion_id": "d27cb2091cd12e808108d35aee9d874b6f6cc521cd210207a781cb343ef848d2",
+      "refinement_plan_hash": "c99c30bc948462c7978247d955d85fe1bb20562eee146b4d19d760e5f0b018f7",
+      "entry_frame": 11616164,
+      "pose_ready_frame": 11617190,
+      "verification_frame": 11617200,
+      "vehicle_actor_id": 804,
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "stability_samples": 10,
+      "obstacle_points": 12,
+      "live_obstacle_points": 12
+    },
+    "carla_state": {
+      "map": "Carla/Maps/UndergroundCarPark",
+      "frame": 11617200,
+      "sim_time": 3271.9616,
+      "transform": {
+        "x": -9.4817,
+        "y": -21.1965,
+        "z": 5.7859,
+        "yaw_deg": -177.8432,
+        "yaw_rad": -3.103949,
+        "pitch": 0.1782,
+        "roll": 0.0032
+      },
+      "velocity": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "speed_mps": 0.0,
+      "vehicle_actor_id": 804,
+      "vehicle_type_id": "vehicle.dodge.charger",
+      "bounding_box": {
+        "extent": {
+          "x": 2.503022,
+          "y": 0.940476,
+          "z": 0.770157
+        },
+        "location": {
+          "x": -0.006238,
+          "y": -0.0,
+          "z": 0.762784
+        }
+      },
+      "actor_alive": true
+    },
+    "kernel_correlations": {
+      "capability": "parking.move",
+      "skills": [
+        "vln.parking.entry",
+        "vln.parking.refinement",
+        "vln.parking.final_verification"
+      ],
+      "entry_rounds": [
+        {
+          "phase": null,
+          "request_id": "cap07b-04-s01-req-11614666",
+          "intent_id": "cap07b-04-s01-11614666",
+          "capability_id": "parking.move",
+          "execution_status": "completed",
+          "request_ok": true,
+          "phase_success": true,
+          "transaction_present": true
+        },
+        {
+          "phase": null,
+          "request_id": "cap07b-04-s02-req-11614999",
+          "intent_id": "cap07b-04-s02-11614999",
+          "capability_id": "parking.move",
+          "execution_status": "completed",
+          "request_ok": true,
+          "phase_success": true,
+          "transaction_present": true
+        },
+        {
+          "phase": null,
+          "request_id": "cap07b-04-t03-req-11615337",
+          "intent_id": "cap07b-04-t03-11615337",
+          "capability_id": "parking.move",
+          "execution_status": "completed",
+          "request_ok": true,
+          "phase_success": true,
+          "transaction_present": true
+        },
+        {
+          "phase": null,
+          "request_id": "cap07b-04-t04-req-11615711",
+          "intent_id": "cap07b-04-t04-11615711",
+          "capability_id": "parking.move",
+          "execution_status": "completed",
+          "request_ok": true,
+          "phase_success": true,
+          "transaction_present": true
+        }
+      ],
+      "refinement_rounds": [
+        {
+          "phase": "TERMINAL_REVERSE_ALIGN",
+          "request_id": "cap07b-05-r01-req-11616169",
+          "intent_id": "cap07b-05-r01-11616169",
+          "capability_id": "parking.move",
+          "execution_status": "completed",
+          "request_ok": true,
+          "phase_success": true,
+          "transaction_present": true
+        },
+        {
+          "phase": "TERMINAL_FORWARD_RETURN",
+          "request_id": "cap07b-05-r02-req-11616670",
+          "intent_id": "cap07b-05-r02-11616670",
+          "capability_id": "parking.move",
+          "execution_status": "completed",
+          "request_ok": true,
+          "phase_success": true,
+          "transaction_present": true
+        }
+      ],
+      "final_verification": {
+        "read_only": true,
+        "capability": null,
+        "skill": "vln.parking.final_verification"
+      }
+    },
+    "evidence_files": [
+      "carla_final_state.json",
+      "final_stability_samples.json",
+      "collision_evidence.json",
+      "obstacle_evidence.json",
+      "artifact_chain.json",
+      "kernel_correlations.json",
+      "final_verification_inputs.json",
+      "final_verification_result.json",
+      "completion_gate_request.json",
+      "completion_gate_decision.json",
+      "task_state.json"
+    ]
+  },
+  "session": {
+    "get": {
+      "session_id": "cap08c-02-s1",
+      "accepted": true,
+      "submission_status": "completed",
+      "observation_status": "success",
+      "context_revision": 23,
+      "turn": 23,
+      "output": {
+        "workflows": [
+          {
+            "workflow_id": "2001",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1001"
+            ]
+          },
+          {
+            "workflow_id": "2002",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1002"
+            ]
+          },
+          {
+            "workflow_id": "2003",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1003"
+            ]
+          },
+          {
+            "workflow_id": "2004",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1004"
+            ]
+          },
+          {
+            "workflow_id": "2005",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1005"
+            ]
+          },
+          {
+            "workflow_id": "2006",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1006"
+            ]
+          },
+          {
+            "workflow_id": "2007",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1007"
+            ]
+          },
+          {
+            "workflow_id": "2008",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1008"
+            ]
+          },
+          {
+            "workflow_id": "2009",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1009"
+            ]
+          },
+          {
+            "workflow_id": "2010",
+            "state": "COMPLETED",
+            "task_count": 1,
+            "task_ids": [
+              "1010"
+            ]
+          }
+        ],
+        "workflow_count": 10,
+        "task_count": 10
+      }
+    },
+    "close": {
+      "session_id": "cap08c-02-s1",
+      "accepted": true,
+      "session_state": "DESTROYED",
+      "context_revision": 23,
+      "turn": 23
+    },
+    "get_after_close": {
+      "error": {
+        "code": "session-closed",
+        "message": "session cap08c-02-s1 is closed"
+      }
+    }
+  },
+  "parking_state": {
+    "completed_stages": [
+      "GOAL_UNDERSTANDING",
+      "TARGET_BINDING",
+      "APPROACH",
+      "TARGET_VERIFICATION",
+      "ALIGNMENT",
+      "ENTRY",
+      "POSE_REFINEMENT",
+      "FINAL_VERIFICATION",
+      "COMPLETION"
+    ],
+    "target": {
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "target_id": "bay03",
+      "approach_node_id": "park_entry"
+    },
+    "recovery_state": {
+      "attempts": 1,
+      "max_attempts": 2,
+      "used": false
+    }
+  }
+}

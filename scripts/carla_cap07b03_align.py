@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 import traceback
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -87,6 +88,12 @@ from vln.parking.autonomous import (  # noqa: E402
     EntryAuthorization,
     approach_state_from_result,
     entry_authorization_from_metadata,
+)
+from vln.parking.entry_recovery import (  # noqa: E402
+    evaluate_entry_start_feasibility,
+    plan_forward_phase,
+    plan_restage,
+    plan_reverse_phase,
 )
 
 TASK_ID = "cap07b-03"
@@ -584,6 +591,376 @@ def _run_round_via_kernel(
         }
 
 
+def _execute_restage_phase(
+    *,
+    session,
+    ego,
+    target,
+    phase,
+    phase_target,
+    round_index: int,
+    budget: AlignmentBudget,
+    current_state: dict,
+    collision_events: list[dict],
+    all_trace_poses: list[tuple[float, float, float]],
+    host_client,
+    bridge,
+) -> dict:
+    before = measure_alignment(
+        target,
+        x=current_state["x"],
+        y=current_state["y"],
+        yaw_rad=current_state["yaw_rad"],
+        speed_mps=current_state["speed"],
+        stopped=current_state["speed"] < target.tolerances.stop_speed_mps,
+        stability=AlignmentStability(0, current_state["speed"], 0.0, False),
+    )
+    plan = phase.to_alignment_plan(round_index=round_index, before=before)
+    preflight = _preflight(session, ego, phase_target, plan)
+    if not preflight["ok"]:
+        return {
+            "ok": False,
+            "reason": "recovery_preflight: "
+            + ", ".join(preflight["reasons"]),
+            "plan": plan.to_metadata(),
+            "preflight": preflight,
+            "budget": budget,
+        }
+    kernel = _run_round_via_kernel(
+        session=session,
+        ego=ego,
+        target=phase_target,
+        plan=plan,
+        host_client=host_client,
+        bridge=bridge,
+        round_index=round_index,
+        baseline_collisions=len(collision_events),
+        collision_events=collision_events,
+    )
+    if not kernel.get("ok"):
+        return {
+            "ok": False,
+            "reason": "recovery_kernel: " + str(kernel.get("error")),
+            "plan": plan.to_metadata(),
+            "preflight": preflight,
+            "kernel": kernel,
+            "budget": budget,
+        }
+    execution = kernel.get("execution") or {}
+    if execution.get("safety_stop"):
+        return {
+            "ok": False,
+            "reason": "recovery_execution_safety_stop: "
+            + str(execution.get("stop_reason")),
+            "plan": plan.to_metadata(),
+            "preflight": preflight,
+            "kernel": kernel,
+            "budget": budget,
+        }
+    if not kernel.get("phase_success") and execution.get(
+        "stop_reason"
+    ) != "overshoot":
+        return {
+            "ok": False,
+            "reason": "recovery_execution_not_successful: "
+            + str(execution.get("stop_reason")),
+            "plan": plan.to_metadata(),
+            "preflight": preflight,
+            "kernel": kernel,
+            "budget": budget,
+        }
+    if int(execution.get("collision_count") or 0) > 0:
+        return {
+            "ok": False,
+            "reason": "recovery_execution_collision",
+            "plan": plan.to_metadata(),
+            "preflight": preflight,
+            "kernel": kernel,
+            "budget": budget,
+        }
+    moved = float(
+        execution.get("travelled_m") or execution.get("moved_m") or 0.0
+    )
+    try:
+        budget = budget.record_round(moved)
+    except ValueError as error:
+        return {
+            "ok": False,
+            "reason": f"recovery_budget: {error}",
+            "plan": plan.to_metadata(),
+            "preflight": preflight,
+            "kernel": kernel,
+            "budget": budget,
+        }
+    measurement, state, samples = _measure(session, ego, target)
+    for record in execution.get("records") or []:
+        all_trace_poses.append(
+            (
+                float(record["x"]),
+                float(record["y"]),
+                math.radians(float(record["yaw_deg"])),
+            )
+        )
+    all_trace_poses.append((state["x"], state["y"], state["yaw_rad"]))
+    return {
+        "ok": True,
+        "reason": None,
+        "plan": plan.to_metadata(),
+        "preflight": preflight,
+        "kernel": kernel,
+        "budget": budget,
+        "measurement": measurement,
+        "state": state,
+        "samples": samples,
+        "phase_record": {
+            "recovery": True,
+            "round": round_index,
+            "phase": phase.phase,
+            "reverse": phase.reverse,
+            "offset_deg": round(
+                math.degrees(
+                    phase.heading_target_rad - target.reference_heading_rad
+                ),
+                4,
+            ),
+            "pre_state": dict(current_state),
+            "pre_measurement": before.to_metadata(),
+            "plan": plan.to_metadata(),
+            "safety_preflight": preflight,
+            "kernel": kernel.get("kernel"),
+            "execution": {
+                key: execution.get(key)
+                for key in (
+                    "status",
+                    "phase",
+                    "stop_reason",
+                    "safety_stop",
+                    "phase_success",
+                    "stopped",
+                    "moved_m",
+                    "travelled_m",
+                    "wall_seconds",
+                    "sim_seconds",
+                    "collision_count",
+                )
+            },
+            "post_state": state,
+            "post_measurement": measurement.to_metadata(),
+        },
+    }
+
+
+def _run_entry_recovery(
+    *,
+    session,
+    ego,
+    target,
+    authorization,
+    budget: AlignmentBudget,
+    reference_measurement,
+    measurement,
+    state: dict,
+    samples: list[dict],
+    collision_events: list[dict],
+    round_records: list[dict],
+    all_trace_poses: list[tuple[float, float, float]],
+    host_client,
+    bridge,
+    max_attempts: int,
+) -> dict:
+    record = {
+        "schema": "vln.parking.entry_recovery.v1",
+        "skill": SKILL_ID,
+        "enabled": True,
+        "max_attempts": max_attempts,
+        "attempts": [],
+        "ok": False,
+        "reason": None,
+        "completion_policy": "final_verification_and_entry_feasibility",
+        "note": (
+            "cumulative alignment improvement is recorded per attempt; for a "
+            "recovery it is evidence, not a completion blocker, because the "
+            "final verification and production Entry route are authoritative"
+        ),
+    }
+    current_measurement = measurement
+    current_state = state
+    current_samples = samples
+    for attempt_index in range(1, max_attempts + 1):
+        before = evaluate_entry_start_feasibility(
+            target=target,
+            pose=(
+                current_state["x"],
+                current_state["y"],
+                current_state["yaw_rad"],
+            ),
+            task_id=TASK_ID,
+        )
+        if before.ok:
+            record["ok"] = True
+            record["reason"] = "Entry route is feasible at the current pose"
+            break
+        if not authorization.is_active(
+            task_id=TASK_ID,
+            target_id=target.target_id,
+            bay_id=target.bay_id,
+            slot_node_id=target.slot_node_id,
+            approach_node_id=target.approach_node_id,
+        ):
+            record["reason"] = "alignment_authorization_inactive"
+            break
+        if budget.max_rounds - budget.rounds_used < 2:
+            record["reason"] = "recovery_phase_budget_exhausted"
+            break
+        plan = plan_restage(
+            target=target,
+            measurement=current_measurement,
+            budget=budget,
+            reference_measurement=reference_measurement,
+            task_id=TASK_ID,
+        )
+        attempt_record = {
+            "attempt": attempt_index,
+            "entry_before": before.to_metadata(),
+            "restage": plan.to_metadata(),
+            "phases": [],
+            "entry_after": None,
+            "overall_improvement": None,
+        }
+        record["attempts"].append(attempt_record)
+        if not plan.ok:
+            record["reason"] = plan.reason
+            break
+
+        current_state = _state(session, ego)
+        phase_results: list[dict] = []
+        for phase_index, planned_phase in enumerate(plan.phases):
+            if not budget.can_start_round:
+                phase_results.append(
+                    {"ok": False, "reason": "recovery_phase_budget_exhausted"}
+                )
+                break
+            phase = planned_phase
+            if phase_index == 1:
+                phase = plan_forward_phase(
+                    target=target,
+                    start_pose=(
+                        current_state["x"],
+                        current_state["y"],
+                        current_state["yaw_rad"],
+                    ),
+                    budget=budget,
+                )
+                if phase is None:
+                    phase_results.append(
+                        {
+                            "ok": False,
+                            "reason": "forward_phase_not_usable_from_actual_pose",
+                        }
+                    )
+                    break
+            phase_target = (
+                target
+                if not phase.reverse
+                else replace(
+                    target,
+                    reference_heading_rad=phase.heading_target_rad,
+                )
+            )
+            result = _execute_restage_phase(
+                session=session,
+                ego=ego,
+                target=target,
+                phase=phase,
+                phase_target=phase_target,
+                round_index=budget.rounds_used + 1,
+                budget=budget,
+                current_state=current_state,
+                collision_events=collision_events,
+                all_trace_poses=all_trace_poses,
+                host_client=host_client,
+                bridge=bridge,
+            )
+            attempt_record["phases"].append(
+                result.get("phase_record")
+                or {
+                    "recovery": True,
+                    "phase": phase.phase,
+                    "ok": False,
+                    "reason": result.get("reason"),
+                    "plan": result.get("plan"),
+                    "preflight": result.get("preflight"),
+                }
+            )
+            if result.get("phase_record"):
+                round_records.append(result["phase_record"])
+            phase_results.append(result)
+            if not result["ok"]:
+                break
+            budget = result["budget"]
+            current_measurement = result["measurement"]
+            current_state = result["state"]
+            current_samples = result["samples"]
+
+        if phase_results and not phase_results[-1].get("ok"):
+            record["reason"] = phase_results[-1].get("reason")
+            break
+
+        after = evaluate_entry_start_feasibility(
+            target=target,
+            pose=(
+                current_state["x"],
+                current_state["y"],
+                current_state["yaw_rad"],
+            ),
+            task_id=TASK_ID,
+        )
+        overall_ok, overall_reasons = alignment_overall_improved(
+            target,
+            initial=reference_measurement,
+            final=current_measurement,
+        )
+        attempt_record["entry_after"] = after.to_metadata()
+        attempt_record["overall_improvement"] = {
+            "ok": overall_ok,
+            "reasons": list(overall_reasons),
+        }
+        if after.ok:
+            record["ok"] = True
+            record["overall_improvement_ok"] = overall_ok
+            record["reason"] = (
+                "restage restored the production Entry route; cumulative "
+                "alignment improvement is recorded as evidence"
+            )
+            break
+
+    if not record["ok"] and record.get("reason") is None:
+        record["reason"] = (
+            "Entry route remained infeasible after the bounded restage"
+        )
+    final = evaluate_entry_start_feasibility(
+        target=target,
+        pose=(
+            current_state["x"],
+            current_state["y"],
+            current_state["yaw_rad"],
+        ),
+        task_id=TASK_ID,
+    )
+    record["entry_final"] = final.to_metadata()
+    record["budget"] = budget.to_metadata()
+    return {
+        "ok": record["ok"],
+        "reason": record.get("reason"),
+        "measurement": current_measurement,
+        "state": current_state,
+        "samples": current_samples,
+        "record": record,
+        "budget": budget,
+        "entry_final": final,
+    }
+
+
 def _refusal(
     *,
     target,
@@ -676,7 +1053,18 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
     parser.add_argument("--kernel-exec-timeout-ms", type=int, default=180000)
     parser.add_argument("--max-rounds", type=int, default=4)
     parser.add_argument("--ttl-s", type=float, default=600.0)
+    parser.add_argument(
+        "--entry-recovery-max-attempts",
+        type=int,
+        default=2,
+        help=(
+            "bounded Alignment -> Entry feasibility restage attempts; each "
+            "attempt uses one reverse and one forward Kernel-authorized phase"
+        ),
+    )
     args = parser.parse_args(argv)
+    if args.entry_recovery_max_attempts < 0:
+        raise SystemExit("--entry-recovery-max-attempts must be non-negative")
     runtime = dict(runtime or {})
     keep_runtime = bool(runtime.get("keep_runtime"))
     provided_session = runtime.get("session")
@@ -956,7 +1344,19 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 entry_authorization_id=authorization.entry_authorization_id,
             )
 
-        if initial_verification.completed:
+        initial_entry_feasibility = evaluate_entry_start_feasibility(
+            target=target,
+            pose=(
+                initial_state["x"],
+                initial_state["y"],
+                initial_state["yaw_rad"],
+            ),
+            task_id=TASK_ID,
+        )
+        base["entry_start_feasibility_initial"] = (
+            initial_entry_feasibility.to_metadata()
+        )
+        if initial_verification.completed and initial_entry_feasibility.ok:
             base["status"] = "PASS"
             base["decision"] = AlignmentStage.COMPLETED
             base["zero_motion_reason"] = (
@@ -979,6 +1379,23 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             )
             _write_json(out_dir / "result.json", base)
             return 0
+        if (
+            initial_verification.completed
+            and not initial_entry_feasibility.ok
+            and args.entry_recovery_max_attempts == 0
+        ):
+            return _refusal(
+                target=target,
+                decision=AlignmentStage.SAFE_STOP,
+                reason=(
+                    "Entry start is not feasible and recovery is disabled: "
+                    + ", ".join(initial_entry_feasibility.reasons)
+                ),
+                out_dir=out_dir,
+                base=base,
+                exit_code=3,
+                entry_authorization_id=authorization.entry_authorization_id,
+            )
 
         def _handle_kernel_execution(permit):
             context = permit.context
@@ -1212,6 +1629,75 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             measurement=final_measurement,
             collision_count=len(collision_events),
         )
+        entry_feasibility = evaluate_entry_start_feasibility(
+            target=target,
+            pose=(
+                final_state["x"],
+                final_state["y"],
+                final_state["yaw_rad"],
+            ),
+            task_id=TASK_ID,
+        )
+        recovery_result = None
+        if final_verification.completed and not entry_feasibility.ok:
+            if args.entry_recovery_max_attempts > 0:
+                recovery_result = _run_entry_recovery(
+                    session=session,
+                    ego=ego,
+                    target=target,
+                    authorization=authorization,
+                    budget=budget,
+                    reference_measurement=initial_measurement,
+                    measurement=final_measurement,
+                    state=final_state,
+                    samples=final_samples,
+                    collision_events=collision_events,
+                    round_records=round_records,
+                    all_trace_poses=all_trace_poses,
+                    host_client=host_client,
+                    bridge=bridge,
+                    max_attempts=args.entry_recovery_max_attempts,
+                )
+                base["entry_recovery"] = recovery_result["record"]
+                budget = recovery_result["budget"]
+                final_measurement = recovery_result["measurement"]
+                final_state = recovery_result["state"]
+                final_samples = recovery_result["samples"]
+                entry_feasibility = recovery_result["entry_final"]
+                final_verification = verify_alignment(
+                    target,
+                    binding=binding,
+                    measurement=final_measurement,
+                    collision_count=len(collision_events),
+                )
+                if not recovery_result["ok"]:
+                    stop_reason = (
+                        "entry_feasibility_unrecovered: "
+                        + str(recovery_result["reason"])
+                    )
+            else:
+                stop_reason = (
+                    "entry_feasibility_failed_no_recovery: "
+                    + ", ".join(entry_feasibility.reasons)
+                )
+        if recovery_result is None:
+            base["entry_recovery"] = {
+                "schema": "vln.parking.entry_recovery.v1",
+                "skill": SKILL_ID,
+                "enabled": args.entry_recovery_max_attempts > 0,
+                "max_attempts": args.entry_recovery_max_attempts,
+                "attempts": [],
+                "ok": bool(entry_feasibility.ok),
+                "reason": (
+                    "Entry route is already feasible"
+                    if entry_feasibility.ok
+                    else (
+                        "alignment did not complete"
+                        if not final_verification.completed
+                        else "Entry recovery is disabled"
+                    )
+                ),
+            }
         overall_ok, overall_reasons = alignment_overall_improved(
             target,
             initial=initial_measurement,
@@ -1222,6 +1708,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         base["final_stability_samples"] = final_samples
         base["final_measurement"] = final_measurement.to_metadata()
         base["final_verification"] = final_verification.to_metadata()
+        base["entry_start_feasibility"] = entry_feasibility.to_metadata()
         base["overall_improvement"] = {
             "ok": overall_ok,
             "reasons": list(overall_reasons),
@@ -1233,12 +1720,22 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         base["stop_reason"] = stop_reason
         base["rounds"] = round_records
         _write_json(
+            out_dir / "entry_feasibility.json",
+            entry_feasibility.to_metadata(),
+        )
+        if recovery_result is not None:
+            _write_json(
+                out_dir / "entry_recovery.json",
+                recovery_result["record"],
+            )
+        _write_json(
             out_dir / "alignment_state_final.json",
             {
                 "state": final_state,
                 "stability_samples": final_samples,
                 "measurement": final_measurement.to_metadata(),
                 "verification": final_verification.to_metadata(),
+                "entry_start_feasibility": entry_feasibility.to_metadata(),
                 "overall_improvement": {
                     "ok": overall_ok,
                     "reasons": list(overall_reasons),
@@ -1248,20 +1745,49 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         )
         _write_json(out_dir / "alignment_rounds.json", {"rounds": round_records})
 
+        recovery_used = bool(
+            recovery_result is not None and recovery_result["ok"]
+        )
+        base["recovery_completion_policy"] = {
+            "applied": recovery_used,
+            "overall_improvement_blocking": not recovery_used,
+            "authority": (
+                "final_verification + production Entry feasibility"
+                if recovery_used
+                else "final_verification + cumulative alignment improvement"
+            ),
+            "overall_improvement": {
+                "ok": overall_ok,
+                "reasons": list(overall_reasons),
+            },
+        }
         success = (
             final_verification.completed
-            and overall_ok
+            and entry_feasibility.ok
+            and (overall_ok or recovery_used)
+            and (recovery_result is None or recovery_result["ok"])
             and not trace_violations
             and not collision_events
             and final_state["speed"] < target.tolerances.stop_speed_mps
             and final_measurement.stability.stable
         )
         base["status"] = "PASS" if success else "PARTIAL"
-        base["decision"] = final_verification.stage
+        base["decision"] = (
+            AlignmentStage.SAFE_STOP
+            if not entry_feasibility.ok
+            or (recovery_result is not None and not recovery_result["ok"])
+            else final_verification.stage
+        )
         base["finished_utc"] = _utc_now()
         if not success:
             base["error"] = (
                 stop_reason
+                or (
+                    "entry start is not feasible: "
+                    + ", ".join(entry_feasibility.reasons)
+                    if not entry_feasibility.ok
+                    else None
+                )
                 or "final verification: "
                 + ", ".join(final_verification.reasons)
             )

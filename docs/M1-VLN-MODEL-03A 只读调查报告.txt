@@ -1,0 +1,155 @@
+M1-VLN-MODEL-03A 只读调查报告
+
+最终结论
+
+BLOCKED_PENDING_EVIDENCE
+
+依据：
+现有适配器 seam 与 parser/pipeline 安全边界已在本工作区直接核实，且当前离线单元测试通过（VERIFIED_IN_CURRENT_WORKSPACE / VERIFIED_BY_CURRENT_TEST）。就此而言，真实 backend 的接口形状已具备设计条件。
+但真实 backend 的核心内部契约（processor 调用、消息结构、图像字段、输出解码）在当前工作区无任何可运行证据，仅有历史文档记录（DOCUMENTATION_ONLY）。
+真实运行前置条件全面缺失：预期环境 vln-zdtaichu 为空环境（无 torch/transformers/timm/…）；本机不存在可识别的模型权重与配置；包版本引脚未在任何环境中安装验证。
+
+因此：不能进入“真实 backend 可实施/可运行”的状态；只能进入“设计评审”，且需先补齐证据。仍未满足的条件见 §7、§8。
+
+执行范围与只读声明
+
+实际工作目录：/home/gaosong/Agentic_Program/VLN-AVP（pwd）。
+仓库根目录：/home/gaosong/Agentic_Program/VLN-AVP；分支 main；HEAD a9ef90ae01c35a0f1e86e44983fc6c27a51c1303；上游 origin/main 指向 https://github.com/hillrock2026/VLN-AVP.git。
+执行的只读命令类别：pwd、git rev-parse/status/log/remote/branch/ls-files/diff --stat/check-ignore；ls/stat/find（限定目录）；grep；nvidia-smi；nvcc --version；指定解释器的 importlib.metadata 版本查询与一次无副作用导入检查；pytest tests/vln（禁用缓存与字节码）。
+是否访问网络：否。
+是否安装或下载依赖：否。
+是否加载或推理真实模型：否。
+是否启动 Host/Executor：否。
+是否修改文件或 Git 状态：本次 03A 调查未执行任何写文件的工具操作；会话日志 fb123390.jsonl 记录该轮（messageId=8d8b4616，起始 19:05:12）仅含只读 Bash/Read/Grep 调用，无 Write/Edit。本次运行使用 -p no:cacheprovider 与 PYTHONDONTWRITEBYTECODE=1，未新增 .pytest_cache/__pycache__。
+R1 限定（不改变本报告结论）：以上仅指“本次调查未通过工具执行写操作”，不等于“工作区在整个调查期间内容始终未变”。git status 前后一致不能证明未跟踪文件内容未变；文件时间戳不能单独作为写入归因证据。详见 docs/M1-VLN-MODEL-03A-R1 修订记录.txt。
+无法执行的检查及原因：模型仓库文件（processing.py/config.json 等）与远程 revision 需联网，超出本任务网络禁令 → 标为待另行授权。真实模型的 processor/权重加载被明令禁止 → 未执行。
+
+当前代码基线（含证据等级）
+
+结论  证据  等级
+
+ModelClient 为 runtime_checkable Protocol，唯一方法 generate(self, observation: object, instruction: str) -> str  src/vln/vlm/model_client.py:42,52  VERIFIED_IN_CURRENT_WORKSPACE
+ModelCallError(Exception) 表示“未取得原始文本”，不可被伪造文本替代  model_client.py:32  同上
+MockModelClient(output: str) 记录 call_count/last_observation/last_instruction，原样返回文本  model_client.py:58,85  同上
+适配器 ZDTaichuModelClient 实现 ModelClient；构造参数 backend_factory: Callable[[], InferenceBackend] 与 encoder: ObservationEncoder（默认 DefaultObservationEncoder）  src/vln/vlm/zdtaichu_client.py:154,183,209  同上
+惰性初始化：_backend 缓存，_load_backend 仅在首次 generate 调用 factory 一次  zdtaichu_client.py:209-219  同上
+调用顺序固定：编码观测 → 惰性取后端 → 调后端 → 校验 str → 原样返回  zdtaichu_client.py:183-207  同上
+ObservationEncoder（Protocol，encode(observation)->PreparedObservation）；InferenceBackend（Protocol，generate(observation: PreparedObservation, instruction: str)->str）  zdtaichu_client.py:81,89,138,147  同上
+PreparedObservation 存在：frozen dataclass，字段 text: str = ""、images: tuple[object, ...] = ()；由 encoder 产生，由 backend 消费  zdtaichu_client.py:67-76  同上
+观测边界：ZDTaichuModelClient.generate 接收原始 observation（object），经 encoder 转成 PreparedObservation；InferenceBackend 接收已编码的 PreparedObservation  zdtaichu_client.py:183-207  同上
+默认 encoder 词表：str→文本；PIL Image.Image→图像；其它（含 Response、dict、bytes）→ UnsupportedObservationError；Pillow 延迟导入  zdtaichu_client.py:95-135  同上
+UnsupportedObservationError 是 ModelCallError 子类，携带 observation_type，不嵌入 repr  zdtaichu_client.py:46-63  同上
+错误映射：编码异常→ModelCallError("observation encoding failed")；后端加载→"model backend load failed"；推理→"model inference failed"；非 str 返回→ModelCallError  zdtaichu_client.py:185-207,209-219  同上
+适配器原样返回后端文本，不做解析/修复；不建 Request、不触 Host  zdtaichu_client.py:207  同上
+parse_model_output(raw_text)->AgentIntent，三层拒绝：ModelOutputParseError/ModelOutputShapeError/ModelOutputValidationError；仅接受单个紧凑 JSON 对象  src/vln/intent/model_output.py:138,50,59,70,79  同上
+AgentIntent v1 唯一合同源：REQUIRED_FIELDS=(contract_version,intent_id,action,target)；action 仅 "parking.move"；contract_version="1"；intent_id 非空非空白、≤128；target.{x,y,heading} 有限数、heading 归一化  src/vln/intent/agent_intent.py:46,48,53,56,59,123,156  同上
+pipeline fail-closed：generate→parse_model_output→build_request→HostClient.send；解析成功前不建 Request/HostClient、不 send  src/vln/pipeline.py:59-98  同上
+多轮闭环把前一轮真实 Response 作为下一轮 observation 原样传递  src/vln/pipeline.py:154,236  同上
+Response 为 frozen dataclass，ok 判定 accepted+completed+observation success  src/vln/ipc/envelope.py:296,310  同上
+适配器导入不牵连重量级依赖  见 §4 运行时检查  VERIFIED_BY_CURRENT_TEST
+
+数据流（当前源码实测）：observation(object) → ZDTaichuModelClient.generate → ObservationEncoder.encode → PreparedObservation → InferenceBackend.generate → str（原样返回）→（pipeline）parse_model_output → AgentIntent → build_request → Request → HostClient.send。适配器不持有 IPC/Host 依赖（zdtaichu_client.py 仅 from .model_client import ModelCallError）。
+
+现有测试证据
+
+本次实际运行（VERIFIED_BY_CURRENT_TEST）：
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src /home/gaosong/anaconda3/bin/python -c "import vln.vlm, vln.vlm.zdtaichu_client; …" → 输出 heavy/other modules imported: NONE，即导入适配器后 torch/transformers/PIL/numpy/vln.ipc/vln.client/vln.intent 均未进入 sys.modules。
+PYTHONDONTWRITEBYTECODE=1 /home/gaosong/anaconda3/bin/python -m pytest tests/vln -q -p no:cacheprovider → 219 passed（解释器：base anaconda python 3.13.5；vln-zdtaichu 环境无 pytest，无法在其中运行）。
+本次仅阅读未运行：tests/integration/test_kernel_host.py、tests/integration/test_stub_host.py（后者可能启动 stub host，按禁令未运行）；tests/vln/test_zdtaichu_client.py 的具体断言已阅读并核对源码。
+历史报告（HISTORICAL_REPORT_ONLY）：M1-VLN-MODEL-02A 报 26/219/242 passed、36 skipped；本次未复现全量（含 integration）数字。
+尚未验证的真实模型行为：真实 processor 的消息结构/图像字段/token 布局、真实 model.generate 输出形状与解码、真实模型能否稳定产出 AgentIntent v1（含 intent_id）——全部 UNKNOWN。
+
+环境与模型资料检查
+
+检查项  当前观察结果  证据等级  缺口/风险
+
+Python 解释器（预期）  /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python → 符号链接 python3.13；可运行  VERIFIED_IN_CURRENT_WORKSPACE  环境存在但与预期“已就绪”不符
+Python 版本  预期环境 3.13.16；base 环境 3.13.5  同上  二者不同；测试目前只能跑在 base
+PyTorch  预期环境未安装；base 环境 2.8.0+cu129  同上  官方引脚为 torch==2.10.0（文档），未安装验证
+Transformers  预期环境未安装；base 环境未安装  同上  模型代码硬要求 >=5.3.0（文档），本机无任何版本
+Accelerate  预期环境未安装；base 未安装  同上  HISTORICAL/DOCUMENTATION_ONLY 提示为官方示例如 install 项
+Safetensors  预期环境未安装  同上  权重加载所需
+Timm  预期环境未安装  同上  视觉编码器依赖（文档）
+Tokenizers  预期环境未安装  同上  transformers 传递依赖
+GPU/驱动/CUDA  2×RTX 4090 24564MiB；驱动 575.64.03；CUDA 12.9；nvcc 12.9.41  同上（nvidia-smi/nvcc）  有 GPU ≠ 模型可装入；未做显存/加载验证
+模型权重与配置  未发现：无 /home/gaosong/models、无 ~/.cache/huggingface、无 ~/.cache/modelscope、工作区内无 .safetensors/.bin/model.safetensors.index.json  同上  无权重、无 config/processor 文件
+Processor 资料  仅文档：AutoProcessor.from_pretrained(...,trust_remote_code=True,use_fast=False)；processor.from_messages(messages, ...)；model.generate(inputs, max_new_tokens=1024, do_sample=False)  DOCUMENTATION_ONLY  未运行验证；from_messages 签名出自模型仓库 processing.py（历史抓取）
+依赖版本依据  文档记录引脚 transformers==5.3.0、torch==2.10.0+cu129、torchvision==0.25.0+cu129、accelerate、timm；模型 modeling.py 运行期硬断言 transformers>=5.3.0  DOCUMENTATION_ONLY + HISTORICAL_REPORT_ONLY  本机无任何环境安装此组合；未做兼容性实测
+磁盘  /home 可用约 1.2T  VERIFIED_IN_CURRENT_WORKSPACE  权重约 18.3 GiB（文档），空间充足
+网络可达性（文档）  历史：HF 直连超时、镜像/ModelScope/GitHub raw 曾 200  HISTORICAL_REPORT_ONLY  本次未联网，未复核
+
+最小 InferenceBackend 契约
+
+项  结论  状态
+
+现有 InferenceBackend 的协议/抽象接口  Protocol：generate(self, observation: PreparedObservation, instruction: str) -> str（zdtaichu_client.py:138,147）  已确认
+ZDTaichuModelClient 如何调用  backend = _load_backend() → backend.generate(prepared, instruction)；返回值须为 str（zdtaichu_client.py:198-205）  已确认
+后端职责 / 不负责  负责：真实 processor+model 加载、编码、generate、解码为原始文本。不负责：解析 AgentIntent、构造 Request、触 Host、授权、观测类型判别  已确认（由 seam 结构决定）
+传入后端的对象类型  PreparedObservation（text: str、images: tuple[object,...]）  已确认
+指令进入的位置/类型  作为 instruction: str 第二参数进入 InferenceBackend.generate  已确认
+图像/文本/多模态进入 processor 前的数据形态  PreparedObservation.images 内为 PIL 图像对象（默认 encoder 仅接受 PIL）、text 为 str；具体如何拼装为 messages / 视觉 token / 字段名  UNKNOWN — 需要进一步验证
+processor 所需消息结构/字段  文档线索：messages 列表 + from_messages(messages, return_tensors="pt")->BatchFeature；add_vision_id 等参数（历史抓取 processing.py:424）  文档支持但未运行验证；from_messages 在已安装 transformers 中不存在（历史）
+模型返回对象类型  预期 model.generate(inputs,…)-> token 序列，再经 batch_decode(skip_special_tokens=True)[0]（文档/历史）  文档支持但未运行验证
+可安全转为原始文本的对象/字段  计划为 decode 后首元素 str  UNKNOWN — 需要进一步验证（取决于真实返回类型）
+保证返回文本未经解析/修复  由适配器结构保证：generate 原样返回后端文本，不解析（zdtaichu_client.py:207）  已确认
+应映射为 ModelCallError 的异常  后端加载失败/推理失败/非 str 返回（zdtaichu_client.py:185-219）  已确认
+避免初始化发生在导入阶段  后端为注入的 backend_factory，首次 generate 才调用并缓存；导入不触 model 栈（§4 已验）  已确认
+保持 Mock 测试路径不依赖真实模型包  backend_factory 可注入假后端；现有 tests/vln 无 torch/transformers 依赖（§4 已验）  已确认
+模型输出仍须过 AgentIntent v1 parser  pipeline 固定 parse_model_output 后再 build_request/send（pipeline.py:59-98）  已确认
+
+未决冲突：from_messages 归属与可用性存在历史冲突记录——一处称其为 ZDTaichu5_0_Processor 自身方法（processing.py:424，非继承 ProcessorMixin），另一处（B7）称已装 transformers 4.55.0 中无该定义。本任务未联网核实，两者均不足以支撑实现。
+
+风险与证据缺口
+
+阻断真实后端实现：
+无 processor/消息/图像字段/输出解码的可运行证据（仅 DOCUMENTATION_ONLY）。
+本机不存在模型权重、config.json、processor_config.json、preprocessor_config.json 等；无法确认版本一致性。
+trust_remote_code=True 将执行模型仓库自定义代码（modeling.py/processing.py/image_processing.py 等），存在安全风险，需固定 revision 并审阅（历史 MAJOR）。
+依赖引脚（transformers==5.3.0 等）在任何本地环境均未安装，且与本地已有 transformers 4.x 不兼容（历史）。
+
+阻断真实推理验证：
+预期环境 vln-zdtaichu 为空（无 torch/transformers/PIL/numpy）；base 环境有 torch 2.8.0 但无 transformers，且非官方引脚。
+GPU 存在不等于可加载；模型规模（约 18.3 GiB 权重）与 2×24GB 的可行性未验证。
+未固定模型 revision；未验证权重/配置齐全与同版本一致。
+
+非阻断事项：
+现有适配器 seam 已足以承接真实 backend（PreparedObservation 与 InferenceBackend.generate 形状明确）。
+多轮闭环传入的 Response 默认被显式拒绝（UnsupportedObservationError），不静默丢弃，符合 fail-closed；其编码策略待真实验证后再定（可作为独立 encoder 注入）。
+Agent-Kernel K0 并发/生命周期/取消治理与本功能链路无直接关系，不计入本任务阻断项。
+
+后续授权清单
+
+A. 可在当前只读范围内继续确认（无需新授权）：
+继续阅读/核对 src/vln/ 与 tests/vln/ 的现有契约与断言（本报告已完成主体）。
+在不联网、不安装、不加载模型前提下，读取本机其他 conda 环境已安装包元数据以做交叉对照。
+
+B. 需用户单独授权后才能执行（本报告不默认已授权）：
+
+#  操作  目的  预计副作用  前置条件  验收标准
+
+B1  在隔离环境安装官方引脚（transformers==5.3.0、torch==2.10.0+cu129、torchvision==0.25.0+cu129、accelerate、timm 及传递依赖）  建立可运行推理环境  下载/写入环境目录、消耗磁盘与网络  明确授权、独立 env、不触碰 base  pip check 通过；版本与引脚一致
+B2  固定并获取模型 revision（模型仓库文件：config/processor/processing.py 等；权重另行决定）  消除版本/代码不确定性  网络下载或指定本地路径  授权 + 固定 revision + 代码审阅  revision 固定；文件齐全可追溯
+B3  仅加载 processor 做受控契约确认（AutoProcessor.from_pretrained + from_messages，不加载权重、不推理）  取得 processor 输入/输出字段真实证据  执行自定义代码、占少量内存  B1/B2 完成、trust_remote_code 代码已审阅  记录真实 signature、BatchFeature 键、图像字段名
+B4  执行一次受控真实推理（加载 model + generate）  取得真实输出形状/文本  占用显存、耗时  B1–B3 完成、显式授权  记录原始输出并确认可 decode 为 str
+B5  将 B4 的真实输出交给现有 parse_model_output 离线验证  验证 AgentIntent v1 可达性  无（纯本地解析）  B4 完成  通过或被如实拒绝，不放宽合同
+B6  运行不启动真实执行端的针对性测试（含 skip-gated 冒烟）  回归验证  无（pytest）  需要时授权  测试结果与命令被记录
+
+下一步建议
+
+M1-VLN-MODEL-03B（建议，仅一项，最小且可验证）：在经单独授权的隔离环境中，固定模型 revision 并仅加载 processor，完成一次 processor-only 契约确认（不加载权重、不推理）：记录 from_messages 的真实签名与返回对象的键、图像/文本字段名与张量形态，并与现有 PreparedObservation（text/images）对齐，产出证据用于真实 backend 的输入契约设计。不实施 backend，不推理。
+
+（本报告不实施该任务。）
+
+最终自检
+
+未通过工具操作修改源码、测试、配置或文档（R1 限定：依据会话日志 fb123390.jsonl，03A 轮 messageId=8d8b4616 无 Write/Edit 工具调用）。
+未执行 Git 写操作；git status --short 在检查时点与 Step 1 一致（.pytest_cache 为既有且被 .gitignore 忽略，本次未写入）。
+R1 限定：git 状态一致仅说明受跟踪状态与未跟踪文件清单未变，不能证明未跟踪文件内容在调查期间未发生字节级变化；本次未以哈希等方式验证。18:45–18:47 的 .pyc 与 18:46 的源码/测试写入，据会话日志可归属于 M1-VLN-MODEL-02A 轮的 Write/Edit 与 pytest 运行，而非 03A 调查轮；归因以会话日志的直接操作记录为准，文件时间戳本身不构成归因证据。详见 docs/M1-VLN-MODEL-03A-R1 修订记录.txt。
+未访问或修改上游 Agent-Kernel 仓库（未做任何 Git 写/网络操作）。
+未安装、下载或升级依赖。
+未执行网络请求。
+未加载或推理真实模型。
+未启动 Host/Executor 或实际执行端（未运行 tests/integration/**）。
+未将历史结果冒充本次结果（本次实测仅 219 passed 与导入检查，历史数字单独标注）。
+所有关键结论均有证据等级。
+未知事项均明确标记为未知（processor 消息结构、输出解码、真实输出可解析性等）。

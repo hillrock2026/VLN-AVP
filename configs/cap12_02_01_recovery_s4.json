@@ -1,0 +1,30 @@
+{
+  "scenario_id": "cap12_02_01_recovery_s4",
+  "description": "CAP-12-02-01 controlled Alignment->Entry recovery validation: S4/w7 approach to a validation-only terminal pose (-4.10, -17.19, -91 deg) that is inside the Approach terminal tolerance but rejected by the production Entry route.",
+  "start_node": "w7",
+  "start_previous_node": "w6",
+  "start_yaw_deg": -83.0,
+  "spawn": {
+    "x": -4.2,
+    "y": -11.7,
+    "z": 6.7,
+    "yaw_deg": -83.0
+  },
+  "target_bay": "bay03",
+  "target_slot_node": "park_slot",
+  "parked_obstacle_bay": "bay11",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w7",
+    "w8",
+    "park_entry",
+    "park_slot"
+  ],
+  "success_conditions": [
+    "PARKING_COMPLETED",
+    "FinalParkingVerifier 30/30",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

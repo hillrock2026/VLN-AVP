@@ -28,6 +28,7 @@ __all__ = [
     "STOP_STUCK",
     "STOP_OFF_ROUTE",
     "STOP_TIMEOUT",
+    "STOP_INTERMEDIATE_LOCALIZATION",
     "ControlCommand",
     "PurePursuitInfo",
     "SafetyVerdict",
@@ -41,6 +42,7 @@ __all__ = [
     "forward_safety_verdict",
     "safety_stop_detail",
     "build_stop_diagnostics",
+    "terminal_lookahead_effective",
     "pure_pursuit_command",
     "classify_relative_turn",
 ]
@@ -50,6 +52,7 @@ STOP_OBSTACLE = "obstacle"
 STOP_STUCK = "stuck"
 STOP_OFF_ROUTE = "off_route"
 STOP_TIMEOUT = "timeout"
+STOP_INTERMEDIATE_LOCALIZATION = "intermediate_localization"
 
 #: Defaults calibrated in 01B for this map and vehicle.
 WHEELBASE = 3.0
@@ -59,6 +62,16 @@ LOOKAHEAD_GAIN = 0.5
 LOOKAHEAD_MIN = 3.0
 LOOKAHEAD_MAX = 5.5
 MAX_GROUND_Z = 5.95
+
+#: Bounded Terminal Lookahead Correction (BTLC) for connector-enabled terminal
+#: routes. Once the Pure Pursuit target is clamped to the endpoint, the nominal
+#: lookahead is longer than the distance still available, so using it as the
+#: steering denominator under-steers the final heading correction. The
+#: effective distance is bounded below to keep a near-zero endpoint distance
+#: from exploding the commanded curvature.
+TERMINAL_LOOKAHEAD_MIN_M = 0.75
+TERMINAL_LOOKAHEAD_RANGE_M = 1.5
+TERMINAL_LOOKAHEAD_EPS_M = 1e-9
 
 
 def clamp(value: float, low: float, high: float) -> float:
@@ -322,16 +335,90 @@ class PurePursuitInfo:
     alpha_deg: float
     steer: float
     v_target: float
+    lookahead_effective_m: float | None = None
+    btlc_active: bool = False
+    distance_to_endpoint_m: float | None = None
 
     def to_metadata(self) -> dict:
         return {
             "lookahead_m": round(self.lookahead_m, 2),
+            "lookahead_effective_m": (
+                None
+                if self.lookahead_effective_m is None
+                else round(self.lookahead_effective_m, 3)
+            ),
+            "btlc_active": self.btlc_active,
+            "distance_to_endpoint_m": (
+                None
+                if self.distance_to_endpoint_m is None
+                else round(self.distance_to_endpoint_m, 4)
+            ),
             "target_x": round(self.target_x, 2),
             "target_y": round(self.target_y, 2),
             "alpha_deg": round(self.alpha_deg, 2),
             "steer": round(self.steer, 3),
             "v_target": round(self.v_target, 2),
         }
+
+
+def terminal_lookahead_effective(
+    *,
+    x: float,
+    y: float,
+    yaw_rad: float,
+    endpoint_x: float,
+    endpoint_y: float,
+    lookahead_nominal_m: float,
+    connector_terminal: bool,
+    endpoint_clamped: bool,
+) -> tuple[float, bool]:
+    """Return ``(effective_lookahead_m, btlc_active)`` for a terminal route.
+
+    BTLC applies only when every condition holds: the production context marks
+    the route as a connector-enabled terminal, the Pure Pursuit target is
+    actually clamped to the endpoint, the Euclidean distance to the endpoint is
+    within :data:`TERMINAL_LOOKAHEAD_RANGE_M` (inclusive), and the endpoint is
+    still ahead of the vehicle. A target behind the vehicle is the bounded
+    overshoot dead zone: it is not a normal approach, and shortening the
+    lookahead there would only amplify a near-180 deg heading error.
+    """
+
+    for name, value in (
+        ("x", x),
+        ("y", y),
+        ("yaw_rad", yaw_rad),
+        ("endpoint_x", endpoint_x),
+        ("endpoint_y", endpoint_y),
+        ("lookahead_nominal_m", lookahead_nominal_m),
+    ):
+        if type(value) is not int and type(value) is not float:
+            raise ValueError(f"{name} must be a number")
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite")
+    for name, value in (
+        ("connector_terminal", connector_terminal),
+        ("endpoint_clamped", endpoint_clamped),
+    ):
+        if type(value) is not bool:
+            raise ValueError(f"{name} must be a bool")
+    if not lookahead_nominal_m > 0:
+        raise ValueError("lookahead_nominal_m must be positive")
+
+    nominal = float(lookahead_nominal_m)
+    if not connector_terminal or not endpoint_clamped:
+        return nominal, False
+    dx = float(endpoint_x) - float(x)
+    dy = float(endpoint_y) - float(y)
+    distance = math.hypot(dx, dy)
+    if distance <= 0.0:
+        # No direction exists exactly at the endpoint; do not amplify noise.
+        return nominal, False
+    if distance > TERMINAL_LOOKAHEAD_RANGE_M + TERMINAL_LOOKAHEAD_EPS_M:
+        return nominal, False
+    alpha = wrap_angle(math.atan2(dy, dx) - float(yaw_rad))
+    if abs(alpha) >= math.pi / 2.0:
+        return nominal, False
+    return max(distance, TERMINAL_LOOKAHEAD_MIN_M), True
 
 
 def pure_pursuit_command(
@@ -353,6 +440,7 @@ def pure_pursuit_command(
     goal_slowdown_distance_m: float = 6.0,
     goal_speed_mps: float = 1.8,
     speed_cap_mps: float | None = None,
+    connector_terminal: bool = False,
 ) -> tuple[ControlCommand, PurePursuitInfo]:
     """01B's Pure Pursuit law over a route, returning plain numbers.
 
@@ -362,8 +450,17 @@ def pure_pursuit_command(
     CARLA control value in ``[-0.9, 0.9]``. ``speed_cap_mps`` is an optional
     additional low-speed cap used by the parking controller; ``None`` keeps
     the original 01B behaviour.
+
+    ``connector_terminal`` marks the production context of a connector-enabled
+    terminal approach. It only enables BTLC, and BTLC additionally requires the
+    nominal target to be clamped to the endpoint and the endpoint to be within
+    :data:`TERMINAL_LOOKAHEAD_RANGE_M`. The speed law keeps using the nominal
+    steering magnitude, so BTLC changes the terminal steering geometry only,
+    never throttle or brake.
     """
 
+    if type(connector_terminal) is not bool:
+        raise ValueError("connector_terminal must be a bool")
     for name, value in (
         ("x", x),
         ("y", y),
@@ -393,13 +490,39 @@ def pure_pursuit_command(
     lookahead = clamp(
         lookahead_base + lookahead_gain * speed, lookahead_min, lookahead_max
     )
-    target = point_at_s(checked, cumulative, min(float(cumulative[-1]), s + lookahead))
+    target_s = min(float(cumulative[-1]), float(s) + lookahead)
+    target = point_at_s(checked, cumulative, target_s)
+    endpoint_clamped = target_s >= float(cumulative[-1]) - 1e-6
     dx, dy = target[0] - float(x), target[1] - float(y)
     alpha = wrap_angle(math.atan2(dy, dx) - float(yaw_rad))
-    delta = math.atan2(2.0 * wheelbase * math.sin(alpha), lookahead)
-    steer = clamp(delta / max_steer_rad, -0.9, 0.9)
+    lookahead_effective = lookahead
+    btlc_active = False
+    distance_to_endpoint = None
+    if connector_terminal:
+        distance_to_endpoint = math.hypot(
+            checked[-1][0] - float(x), checked[-1][1] - float(y)
+        )
+        lookahead_effective, btlc_active = terminal_lookahead_effective(
+            x=float(x),
+            y=float(y),
+            yaw_rad=float(yaw_rad),
+            endpoint_x=checked[-1][0],
+            endpoint_y=checked[-1][1],
+            lookahead_nominal_m=lookahead,
+            connector_terminal=True,
+            endpoint_clamped=endpoint_clamped,
+        )
+    delta_nominal = math.atan2(2.0 * wheelbase * math.sin(alpha), lookahead)
+    steer_nominal = clamp(delta_nominal / max_steer_rad, -0.9, 0.9)
+    if btlc_active:
+        delta = math.atan2(
+            2.0 * wheelbase * math.sin(alpha), lookahead_effective
+        )
+        steer = clamp(delta / max_steer_rad, -0.9, 0.9)
+    else:
+        steer = steer_nominal
     v_target = 4.0 if abs(alpha) < 0.25 else 2.6
-    if abs(steer) > 0.45:
+    if abs(steer_nominal) > 0.45:
         v_target = min(v_target, 2.2)
     if distance_to_goal_m < goal_slowdown_distance_m:
         v_target = min(v_target, goal_speed_mps)
@@ -420,6 +543,9 @@ def pure_pursuit_command(
         alpha_deg=math.degrees(alpha),
         steer=steer,
         v_target=v_target,
+        lookahead_effective_m=lookahead_effective,
+        btlc_active=btlc_active,
+        distance_to_endpoint_m=distance_to_endpoint,
     )
     return command, info
 
@@ -447,6 +573,8 @@ class SegmentMonitor:
         stuck_speed_mps: float = 0.5,
         stuck_progress_seconds: float = 5.0,
         progress_epsilon_m: float = 0.2,
+        goal_heading_rad: float | None = None,
+        heading_tolerance_rad: float = 0.0,
     ) -> None:
         for name, value in (
             ("goal_x", goal_x),
@@ -466,10 +594,26 @@ class SegmentMonitor:
                 raise ValueError(f"{name} must be a number")
             if not math.isfinite(float(value)):
                 raise ValueError(f"{name} must be finite")
+        if goal_heading_rad is not None:
+            if type(goal_heading_rad) is not int and type(goal_heading_rad) is not float:
+                raise ValueError("goal_heading_rad must be a number or None")
+            if not math.isfinite(float(goal_heading_rad)):
+                raise ValueError("goal_heading_rad must be finite")
+            if type(heading_tolerance_rad) not in (int, float):
+                raise ValueError("heading_tolerance_rad must be a number")
+            if not math.isfinite(float(heading_tolerance_rad)):
+                raise ValueError("heading_tolerance_rad must be finite")
+            if heading_tolerance_rad < 0.0:
+                raise ValueError("heading_tolerance_rad must be non-negative")
         if arrival_radius_m <= 0 or max_sim_seconds <= 0:
             raise ValueError("arrival radius and timeout must be positive")
         self.goal_x = float(goal_x)
         self.goal_y = float(goal_y)
+        self.goal_heading_rad = (
+            None if goal_heading_rad is None else float(goal_heading_rad)
+        )
+        self.heading_tolerance_rad = float(heading_tolerance_rad)
+        self.heading_error_rad: float | None = None
         self.start_t = float(start_t)
         self.arrival_radius_m = float(arrival_radius_m)
         self.max_sim_seconds = float(max_sim_seconds)
@@ -496,6 +640,7 @@ class SegmentMonitor:
         progress_s: float,
         cross_track_m: float,
         blocked: bool,
+        yaw_rad: float | None = None,
     ) -> str | None:
         if self.stop_reason is not None:
             return self.stop_reason
@@ -512,6 +657,18 @@ class SegmentMonitor:
                 raise ValueError(f"{name} must be finite")
         if cross_track_m < 0:
             raise ValueError("cross_track_m must be non-negative")
+        if self.goal_heading_rad is not None:
+            if yaw_rad is None:
+                raise ValueError(
+                    "yaw_rad is required when goal_heading_rad is configured"
+                )
+            if type(yaw_rad) is not int and type(yaw_rad) is not float:
+                raise ValueError("yaw_rad must be a number")
+            if not math.isfinite(float(yaw_rad)):
+                raise ValueError("yaw_rad must be finite")
+            self.heading_error_rad = wrap_angle(
+                float(yaw_rad) - self.goal_heading_rad
+            )
 
         self.distance_to_goal_m = math.hypot(
             float(x) - self.goal_x, float(y) - self.goal_y
@@ -521,7 +678,14 @@ class SegmentMonitor:
             self.last_progress_t = float(t)
 
         reason = None
-        if self.distance_to_goal_m < self.arrival_radius_m:
+        if self.distance_to_goal_m < self.arrival_radius_m and (
+            self.goal_heading_rad is None
+            or (
+                self.heading_error_rad is not None
+                and abs(self.heading_error_rad)
+                <= self.heading_tolerance_rad + 1e-9
+            )
+        ):
             reason = STOP_SUCCESS
         elif blocked:
             reason = STOP_OBSTACLE
@@ -549,6 +713,15 @@ class SegmentMonitor:
         return {
             "stop_reason": self.stop_reason,
             "distance_to_goal_m": round(self.distance_to_goal_m, 3),
+            "goal_heading_rad": self.goal_heading_rad,
+            "heading_error_deg": (
+                None
+                if self.heading_error_rad is None
+                else round(math.degrees(self.heading_error_rad), 3)
+            ),
+            "heading_tolerance_deg": round(
+                math.degrees(self.heading_tolerance_rad), 3
+            ),
             "last_progress_s": round(self.last_progress_s, 3),
             "elapsed_s": (
                 None if self.stop_t is None else round(self.stop_t - self.start_t, 3)

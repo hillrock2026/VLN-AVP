@@ -46,17 +46,21 @@ from vln.carla.parking_verdict import (  # noqa: E402
 )
 from vln.carla.refinement_plan import (  # noqa: E402
     build_refinement_phase_plan,
+    measure_real_bbox_clearance,
     plan_refinement_path,
 )
 from vln.client import build_request  # noqa: E402
 from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.observability.trace import span  # noqa: E402
 from vln.parking.refinement import (  # noqa: E402
+    BoundaryMarginPolicy,
     RefinementBudget,
     RefinementStage,
     RefinementTolerances,
     RefinementStability,
     authorize_refinement,
+    boundary_recovery_gate,
     compute_entry_completion_id,
     consume_refinement_authorization,
     generate_candidates,
@@ -65,6 +69,7 @@ from vln.parking.refinement import (  # noqa: E402
     no_safe_refinement_result,
     refinement_phase_improved,
     revoke_refinement_authorization,
+    verify_phase_refinement,
     verify_refinement,
 )
 
@@ -82,6 +87,13 @@ HISTORICAL_ENTRY_AUTH = (
 )
 GEOMETRY_PROBE = REPO_ROOT / "docs" / "evidence" / "carla-07a" / "geometry_probe.json"
 BINDING_JSON = REPO_ROOT / "docs" / "evidence" / "cap07a" / "A" / "binding.json"
+
+#: Accepted CAP-07B-04 refinement: actual minus predicted lateral residual.
+REFINEMENT_EXECUTION_RESIDUAL_M = 0.032
+
+#: Saved evidence / CARLA transform resolution used for the model delta and
+#: the guard floor.
+REFINEMENT_MEASUREMENT_RESOLUTION_M = 0.001
 
 
 def _utc_now() -> str:
@@ -130,6 +142,23 @@ def _measure(session, ego, *, collision_count: int):
         collision_count=collision_count,
     )
     return measurement, state, samples, stability
+
+
+def _measure_real_bbox(session, ego, state=None) -> dict:
+    if state is None:
+        state = entry04._state(session, ego)
+    bbox = ego.bounding_box
+    return measure_real_bbox_clearance(
+        x=state["x"],
+        y=state["y"],
+        yaw_rad=state["yaw_rad"],
+        half_length=float(bbox.extent.x),
+        half_width=float(bbox.extent.y),
+        bbox_offset_x=float(bbox.location.x),
+        bbox_offset_y=float(bbox.location.y),
+        bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
+        frame=int(state.get("frame") or 0),
+    )
 
 
 OBSTACLES: tuple[tuple[float, float], ...] = ()
@@ -372,10 +401,18 @@ def _callback(
             raise RuntimeError("the in-process Entry did not complete")
         if final_state.get("speed", 1.0) >= tolerances.stop_speed_mps:
             raise RuntimeError("the Entry final state is not stopped")
-        measurements = _measure(
-            session, ego, collision_count=len(collision_events)
-        )
-        current, current_state, current_samples, current_stability = measurements
+        with span("refinement.entry_measurement") as measure_span:
+            measurements = _measure(
+                session, ego, collision_count=len(collision_events)
+            )
+            current, current_state, current_samples, current_stability = measurements
+            measure_span.set(
+                x=current.x,
+                y=current.y,
+                heading_error_deg=current.heading_error_deg,
+                boundary_clearance_m=current.boundary_clearance_m,
+                collision_count=current.collision_count,
+            )
         if not current.footprint_inside_bay:
             raise RuntimeError("Entry final footprint is not inside bay03")
         if current.speed_mps >= tolerances.stop_speed_mps:
@@ -397,6 +434,33 @@ def _callback(
             float(extent.y) - PARKING_FOOTPRINT.half_width
         ) > 0.05:
             raise RuntimeError("vehicle bounding box differs from the configured footprint")
+        initial_real_bbox = _measure_real_bbox(session, ego, current_state)
+        entry_boundary_floor = current.boundary_clearance_m or 0.05
+        configured_clearance = current.boundary_clearance_m or 0.0
+        real_clearance = initial_real_bbox.get("clearance_m")
+        model_delta = max(
+            0.0,
+            float(configured_clearance)
+            - float(real_clearance if real_clearance is not None else 0.0),
+        )
+        boundary_policy = BoundaryMarginPolicy(
+            minimum_clearance_m=float(entry_boundary_floor),
+            model_delta_m=model_delta,
+            control_step_m=float(tolerances.forward_speed_cap_mps) * 0.05,
+            execution_residual_m=REFINEMENT_EXECUTION_RESIDUAL_M,
+            measurement_resolution_m=REFINEMENT_MEASUREMENT_RESOLUTION_M,
+        )
+        boundary_gate = boundary_recovery_gate(real_clearance, boundary_policy)
+        effective_tolerances = replace(
+            tolerances,
+            target_boundary_clearance_m=max(
+                tolerances.target_boundary_clearance_m,
+                boundary_policy.target_clearance_m,
+            ),
+        )
+        base["initial_real_bbox"] = initial_real_bbox
+        base["boundary_margin_policy"] = boundary_policy.to_metadata()
+        base["boundary_recovery_gate"] = boundary_gate.to_metadata()
         # Compare the current real pose to the in-process Entry final and the
         # historical accepted CAP-07B-04 final.
         pose_gap = math.hypot(
@@ -449,35 +513,68 @@ def _callback(
                 "entry_historical": historical,
             },
         )
-        selection = generate_candidates(
-            current_x=current.x,
-            current_y=current.y,
-            current_heading_rad=current.yaw_rad,
-            center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
-            bay_heading_rad=math.pi,
-            bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
-            footprint=PARKING_FOOTPRINT,
-            obstacle_points=OBSTACLES,
-            tolerances=tolerances,
-        )
-        base["candidate_selection"] = selection.to_metadata()
-        _write_json(out_dir / "refinement_candidates.json", selection.to_metadata())
+        selection = None
         plan = None
-        if selection.ok:
-            plan = plan_refinement_path(
-                current,
-                selection.selected,
-                bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
-                bay_center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
-                footprint=PARKING_FOOTPRINT,
-                obstacle_points=OBSTACLES,
-                tolerances=tolerances,
+        reasons: list[str] = []
+        if boundary_gate.allowed:
+            with span(
+                "refinement.candidate_selection",
+                metadata={"obstacle_points": len(OBSTACLES)},
+            ) as selection_span:
+                selection = generate_candidates(
+                    current_x=current.x,
+                    current_y=current.y,
+                    current_heading_rad=current.yaw_rad,
+                    center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
+                    bay_heading_rad=math.pi,
+                    bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
+                    footprint=PARKING_FOOTPRINT,
+                    obstacle_points=OBSTACLES,
+                    tolerances=effective_tolerances,
+                )
+                selection_span.set(
+                    ok=selection.ok,
+                    selected=None
+                    if selection.selected is None
+                    else selection.selected.to_metadata(),
+                )
+            base["candidate_selection"] = selection.to_metadata()
+            _write_json(out_dir / "refinement_candidates.json", selection.to_metadata())
+            if selection.ok:
+                with span(
+                    "refinement.path_plan",
+                    metadata={"obstacle_points": len(OBSTACLES)},
+                ) as plan_span:
+                    plan = plan_refinement_path(
+                        current,
+                        selection.selected,
+                        bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
+                        bay_center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
+                        footprint=PARKING_FOOTPRINT,
+                        obstacle_points=OBSTACLES,
+                        tolerances=effective_tolerances,
+                        real_bbox=initial_real_bbox,
+                        boundary_policy=boundary_policy,
+                    )
+                    plan_span.set(ok=plan.ok, plan_hash=plan.plan_hash)
+                base["path_plan"] = plan.to_metadata()
+                _write_json(out_dir / "refinement_route.json", plan.to_metadata())
+            reasons = list(selection.reasons)
+            if plan is not None and not plan.ok:
+                reasons.extend(plan.reasons)
+        else:
+            base["candidate_selection"] = {
+                "ok": False,
+                "selected": None,
+                "candidates": [],
+                "reasons": [boundary_gate.reason],
+                "grid": {"skipped": "boundary_recovery_gate_refused"},
+            }
+            _write_json(
+                out_dir / "refinement_candidates.json",
+                base["candidate_selection"],
             )
-            base["path_plan"] = plan.to_metadata()
-            _write_json(out_dir / "refinement_route.json", plan.to_metadata())
-        reasons = list(selection.reasons)
-        if plan is not None and not plan.ok:
-            reasons.extend(plan.reasons)
+            reasons = [boundary_gate.reason]
         if plan is None or not plan.ok:
             no_safe_completion_id = compute_entry_completion_id(
                 entry_task_id="cap07b-04",
@@ -509,7 +606,10 @@ def _callback(
                 entry_completion_id=no_safe_completion_id,
                 current=current,
                 reasons=reasons or ("no_safe_refinement_path",),
-                tolerances=tolerances,
+                tolerances=effective_tolerances,
+                real_boundary_clearance_m=real_clearance,
+                minimum_boundary_clearance_m=entry_boundary_floor,
+                require_real_boundary=True,
             )
             base.update(
                 {
@@ -572,7 +672,7 @@ def _callback(
             start_pose=(current.x, current.y, current.yaw_rad),
             target_pose=(selection.selected.x, selection.selected.y, selection.selected.heading_rad),
             plan_hash=plan.plan_hash,
-            tolerances=tolerances,
+            tolerances=effective_tolerances,
             budget=refinement_budget,
             evidence={
                 "entry_route_hash": route.route_hash,
@@ -594,7 +694,12 @@ def _callback(
         base["entry_completion_id"] = entry_completion_id
         budget_ref = refinement_budget
         measurement = current
-        initial_boundary_floor = current.boundary_clearance_m or 0.05
+        guard_floor = boundary_gate.guard_floor_m
+        if guard_floor is None:
+            raise RuntimeError(
+                "boundary recovery gate did not provide a guard floor"
+            )
+        base["guard_floor_m"] = guard_floor
         stop_reason = None
         phases = [
             (TerminalPhase.REVERSE_ALIGN, "reverse_align"),
@@ -614,13 +719,16 @@ def _callback(
                 stop_reason = "refinement_budget_exhausted"
                 break
             phase_plan = build_refinement_phase_plan(
-                measurement, selection.selected, phase, tolerances=tolerances
+                measurement,
+                selection.selected,
+                phase,
+                tolerances=effective_tolerances,
             )
             preflight = entry04._terminal_preflight(
                 session, ego, route, phase_plan, plan.config, len(collision_events)
             )
             cb = preflight.get("current_measurement", {})
-            floor = initial_boundary_floor
+            floor = guard_floor
             round_record = {
                 "round": round_index,
                 "phase": phase,
@@ -669,13 +777,19 @@ def _callback(
             post, post_state, post_samples, post_stability = _measure(
                 session, ego, collision_count=len(collision_events)
             )
+            post_real_bbox = _measure_real_bbox(session, ego, post_state)
+            post_real_clearance = post_real_bbox.get("clearance_m")
+            real_boundary_ok = (
+                post_real_clearance is not None
+                and float(post_real_clearance) >= floor - 1e-9
+            )
             improved, improvement_reasons = refinement_phase_improved(
                 phase,
                 before=measurement,
                 after=post,
                 boundary_floor_m=floor,
                 route_or_none=route,
-                tolerances=tolerances,
+                tolerances=effective_tolerances,
             )
             execution = kernel_result["execution"] or {}
             travelled = float(execution.get("travelled_m") or execution.get("moved_m") or 0.0)
@@ -685,6 +799,8 @@ def _callback(
                     "post_state": post_state,
                     "post_samples": post_samples,
                     "post_measurement": post.to_metadata(),
+                    "post_real_bbox": post_real_bbox,
+                    "real_boundary_ok": real_boundary_ok,
                     "execution": {
                         key: execution.get(key)
                         for key in (
@@ -710,6 +826,9 @@ def _callback(
             budget_ref = budget_ref.record_segment(travelled, sim_seconds)
             round_record["budget_after"] = budget_ref.to_metadata()
             _write_json(out_dir / "refinement_rounds.json", {"rounds": base["rounds"]})
+            if not real_boundary_ok:
+                stop_reason = "real_boundary_regressed_below_guard"
+                break
             if not improved:
                 stop_reason = "phase_did_not_improve: " + ", ".join(improvement_reasons)
                 break
@@ -717,7 +836,7 @@ def _callback(
                 stop_reason = "phase_incomplete"
                 break
             measurement = post
-            final_check = verify_refinement(
+            final_check = verify_phase_refinement(
                 task_id=TASK_ID,
                 bay_id="bay03",
                 slot_node_id="park_slot",
@@ -725,7 +844,10 @@ def _callback(
                 plan_hash=plan.plan_hash,
                 authorization=authorization,
                 measurement=measurement,
-                tolerances=tolerances,
+                tolerances=effective_tolerances,
+                phase_real_clearance_m=post_real_clearance,
+                phase_guard_floor_m=floor,
+                boundary_margin_target_m=boundary_policy.target_clearance_m,
             )
             round_record["post_verification"] = final_check.to_metadata()
             if final_check.ready:
@@ -737,6 +859,9 @@ def _callback(
         final_measurement, final_state, final_samples, _stability = _measure(
             session, ego, collision_count=len(collision_events)
         )
+        final_real_bbox = _measure_real_bbox(session, ego, final_state)
+        final_real_clearance = final_real_bbox.get("clearance_m")
+        base["final_real_bbox"] = final_real_bbox
         final_result = verify_refinement(
             task_id=TASK_ID,
             bay_id="bay03",
@@ -745,7 +870,11 @@ def _callback(
             plan_hash=plan.plan_hash,
             authorization=authorization,
             measurement=final_measurement,
-            tolerances=tolerances,
+            tolerances=effective_tolerances,
+            real_boundary_clearance_m=final_real_clearance,
+            minimum_boundary_clearance_m=entry_boundary_floor,
+            boundary_margin_target_m=boundary_policy.target_clearance_m,
+            require_real_boundary=True,
         )
         success = final_result.ready and not collision_events and stop_reason is None
         base["status"] = "PASS" if success else "PARTIAL"

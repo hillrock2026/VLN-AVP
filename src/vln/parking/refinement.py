@@ -37,6 +37,9 @@ __all__ = [
     "REFINEMENT_SKILL",
     "RefinementStage",
     "RefinementTolerances",
+    "BoundaryMarginPolicy",
+    "BoundaryRecoveryGate",
+    "boundary_recovery_gate",
     "RefinementBudget",
     "CandidatePose",
     "RefinementSelection",
@@ -49,6 +52,7 @@ __all__ = [
     "measure_refinement",
     "measure_stability",
     "verify_refinement",
+    "verify_phase_refinement",
     "refinement_phase_improved",
     "no_safe_refinement_result",
     "compute_entry_completion_id",
@@ -199,6 +203,183 @@ class RefinementTolerances:
             "forward_max_sim_seconds": self.forward_max_sim_seconds,
             "yaw_response_factor": self.yaw_response_factor,
         }
+
+
+@dataclass(frozen=True)
+class BoundaryMarginPolicy:
+    """Evidence-based clearance margin for a boundary-aware refinement.
+
+    ``minimum_clearance_m`` is the existing Entry/refinement floor. The margin
+    is the sum of measured evidence, never a tuned constant:
+
+    * ``model_delta_m``: configured-footprint clearance minus the real CARLA
+      bounding-box clearance at the current pose (0.001 m in the CAP-12-02-01
+      run);
+    * ``control_step_m``: refinement speed cap times the fixed control step
+      (0.10 m/s x 0.05 s = 0.005 m);
+    * ``execution_residual_m``: accepted CAP-07B-04 refinement actual-vs-
+      predicted lateral residual (0.032 m);
+    * ``measurement_resolution_m``: saved/measurement resolution (0.001 m).
+    """
+
+    minimum_clearance_m: float
+    model_delta_m: float = 0.0
+    control_step_m: float = 0.0
+    execution_residual_m: float = 0.0
+    measurement_resolution_m: float = 0.0
+
+    def __post_init__(self) -> None:
+        for name in (
+            "minimum_clearance_m",
+            "model_delta_m",
+            "control_step_m",
+            "execution_residual_m",
+            "measurement_resolution_m",
+        ):
+            value = _finite(getattr(self, name), name)
+            if value < 0.0:
+                raise ValueError(f"{name} must be non-negative")
+        if _finite(self.minimum_clearance_m, "minimum_clearance_m") <= 0.0:
+            raise ValueError("minimum_clearance_m must be positive")
+
+    @property
+    def margin_m(self) -> float:
+        return (
+            self.model_delta_m
+            + self.control_step_m
+            + self.execution_residual_m
+            + self.measurement_resolution_m
+        )
+
+    @property
+    def target_clearance_m(self) -> float:
+        return self.minimum_clearance_m + self.margin_m
+
+    def to_metadata(self) -> dict:
+        return {
+            "minimum_clearance_m": round(self.minimum_clearance_m, 6),
+            "model_delta_m": round(self.model_delta_m, 6),
+            "control_step_m": round(self.control_step_m, 6),
+            "execution_residual_m": round(self.execution_residual_m, 6),
+            "measurement_resolution_m": round(
+                self.measurement_resolution_m, 6
+            ),
+            "margin_m": round(self.margin_m, 6),
+            "target_clearance_m": round(self.target_clearance_m, 6),
+            "formula": (
+                "minimum_clearance_m + model_delta_m + control_step_m + "
+                "execution_residual_m + measurement_resolution_m"
+            ),
+            "evidence": {
+                "model_delta_m": (
+                    "configured footprint clearance minus real CARLA "
+                    "bounding-box clearance at the current pose"
+                ),
+                "control_step_m": (
+                    "refinement forward speed cap x fixed 0.05 s control step"
+                ),
+                "execution_residual_m": (
+                    "accepted CAP-07B-04 refinement actual minus predicted "
+                    "lateral residual"
+                ),
+                "measurement_resolution_m": (
+                    "saved evidence and CARLA transform resolution"
+                ),
+            },
+        }
+
+
+@dataclass(frozen=True)
+class BoundaryRecoveryGate:
+    """Whether a below-floor real boundary may be corrected by motion."""
+
+    allowed: bool
+    reason: str
+    current_real_clearance_m: Optional[float]
+    minimum_clearance_m: float
+    tolerance_m: float
+    guard_floor_m: Optional[float]
+
+    def __post_init__(self) -> None:
+        if type(self.allowed) is not bool:
+            raise ValueError("allowed must be a bool")
+        if type(self.reason) is not str or not self.reason:
+            raise ValueError("reason must be a non-blank str")
+        if self.allowed and self.guard_floor_m is None:
+            raise ValueError("an allowed recovery needs a guard floor")
+
+    def to_metadata(self) -> dict:
+        return {
+            "allowed": self.allowed,
+            "reason": self.reason,
+            "current_real_clearance_m": (
+                None
+                if self.current_real_clearance_m is None
+                else round(self.current_real_clearance_m, 6)
+            ),
+            "minimum_clearance_m": round(self.minimum_clearance_m, 6),
+            "tolerance_m": round(self.tolerance_m, 6),
+            "guard_floor_m": (
+                None
+                if self.guard_floor_m is None
+                else round(self.guard_floor_m, 6)
+            ),
+        }
+
+
+def boundary_recovery_gate(
+    current_real_clearance_m: Optional[float],
+    policy: BoundaryMarginPolicy,
+) -> BoundaryRecoveryGate:
+    """Permit a corrective move only for a real model-delta shortfall.
+
+    A shortfall larger than ``max(model_delta, measurement_resolution)`` is a
+    genuine boundary violation and must not be corrected by accepting a lower
+    floor. The guard floor is the lower of the required minimum and the real
+    current clearance, minus one measurement resolution; the final verifier
+    still requires the full minimum and margin target.
+    """
+
+    if not isinstance(policy, BoundaryMarginPolicy):
+        raise TypeError("policy must be a BoundaryMarginPolicy")
+    if current_real_clearance_m is None:
+        return BoundaryRecoveryGate(
+            allowed=False,
+            reason="real_boundary_unreadable",
+            current_real_clearance_m=None,
+            minimum_clearance_m=policy.minimum_clearance_m,
+            tolerance_m=0.0,
+            guard_floor_m=None,
+        )
+    current = _finite(current_real_clearance_m, "current_real_clearance_m")
+    if current < 0.0:
+        raise ValueError("current_real_clearance_m must be non-negative")
+    tolerance = max(policy.model_delta_m, policy.measurement_resolution_m)
+    allowed = current >= policy.minimum_clearance_m - tolerance - 1e-9
+    if not allowed:
+        return BoundaryRecoveryGate(
+            allowed=False,
+            reason=(
+                "real_boundary_below_minimum_by_more_than_model_delta"
+            ),
+            current_real_clearance_m=current,
+            minimum_clearance_m=policy.minimum_clearance_m,
+            tolerance_m=tolerance,
+            guard_floor_m=None,
+        )
+    guard_floor = max(
+        0.0,
+        min(policy.minimum_clearance_m, current)
+        - policy.measurement_resolution_m,
+    )
+    return BoundaryRecoveryGate(
+        allowed=True,
+        reason="real_boundary_within_model_delta",
+        current_real_clearance_m=current,
+        minimum_clearance_m=policy.minimum_clearance_m,
+        tolerance_m=tolerance,
+        guard_floor_m=guard_floor,
+    )
 
 
 @dataclass(frozen=True)
@@ -721,9 +902,34 @@ def verify_refinement(
     authorization: Optional["RefinementAuthorization"],
     measurement: Optional[RefinementMeasurement],
     tolerances: Optional[RefinementTolerances] = None,
+    real_boundary_clearance_m: Optional[float] = None,
+    minimum_boundary_clearance_m: Optional[float] = None,
+    boundary_margin_target_m: Optional[float] = None,
+    require_real_boundary: bool = False,
     now: Optional[str] = None,
 ) -> RefinementResult:
     tolerances = tolerances or RefinementTolerances()
+    if type(require_real_boundary) is not bool:
+        raise ValueError("require_real_boundary must be a bool")
+    checked_real = None
+    if real_boundary_clearance_m is not None:
+        checked_real = _finite(
+            real_boundary_clearance_m, "real_boundary_clearance_m"
+        )
+        if checked_real < 0.0:
+            raise ValueError(
+                "real_boundary_clearance_m must be non-negative"
+            )
+    checked_minimum = None
+    if minimum_boundary_clearance_m is not None:
+        checked_minimum = _finite(
+            minimum_boundary_clearance_m, "minimum_boundary_clearance_m"
+        )
+    checked_margin_target = None
+    if boundary_margin_target_m is not None:
+        checked_margin_target = _finite(
+            boundary_margin_target_m, "boundary_margin_target_m"
+        )
     if measurement is None or authorization is None:
         return RefinementResult(
             stage=RefinementStage.FAILED,
@@ -775,7 +981,38 @@ def verify_refinement(
     checks.update(
         _check_measurement(measurement, tolerances)
     )
-    safety_keys = ("footprint_inside_bay", "obstacle_clearance", "no_collision")
+    if require_real_boundary and checked_real is None:
+        checks["real_boundary_clearance"] = False
+        return RefinementResult(
+            stage=RefinementStage.SAFE_STOP,
+            task_id=task_id,
+            bay_id=bay_id,
+            slot_node_id=slot_node_id,
+            entry_completion_id=entry_completion_id,
+            plan_hash=plan_hash,
+            identity_verified=True,
+            authorization_verified=True,
+            checks=checks,
+            reasons=("real_boundary_unreadable",),
+            measurement=measurement,
+            stage_history=(RefinementStage.PENDING, RefinementStage.SAFE_STOP),
+        )
+    if checked_real is not None:
+        checks["real_boundary_clearance"] = (
+            checked_minimum is not None
+            and checked_real >= checked_minimum
+        )
+    if checked_margin_target is not None:
+        checks["boundary_margin"] = (
+            checked_real is not None and checked_real >= checked_margin_target
+        )
+    safety_keys = [
+        "footprint_inside_bay",
+        "obstacle_clearance",
+        "no_collision",
+    ]
+    if "real_boundary_clearance" in checks:
+        safety_keys.append("real_boundary_clearance")
     if not all(checks[name] for name in safety_keys):
         return RefinementResult(
             stage=RefinementStage.SAFE_STOP,
@@ -842,6 +1079,48 @@ def verify_refinement(
     )
 
 
+def verify_phase_refinement(
+    *,
+    task_id: str,
+    bay_id: str,
+    slot_node_id: str,
+    entry_completion_id: str,
+    plan_hash: Optional[str],
+    authorization: Optional["RefinementAuthorization"],
+    measurement: Optional[RefinementMeasurement],
+    phase_real_clearance_m: Optional[float],
+    phase_guard_floor_m: float,
+    boundary_margin_target_m: float,
+    tolerances: Optional[RefinementTolerances] = None,
+    now: Optional[str] = None,
+) -> RefinementResult:
+    """Intermediate phase acceptance used by the refinement loop.
+
+    Early success requires the full ``boundary_margin_target_m`` on the real
+    bounding-box clearance. ``phase_guard_floor_m`` is only the per-phase
+    safety/continuation floor; it is never the early-success boundary. This
+    keeps the early-exit and the final acceptance on the same margin target
+    while still allowing a below-target phase to continue to the next bounded
+    corrective phase.
+    """
+
+    return verify_refinement(
+        task_id=task_id,
+        bay_id=bay_id,
+        slot_node_id=slot_node_id,
+        entry_completion_id=entry_completion_id,
+        plan_hash=plan_hash,
+        authorization=authorization,
+        measurement=measurement,
+        tolerances=tolerances,
+        real_boundary_clearance_m=phase_real_clearance_m,
+        minimum_boundary_clearance_m=phase_guard_floor_m,
+        boundary_margin_target_m=boundary_margin_target_m,
+        require_real_boundary=True,
+        now=now,
+    )
+
+
 def refinement_phase_improved(
     phase: str,
     *,
@@ -898,12 +1177,31 @@ def no_safe_refinement_result(
     current: RefinementMeasurement,
     reasons: Sequence[str],
     tolerances: Optional[RefinementTolerances] = None,
+    real_boundary_clearance_m: Optional[float] = None,
+    minimum_boundary_clearance_m: Optional[float] = None,
+    require_real_boundary: bool = False,
 ) -> RefinementResult:
     """PASS NO_SAFE_REFINEMENT: the real current pose is preserved safely."""
 
     tolerances = tolerances or RefinementTolerances()
     checks = _check_measurement(current, tolerances)
     checks["current_stable"] = current.stability.stable
+    if require_real_boundary and real_boundary_clearance_m is None:
+        checks["real_boundary_clearance"] = False
+    if real_boundary_clearance_m is not None:
+        real = _finite(
+            real_boundary_clearance_m, "real_boundary_clearance_m"
+        )
+        minimum = (
+            None
+            if minimum_boundary_clearance_m is None
+            else _finite(
+                minimum_boundary_clearance_m, "minimum_boundary_clearance_m"
+            )
+        )
+        checks["real_boundary_clearance"] = (
+            minimum is not None and real >= minimum
+        )
     safe = (
         checks["footprint_inside_bay"]
         and checks["obstacle_clearance"]
@@ -913,6 +1211,10 @@ def no_safe_refinement_result(
         and (
             current.boundary_clearance_m is not None
             and current.boundary_clearance_m >= 0.05
+        )
+        and (
+            "real_boundary_clearance" not in checks
+            or checks["real_boundary_clearance"]
         )
         and abs(current.heading_error_deg) <= 5.0
         and current.distance_to_center_m <= 0.25

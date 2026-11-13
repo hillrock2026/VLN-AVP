@@ -1,0 +1,199 @@
+M1-VLN-MODEL-03B-EXEC-PREP 执行准备报告
+
+最终状态
+
+PREPARED_NOT_EXECUTED
+
+本轮未产生任何新的 RUNTIME_VERIFIED 结论。
+
+调查结论摘要
+
+现有模型调用链（ModelClient 协议、ZDTaichuModelClient 惰性 backend、ObservationEncoder/PreparedObservation/InferenceBackend seam、parse_model_output fail-closed）在本工作区源码级确认（SOURCE_VERIFIED），足以承载真实 backend 接入。
+真实 Processor 契约的全部关键项仍为 DOC_VERIFIED/UNKNOWN：只有既有报告（M1-05C3A / M1-05C3B-02A）对官方 README 与模型仓库文件的既往文本抓取记录，本机从未运行。
+真实运行前置条件不满足：模型权重/配置/Processor 文件在本机不存在；候选依赖在目标环境全部未安装；模型仓库未固定不可变 revision（仅有 master/main 之类可变分支引用）。
+自定义代码风险明确：trust_remote_code=True 将执行 modeling.py/processing.py/image_processing.py/cradio_model.py/vision_utils.py；其中 vision_utils.py 顶层 import requests，存在运行时网络访问可能（静态证据，未运行验证）。
+结论：可准备执行 Processor-only 验证方案；当前不具备执行条件，需负责人逐项授权。
+
+关键未知项（阻塞 Processor-only 运行）
+
+模型仓库的固定 revision（commit hash / tag / 文件 SHA-256）——UNKNOWN（现有记录仅到分支名，不可视为已固定）。
+本机无任何模型资源（无权重、无 config.json/processor_config.json/preprocessing/processing.py）——ENV_VERIFIED（不存在）。
+目标环境无 Processor 运行所需依赖（transformers/torch/timm/… 全部未安装）——ENV_VERIFIED。
+processor.from_messages(...) 的运行时存在性、真实签名、返回对象键与形状——DOC_VERIFIED（既往抓取 processing.py:424），未运行。
+图像/多模态消息结构在真实 Processor 下的实际映射（字段名、多图行为、add_vision_id）——DOC_VERIFIED/UNKNOWN。
+Processor 输出如何传入 model.generate(inputs)、batch_decode 的真实返回——DOC_VERIFIED/UNKNOWN。
+多轮闭环把上一轮 Response 作为下一轮 observation：现有默认 encoder 显式拒绝 Response——需负责人决策（不得擅自字符串化）——SOURCE_VERIFIED（行为）+ UNKNOWN（决策）。
+
+下一阶段需要负责人明确批准的动作
+
+A1 授权一次受控依赖解析/安装（严格照 docs/M1-05C3B-03-EXEC-PREP.txt §1 逐字版本与索引），建立独立环境。
+A2 授权固定模型 revision 并获取 Processor/tokenizer/config（不含权重），或指定本地路径。
+A3 在审阅固定 revision 的 trust_remote_code 代码后，单独授权 Processor-only 加载/调用（不加载权重、不 generate()）。
+A4 决策 Response 反馈的观测编码策略（注入专用 encoder vs. 暂不支持）。
+
+上述均未获批、未执行。
+
+完整报告正文
+
+5.1 任务编号、状态、执行日期、执行环境
+
+任务：M1-VLN-MODEL-03B-EXEC-PREP
+状态：PREPARED_NOT_EXECUTED
+日期：2026-10-14（+0800）
+执行环境：主机 gaosong-NULL，Bash，工作区 /home/gaosong/Agentic_Program/VLN-AVP。
+目标解释器 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python → Python 3.13.16。
+参考解释器（现存测试用）/home/gaosong/anaconda3/bin/python → Python 3.13.5。
+
+5.2 只读边界及实际执行行为声明
+
+本轮仅执行只读命令：git rev-parse/status/diff --stat、ls/find/stat/wc、grep、cat、Read、以及用指定解释器的 importlib.metadata 版本查询（PYTHONDONTWRITEBYTECODE=1）。
+未联网、未下载、未安装/升级/卸载依赖、未加载 Processor/模型、未执行 trust_remote_code 代码、未调用 generate()、未启动 Host/Executor。
+未创建/修改/删除任何文件（源码、测试、配置、文档、锁文件均未动）；未执行任何 Git 写操作；未触碰 Agent-Kernel/。
+未读取或输出任何凭据、令牌或环境变量秘密。
+
+5.3 工作区 Git 基线
+
+分支 main；HEAD a9ef90ae01c35a0f1e86e44983fc6c27a51c1303；上游 origin/main = https://github.com/hillrock2026/VLN-AVP.git。
+工作区不干净*（SOURCE_VERIFIED）：8 个已跟踪文件被修改（.gitignore、pyproject.toml、runtime_host/kernel_host.cpp、src/vln/client/{__init__,host_client}.py、src/vln/ipc/errors.py、tests/integration/test_kernel_host.py、tests/vln/test_ipc_client.py）；大量未跟踪项（Agent-Kernel/、src/vln/{vlm,intent,pipeline}、tests/vln/test_.py、docs/ 报告）。
+未清理工作区。上述未提交/未跟踪内容为本阶段受保护的工作成果。
+
+5.4 证据来源清单
+
+#  来源  类型  路径/标识  revision/哈希  标签
+
+E1  模型客户端协议  源码  src/vln/vlm/model_client.py（89 行）  工作区当前  SOURCE_VERIFIED
+E2  适配器  源码  src/vln/vlm/zdtaichu_client.py（219 行）  工作区当前  SOURCE_VERIFIED
+E3  包导出  源码  src/vln/vlm/__init__.py（38 行）  工作区当前  SOURCE_VERIFIED
+E4  解析/pipeline  源码  src/vln/intent/、src/vln/pipeline.py、src/vln/client/request_builder.py  工作区当前  SOURCE_VERIFIED
+E5  测试  源码  tests/vln/test_{vlm_model_client,zdtaichu_client,pipeline}.py 等  工作区当前  SOURCE_VERIFIED
+E6  依赖声明  配置  pyproject.toml（dependencies=[]，dev=[pytest>=8]）；无任何 lock/requirements 文件  —  SOURCE_VERIFIED
+E7  模型仓库文件布局/README 片段/processing.py  既往报告  docs/M1-05C3A_READ_ONLY_REPORT.txt §4  抓取自模型的 master 分支  DOC_VERIFIED（二手；本轮未联网复核）
+E8  依赖引脚与硬约束  既往报告  docs/M1-05C3B-02A …证据核查报告.txt（V1/V3b/V5/V7 等）  官方示例/元数据  DOC_VERIFIED
+E9  候选依赖 11 项精确版本 + 索引 + 停止线  既往文档  docs/M1-05C3B-03-EXEC-PREP.txt §1/§4/§11  手册文本，未执行  DOC_VERIFIED
+E10  03A 结论与 R1 修订  既往报告  docs/M1-VLN-MODEL-03A 只读调查报告.txt、…-R1 修订记录.txt  工作区当前  SOURCE_VERIFIED
+E11  Agent-Kernel 快照  文档  docs/AGENT_KERNEL_SNAPSHOT.md（dcd1341d…→a1ea295f…）  与模型无关，勿混用  DOC_VERIFIED
+
+说明：模型仓库的源码本轮未直接检查（禁止联网），故其 API 证据一律为 DOC_VERIFIED（来源为既往会话的文本抓取记录），不得提升为 SOURCE_VERIFIED。
+
+5.5 Processor API 契约矩阵
+
+契约项  需要确认的内容  当前证据  当前状态  后续验证方式
+
+加载入口  Processor 类/工厂与参数  config.json auto_map：AutoProcessor -> processing.ZDTaichu5_0_Processor；README：AutoProcessor.from_pretrained(model_id, trust_remote_code=True, use_fast=False)（E7/E8）  DOC_VERIFIED  获准后的最小加载检查
+revision  固定代码与资源版本  仅有 master/main 分支引用；无 commit/tag/SHA-256（E7/E8）  UNKNOWN（未固定）  固定 revision 后复核
+消息构造  from_messages 是否存在及签名  processing.py:424，def from_messages(self, messages: list, return_tensors: str = "pt", add_vision_id: bool = True, kwargs) -> BatchFeature（E7）  DOC_VERIFIED  运行时签名/调用验证
+文本指令  指令所在字段  README 示例：{"role":"user","content":[{"type":"text","text":…}]}（E7）  DOC_VERIFIED  最小文本消息验证
+图像输入  PIL/路径/URL/字节；实际消息结构  README 示例：{"type":"image","image":"floorplan.png"}（路径）；image_processing.py 依赖 PIL/torchvision（E7）  DOC_VERIFIED（消息结构未运行确认）  用本地合成图像验证
+Processor 返回值  实际对象类型与字段  文档签名标注 -> BatchFeature；具体键未确认（E7）  DOC_VERIFIED/UNKNOWN  运行时类型与键检查
+模型输入适配  返回对象如何传入生成 API  README：inputs = processor.from_messages(...).to(model.device) → model.generate(inputs, …)（E7）  DOC_VERIFIED  检查参数兼容性（需模型阶段）
+输出提取  生成结果结构、输入/输出 token 分界  README：generated_ids = output_ids[:, inputs["input_ids"].shape[1]:]（E7）  DOC_VERIFIED  最小输出提取验证（需模型阶段）
+文本解码  decode/batch_decode 接口与参数  README：processor.batch_decode(generated_ids, skip_special_tokens=True)[0]（E7）  DOC_VERIFIED  运行时解码验证
+设备与 dtype  谁负责设备/精度转换  README：模型端 torch_dtype=torch.bfloat16, device_map="auto"；config.json dtype=bfloat16、eos_token_id=248046（E7）  DOC_VERIFIED  单独运行时兼容性检查
+依赖  精确包名/版本/缺失  候选 11 项见 E9；模型硬约束 transformers>=5.3.0（E8）；目标环境全部未安装（E，见 5.6）  ENV_VERIFIED（缺失）/DOC_VERIFIED（版本）  授权后环境检查
+自定义代码  是否需 trust_remote_code 及入口  需 True；入口 modeling.py/processing.py/image_processing.py/cradio_model.py/vision_utils.py（E7）  DOC_VERIFIED  审阅固定 revision 代码后单独批准
+
+必须区分：Processor 侧负责结构化消息→视觉加载→chat template→tokenization；模型生成侧负责 generate、token 分界与解码。不得把通用 Transformers 用法当作本模型契约；不得因方法出现在文档中就假定当前版本存在（既往记录已列出 from_messages 在已装 transformers 4.55.0 中不存在的冲突，见 E7 B7）。
+
+5.6 已确认项、未知项与证据不足项
+
+已确认（本工作区源码级）：ModelClient.generate(observation, instruction)->str（model_client.py:42,52）；ModelCallError（:32）；MockModelClient（:58）；UnsupportedObservationError(子类 ModelCallError, zdtaichu_client.py:46)；PreparedObservation{text:str="", images:tuple[object,...]=()}（:67）；ObservationEncoder.encode（:81,110）；InferenceBackend.generate（:138,147）；ZDTaichuModelClient.generate（:183）与惰性 _load_backend（:209-219）；默认 encoder 词表（:95-135）；错误映射到 ModelCallError（:185-207,209-219）；parse_model_output fail-closed（pipeline.py:59-98）。
+
+环境事实（ENV_VERIFIED）：
+目标环境 vln-zdtaichu：仅 pip/setuptools/wheel/packaging —— torch/transformers/accelerate/safetensors/timm/tokenizers/huggingface-hub/numpy/Pillow/requests 全部未安装。
+参考环境 anaconda base：torch 2.8.0+cu129、numpy 2.1.3、Pillow 11.1.0、requests 2.32.3、huggingface-hub 0.34.4、pytest 8.3.4；transformers 未安装。
+本机无模型权重/缓存（无 /home/gaosong/models、无 ~/.cache/huggingface、无 ~/.cache/modelscope）。
+（上一轮 M1-VLN-MODEL-03A 已记录）2×RTX 4090 24GB、驱动 575.64.03、CUDA 12.9、nvcc 12.9.41 —— 属 ENV_VERIFIED 历史快照，本轮不据此断言可加载。
+
+未知/证据不足：revision 固定值；Processor 返回对象的真实键与形状；图像消息在真实 Processor 下的字段与多图行为；generate/batch_decode 真实返回；trust_remote_code 代码运行时行为（含 vision_utils.py 的 requests 是否发起网络）；混合注意力骨干下 SDPA 路径可行性。
+
+5.7 ZDTaichuModelClient 的最小接入建议
+
+接入点：实现一个真实 InferenceBackend，经 backend_factory 注入；不改 model_client.py、parse_model_output、AgentIntent v1、pipeline.py。
+ObservationEncoder（默认）负责 str→text、PIL→image，其它显式拒绝（SOURCE_VERIFIED）。
+PreparedObservation{text, images} 是否足以表达真实输入：部分不足——真实契约需要有序、带 role 的 content 列表（image/text 交错）与可能的 video/多图语义；建议后续在不改变现有 seam前提下，由真实 backend 内部把 PreparedObservation 展开为 messages（即 backend 承担 mapping），或新增专用 encoder；不在本轮设计重构。
+InferenceBackend.generate(PreparedObservation, instruction)->str：backend 内部完成 messages 构造、Processor 调用、generate、batch_decode，并返回原始文本；不解析意图、不建 Request、不触 Host。
+惰性边界：backend_factory 仅在首次 generate 调用一次（SOURCE_VERIFIED）。
+错误映射：加载/编码/推理/非 str 返回 → ModelCallError（SOURCE_VERIFIED）。
+输出必须仍经 parse_model_output 才能成为 AgentIntent（SOURCE_VERIFIED，pipeline fail-closed）。
+反馈闭环兼容性（需决策，未处理）：默认 encoder 拒绝 Response；不得字符串化 Response，也不得为绕过而放宽输入类型。
+可复用测试：test_vlm_model_client.py、test_zdtaichu_client.py（Mock/假 backend）、test_pipeline.py（假 host）；需新增 skip-gated 的真实 Processor 集成测试（pytest.mark.integration）。
+
+5.8 Processor-only 验证步骤与待批准命令（均未执行）
+
+A. 环境前置检查（只读，待批准执行）
+TARGET_PY=/home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python；PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$TARGET_PY" -s -m pip list（或 importlib.metadata 查询）。
+断言 transformers/torch/timm/Pillow/tokenizers 等达 E9 引脚；模型目录存在且含 config.json/processor_config.json/processing.py/tokenizer 文件。
+停止条件：任一缺失或版本不符 → 停止，不自动安装。
+
+B. 自定义代码审阅（只读）
+确认 trust_remote_code=True 必要；列出入口文件与导入/文件访问/子进程/网络/动态执行点（重点 vision_utils.py 的 requests）。
+停止条件：审阅不通过或未获明确授权 → 不加载 Processor。
+
+C. Processor-only 运行（不加载权重；待批准）
+NOT EXECUTED — 需 A3 授权
+PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 TMPDIR=/home/gaosong/tmp \
+/home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python -s - <<'PY'
+from transformers import AutoProcessor
+from PIL import Image
+import os, tempfile
+model_id = os.environ["ZDTAICHU_MODEL_ID"]           # 固定 revision 的本地路径或 id@revision
+proc = AutoProcessor.from_pretrained(model_id, trust_remote_code=True, use_fast=False)
+img = Image.new("RGB", (32, 32), "white")            # 本地合成最小图片，非隐私/非在线
+msgs = [{"role": "user", "content": [
+    {"type": "image", "image": img},
+    {"type": "text",  "text": "请描述这张图片。"}]}]
+out = proc.from_messages(msgs, return_tensors="pt")
+print(type(out).__name__, sorted(getattr(out, "keys", lambda: [])()))
+PY
+目的：确认 from_messages 存在性/签名、返回对象类型与键；仅加载 Processor/tokenizer/config，不加载权重、不实例化模型、不 generate()。
+工作目录：/home/gaosong/tmp（仓库外），确保不在项目目录产生缓存/日志。
+输出须脱敏，不打印令牌/环境秘密。
+
+D. 结果解码契约（不可由本轮或 Processor-only 覆盖）
+Processor-only 不能验证生成结果提取与解码；需后续单独、在获准加载模型后验证；不得用虚构生成结果声称解码 API 已通过。
+
+E. 可复核性：每条命令标注目的/预期副作用/解释器/停止条件；成功=断言通过并有证据；失败=按停止条件中止；跳过=判定为“未执行”，保持 UNKNOWN。
+
+5.9 自定义代码执行风险与所需授权
+
+风险：trust_remote_code=True 将执行模型仓库自定义代码（modeling.py/processing.py/image_processing.py/cradio_model.py/vision_utils.py）。静态证据显示 vision_utils.py 顶层 import requests（运行时网络访问可能性未验证）；modeling.py 依赖 transformers.models.qwen3_5…Qwen3_5ForCausalLM、cradio_model.py 依赖 timm。
+许可证：根 LICENSE 为 Apache-2.0 但仅涵盖 Taichu 散文/元数据；权重受 NVIDIA Open Model License；NOTICE 含第三方组件。
+所需授权：A2（固定 revision 与获取 Processor/配置）+ A3（审阅代码后授权 Processor-only 执行）。二者未获批。
+
+5.10 验收矩阵（后续真正执行时的判定）
+
+#  验收条件  判定方式  现状
+
+1  模型来源与 revision 可追溯  固定 commit/tag/SHA-256 记录  ✗ UNKNOWN
+2  自定义代码已审阅且获执行授权  审阅记录 + 授权  ✗ 未获授权
+3  使用批准的解释器与依赖环境  版本断言  ✗ 依赖全缺
+4  Processor 加载成功  运行时  ✗ 未执行
+5  文本输入通过  运行时  ✗ 未执行
+6  合成图像输入通过  运行时  ✗ 未执行
+7  返回对象类型/字段经断言  运行时  ✗ 未执行
+8  字段类型/形状/语义经断言  运行时  ✗ 未执行
+9  输出有可复核证据且不泄密  记录  ✗ 未执行
+10  未加载权重/未 generate()/未起 Host  审计  — （本轮满足；执行时须保持）
+
+任一项未覆盖 → 保持 UNKNOWN/DOC_VERIFIED，不得以整体成功掩盖单项缺失。Processor-only 通过 也不等于生成/AgentIntent/VLN 闭环通过。
+
+5.11 停止条件与回滚/清理注意事项
+
+前置不满足（依赖缺失、版本不符、revision 未固定、资源不全、代码审阅未通过、未获授权）→ 启动任何加载前停止。
+运行中若出现未批准主机访问、异常子进程/网络行为、显存/磁盘越线 → 立即中止。
+不得为通过检查而安装缺失包、下载资源或修改环境。
+运行目录一律置于 /home（仓库外），保留以供审计；不得在项目目录写缓存/日志；不得清理工作区。
+
+5.12 后续建议与负责人批准点
+
+最小建议任务：M1-VLN-MODEL-03B（Processor-only 契约确认，路径见 5.8 C），不实施 backend、不推理。
+批准点：A1 依赖环境授权 → A2 固定 revision 与获取 Processor/配置授权 → A3 审阅代码后 Processor-only 执行授权 → A4 Response 反馈编码决策。
+范围克制：Agent-Kernel 并发/生命周期/取消治理与本任务无直接关系，不纳入。
+
+实际执行过与未执行的操作声明
+
+执行过（只读）：git rev-parse --abbrev-ref HEAD / rev-parse HEAD / status --short --branch / diff --stat；find/ls/wc/stat（限定路径）；grep（docs/src/tests）；cat/Read（源码与既有文档）；两次指定解释器的 importlib.metadata 版本查询（PYTHONDONTWRITEBYTECODE=1）。
+
+未执行：未创建/修改/删除任何文件（含建议的报告文件 docs/M1-VLN-MODEL-03B-EXEC-PREP.md 未写入）；未联网/未访问远程模型仓库；未下载任何资源；未安装/升级/卸载依赖；未加载 Processor；未执行 trust_remote_code 代码；未加载模型权重；未调用 generate()/推理；未启动 Host/Agent-Kernel/Executor/Simulator；未执行任何 Git 写操作；未修改 Agent-Kernel/ 或上游仓库；未在项目目录产生缓存/日志。
+
+本轮不构成真实 Processor 契约验证通过*：所有 API、图像输入格式、返回类型与解码行为均保持 DOC_VERIFIED/UNKNOWN，未产生 RUNTIME_VERIFIED。

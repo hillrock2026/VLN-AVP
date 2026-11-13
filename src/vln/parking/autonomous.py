@@ -24,19 +24,39 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Mapping, Optional, Sequence
 
+from vln.nav.binding_recovery import (
+    ACCEPTANCE_ACCEPTED,
+    IDENTITY_CONFIRMED,
+    IDENTITY_UNKNOWN,
+    assess_evidence_acceptance,
+)
+from vln.nav.image_quality import IMAGE_QUALITY_PASS
+
 __all__ = [
     "AUTONOMOUS_PARKING_SKILL",
     "AutonomousParkingStage",
+    "REQUEST_PENDING",
+    "REQUEST_SKIPPED",
+    "REQUEST_FAILED",
+    "REQUEST_SUCCESS",
+    "EVIDENCE_VALID_VACANT",
+    "EVIDENCE_VALID_OCCUPIED",
+    "EVIDENCE_INVALID",
+    "EVIDENCE_UNKNOWN",
+    "MIN_VERIFICATION_OBSERVATIONS",
+    "VALID_EVIDENCE_STATUSES",
     "EntryAuthorizationError",
     "ApproachState",
     "VerificationObservation",
     "TargetVerificationResult",
     "EntryAuthorization",
     "approach_state_from_result",
+    "observations_still_needed",
     "verify_target",
     "authorize_entry",
     "refusal_authorization",
@@ -47,8 +67,38 @@ __all__ = [
 
 
 AUTONOMOUS_PARKING_SKILL = "vln.parking.autonomous"
+REQUEST_PENDING = "PENDING"
+REQUEST_SKIPPED = "SKIPPED"
+REQUEST_FAILED = "REQUEST_FAILED"
+REQUEST_SUCCESS = "SUCCESS"
+_REQUEST_STATES = frozenset(
+    {REQUEST_PENDING, REQUEST_SKIPPED, REQUEST_FAILED, REQUEST_SUCCESS}
+)
+
+EVIDENCE_VALID_VACANT = "VALID_VACANT"
+EVIDENCE_VALID_OCCUPIED = "VALID_OCCUPIED"
+EVIDENCE_INVALID = "INVALID"
+EVIDENCE_UNKNOWN = "UNKNOWN"
+_EVIDENCE_STATES = frozenset(
+    {
+        EVIDENCE_VALID_VACANT,
+        EVIDENCE_VALID_OCCUPIED,
+        EVIDENCE_INVALID,
+        EVIDENCE_UNKNOWN,
+    }
+)
+
 _OCCUPANCIES = frozenset({"vacant", "occupied", "unknown"})
 _DECISIONS = frozenset({"ENTRY_AUTHORIZED", "UNVERIFIED", "REJECTED", "SAFE_STOP"})
+_MIN_OCCUPIED_INTRUSION_RATIO = 0.10
+_MIN_FRAME_RATIO = 0.999
+
+#: The existing two-view rule. Only independent VALID observations count;
+#: skipped views and INVALID evidence never reduce this requirement.
+MIN_VERIFICATION_OBSERVATIONS = 2
+VALID_EVIDENCE_STATUSES = frozenset(
+    {EVIDENCE_VALID_VACANT, EVIDENCE_VALID_OCCUPIED}
+)
 
 
 class AutonomousParkingStage:
@@ -149,7 +199,7 @@ class ApproachState:
 
 @dataclass(frozen=True)
 class VerificationObservation:
-    """One fresh close-range observation, already parsed and associated."""
+    """One fresh close-range observation with explicit request/evidence state."""
 
     observation_id: str
     entity_bay_id: str
@@ -175,6 +225,32 @@ class VerificationObservation:
     request_ok: bool
     reasons: tuple[str, ...] = ()
     model_metadata: Mapping[str, object] = field(default_factory=dict)
+    view_name: str = ""
+    selected_label: str = ""
+    request_status: str = ""
+    request_attempted: bool = True
+    model_called: bool = True
+    skip_reason: str = ""
+    all_corners_in_frame: bool = True
+    in_frame_ratio: float = 1.0
+    edge_clip_px: tuple[float, ...] = ()
+    image_quality_status: str = IMAGE_QUALITY_PASS
+    image_quality_reasons: tuple[str, ...] = ()
+    target_visibility: str = ""
+    occlusion_verified: bool = False
+    occluder_unknown: bool = False
+    critical_occluded_ratio: Optional[float] = None
+    boundary_occluded_ratio: Optional[float] = None
+    surface_occluded_ratio: Optional[float] = None
+    upper_occluded_ratio: Optional[float] = None
+    occlusion_method: str = ""
+    occlusion_notes: tuple[str, ...] = ()
+    target_intrusion_ratio: float = 0.0
+    visual_overlap_2d_ratio: float = 0.0
+    intrusion_actor_ids: tuple[int, ...] = ()
+    evidence_status: str = ""
+    evidence_reasons: tuple[str, ...] = ()
+    occlusion_metrics: Mapping[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for name in (
@@ -201,6 +277,11 @@ class VerificationObservation:
             "identity_mismatch",
             "parse_ok",
             "request_ok",
+            "request_attempted",
+            "model_called",
+            "all_corners_in_frame",
+            "occlusion_verified",
+            "occluder_unknown",
         ):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} must be a bool")
@@ -208,14 +289,158 @@ class VerificationObservation:
             raise ValueError("server_response_id must be a str or None")
         if type(self.model_text) is not str:
             raise ValueError("model_text must be a str")
+        if not math.isfinite(self.in_frame_ratio) or not 0.0 <= self.in_frame_ratio <= 1.0:
+            raise ValueError("in_frame_ratio must be in [0, 1]")
+        for value, name in (
+            (self.target_intrusion_ratio, "target_intrusion_ratio"),
+            (self.visual_overlap_2d_ratio, "visual_overlap_2d_ratio"),
+        ):
+            if not math.isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be non-negative and finite")
+        for value, name in (
+            (self.critical_occluded_ratio, "critical_occluded_ratio"),
+            (self.boundary_occluded_ratio, "boundary_occluded_ratio"),
+            (self.surface_occluded_ratio, "surface_occluded_ratio"),
+            (self.upper_occluded_ratio, "upper_occluded_ratio"),
+        ):
+            if value is None:
+                continue
+            if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+                raise ValueError(f"{name} must be in [0, 1]")
+        if self.occlusion_verified and self.critical_occluded_ratio is None:
+            raise ValueError(
+                "occlusion_verified requires critical_occluded_ratio"
+            )
+        if any(type(value) is not int for value in self.intrusion_actor_ids):
+            raise ValueError("intrusion_actor_ids must contain ints")
+        status = self.request_status or self._derived_request_status()
+        if status not in _REQUEST_STATES:
+            raise ValueError(f"unknown request_status {status!r}")
+        evidence_status, visibility, evidence_reasons = self._derive_evidence(status)
+        object.__setattr__(self, "request_status", status)
+        object.__setattr__(self, "evidence_status", evidence_status)
+        object.__setattr__(self, "target_visibility", visibility)
+        object.__setattr__(self, "evidence_reasons", evidence_reasons)
+        object.__setattr__(
+            self, "reasons", tuple(dict.fromkeys(self.reasons))
+        )
+        object.__setattr__(
+            self,
+            "image_quality_reasons",
+            tuple(dict.fromkeys(self.image_quality_reasons)),
+        )
+        object.__setattr__(
+            self, "occlusion_notes", tuple(dict.fromkeys(self.occlusion_notes))
+        )
+
+    def _derived_request_status(self) -> str:
+        if not self.request_attempted or not self.model_called:
+            return REQUEST_SKIPPED
+        return REQUEST_SUCCESS if self.request_ok else REQUEST_FAILED
+
+    def _derive_evidence(
+        self, request_status: str
+    ) -> tuple[str, str, tuple[str, ...]]:
+        if request_status == REQUEST_SKIPPED:
+            return (
+                EVIDENCE_UNKNOWN,
+                "",
+                (self.skip_reason or "request_skipped",),
+            )
+        if request_status != REQUEST_SUCCESS:
+            return (
+                EVIDENCE_INVALID,
+                "",
+                (self.skip_reason or "request_failed",),
+            )
+        if not self.parse_ok:
+            return EVIDENCE_INVALID, "", ("parse_failed",)
+
+        reasons: list[str] = []
+        hard_reasons: list[str] = []
+        if not self.identity_verified:
+            hard_reasons.append("identity_unverified")
+        if not self.all_corners_in_frame or self.in_frame_ratio < _MIN_FRAME_RATIO:
+            hard_reasons.append("target_not_fully_visible")
+        if self.image_quality_status != IMAGE_QUALITY_PASS:
+            hard_reasons.append("image_quality_failed")
+        if self.occluded:
+            hard_reasons.append("view_occluded")
+        if not self.boundary_clear:
+            hard_reasons.append("boundary_unclear")
+        if not self.evidence_sufficient:
+            hard_reasons.append("evidence_insufficient")
+        reasons.extend(hard_reasons)
+
+        identity_status = (
+            IDENTITY_CONFIRMED if self.identity_verified else IDENTITY_UNKNOWN
+        )
+        acceptance = assess_evidence_acceptance(
+            occupancy=self.occupancy,
+            identity_status=identity_status,
+            all_corners_in_frame=(
+                self.all_corners_in_frame
+                and self.in_frame_ratio >= _MIN_FRAME_RATIO
+            ),
+            image_quality_status=self.image_quality_status,
+            image_quality_reasons=self.image_quality_reasons,
+            intrusion_3d_ratio=self.target_intrusion_ratio,
+            visual_overlap_2d_ratio=self.visual_overlap_2d_ratio,
+            occluder_unknown=self.occluder_unknown,
+            occlusion_verified=self.occlusion_verified,
+            critical_occluded_ratio=self.critical_occluded_ratio,
+            boundary_occluded_ratio=self.boundary_occluded_ratio,
+            surface_occluded_ratio=self.surface_occluded_ratio,
+            upper_occluded_ratio=self.upper_occluded_ratio,
+            occlusion_method=self.occlusion_method,
+        )
+        if self.occupancy == "unknown":
+            reasons.extend(acceptance.exclusion_reasons)
+            reasons.append("occupancy_unverified")
+            return (
+                EVIDENCE_UNKNOWN,
+                acceptance.target_visibility,
+                tuple(dict.fromkeys(reasons)),
+            )
+        if hard_reasons or acceptance.acceptance_status != ACCEPTANCE_ACCEPTED:
+            reasons.extend(acceptance.exclusion_reasons)
+            return (
+                EVIDENCE_INVALID,
+                acceptance.target_visibility,
+                tuple(dict.fromkeys(reasons)),
+            )
+        if self.occupancy == "vacant":
+            return EVIDENCE_VALID_VACANT, acceptance.target_visibility, ()
+        if self.occupancy == "occupied":
+            if (
+                self.occlusion_verified
+                and self.target_intrusion_ratio < _MIN_OCCUPIED_INTRUSION_RATIO
+            ):
+                reasons.append("occupied_without_spatial_intrusion")
+                return (
+                    EVIDENCE_INVALID,
+                    acceptance.target_visibility,
+                    tuple(dict.fromkeys(reasons)),
+                )
+            return EVIDENCE_VALID_OCCUPIED, acceptance.target_visibility, ()
+        reasons.append("occupancy_unverified")
+        return (
+            EVIDENCE_UNKNOWN,
+            acceptance.target_visibility,
+            tuple(dict.fromkeys(reasons)),
+        )
 
     @property
     def valid(self) -> bool:
-        return self.request_ok and self.parse_ok
+        return self.evidence_status in {
+            EVIDENCE_VALID_VACANT,
+            EVIDENCE_VALID_OCCUPIED,
+        }
 
     def to_metadata(self) -> dict:
         return {
             "observation_id": self.observation_id,
+            "view_name": self.view_name,
             "entity_bay_id": self.entity_bay_id,
             "image_path": self.image_path,
             "image_sha256": self.image_sha256,
@@ -229,16 +454,44 @@ class VerificationObservation:
             "model_request_id": self.model_request_id,
             "server_response_id": self.server_response_id,
             "model_text": self.model_text,
+            "selected_label": self.selected_label,
+            "request_status": self.request_status,
+            "request_attempted": self.request_attempted,
+            "model_called": self.model_called,
+            "skip_reason": self.skip_reason,
+            "request_ok": self.request_ok,
+            "parse_ok": self.parse_ok,
             "occupancy": self.occupancy,
             "boundary_clear": self.boundary_clear,
             "occluded": self.occluded,
             "evidence_sufficient": self.evidence_sufficient,
             "identity_verified": self.identity_verified,
             "identity_mismatch": self.identity_mismatch,
-            "parse_ok": self.parse_ok,
-            "request_ok": self.request_ok,
+            "all_corners_in_frame": self.all_corners_in_frame,
+            "in_frame_ratio": round(self.in_frame_ratio, 6),
+            "edge_clip_px": [
+                round(value, 3) if math.isfinite(value) else None
+                for value in self.edge_clip_px
+            ],
+            "image_quality_status": self.image_quality_status,
+            "image_quality_reasons": list(self.image_quality_reasons),
+            "target_visibility": self.target_visibility,
+            "evidence_status": self.evidence_status,
+            "evidence_reasons": list(self.evidence_reasons),
+            "occlusion_verified": self.occlusion_verified,
+            "occluder_unknown": self.occluder_unknown,
+            "critical_occluded_ratio": self.critical_occluded_ratio,
+            "boundary_occluded_ratio": self.boundary_occluded_ratio,
+            "surface_occluded_ratio": self.surface_occluded_ratio,
+            "upper_occluded_ratio": self.upper_occluded_ratio,
+            "occlusion_method": self.occlusion_method,
+            "occlusion_notes": list(self.occlusion_notes),
+            "target_intrusion_ratio": round(self.target_intrusion_ratio, 6),
+            "visual_overlap_2d_ratio": round(self.visual_overlap_2d_ratio, 6),
+            "intrusion_actor_ids": list(self.intrusion_actor_ids),
             "reasons": list(self.reasons),
             "model_metadata": dict(self.model_metadata),
+            "occlusion_metrics": dict(self.occlusion_metrics),
         }
 
 
@@ -260,6 +513,8 @@ class TargetVerificationResult:
     target_confirmed: bool
     reasons: tuple[str, ...]
     stage_history: tuple[str, ...]
+    conflict: bool = False
+    evidence_summary: tuple[Mapping[str, object], ...] = ()
 
     def __post_init__(self) -> None:
         if self.stage not in (
@@ -277,6 +532,10 @@ class TargetVerificationResult:
             "approach_node_id",
         ):
             _nonblank(getattr(self, name), name)
+        if type(self.conflict) is not bool:
+            raise ValueError("conflict must be a bool")
+        if self.conflict and self.stage == AutonomousParkingStage.TARGET_CONFIRMED:
+            raise ValueError("TARGET_CONFIRMED cannot carry an evidence conflict")
         if self.stage == AutonomousParkingStage.TARGET_CONFIRMED:
             if not self.target_confirmed:
                 raise ValueError("TARGET_CONFIRMED must set target_confirmed")
@@ -306,8 +565,10 @@ class TargetVerificationResult:
             "occupancy_verified": self.occupancy_verified,
             "evidence_sufficient": self.evidence_sufficient,
             "target_confirmed": self.target_confirmed,
+            "conflict": self.conflict,
             "reasons": list(self.reasons),
             "stage_history": list(self.stage_history),
+            "evidence_summary": [dict(item) for item in self.evidence_summary],
         }
 
 
@@ -494,6 +755,67 @@ def approach_state_from_result(result: Mapping[str, object]) -> ApproachState:
     )
 
 
+def _observation_summary(item: VerificationObservation) -> dict:
+    return {
+        "observation_id": item.observation_id,
+        "view": item.view_name,
+        "frame_id": item.frame_id,
+        "image_sha256": item.image_sha256,
+        "request_status": item.request_status,
+        "model_called": item.model_called,
+        "skip_reason": item.skip_reason,
+        "evidence_status": item.evidence_status,
+        "occupancy": item.occupancy,
+        "selected_label": item.selected_label,
+        "target_visibility": item.target_visibility,
+        "image_quality_status": item.image_quality_status,
+        "occlusion_verified": item.occlusion_verified,
+        "critical_occluded_ratio": item.critical_occluded_ratio,
+        "target_intrusion_ratio": round(item.target_intrusion_ratio, 6),
+        "reasons": list(item.evidence_reasons),
+    }
+
+
+def _angle_delta(first: float, second: float) -> float:
+    return abs((first - second + 180.0) % 360.0 - 180.0)
+
+
+def _camera_values(item: VerificationObservation) -> Optional[tuple[float, ...]]:
+    try:
+        return (
+            float(item.camera["x"]),
+            float(item.camera["y"]),
+            float(item.camera["z"]),
+            float(item.camera["yaw"]),
+            float(item.camera.get("pitch", 0.0)),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _views_are_independent(
+    first: VerificationObservation, second: VerificationObservation
+) -> bool:
+    if first.frame_id == second.frame_id:
+        return False
+    if first.image_sha256 == second.image_sha256:
+        return False
+    if first.view_signature == second.view_signature:
+        return False
+    first_camera = _camera_values(first)
+    second_camera = _camera_values(second)
+    if first_camera is None or second_camera is None:
+        return True
+    distance = math.sqrt(
+        sum((a - b) ** 2 for a, b in zip(first_camera[:3], second_camera[:3]))
+    )
+    return not (
+        distance <= 0.5
+        and _angle_delta(first_camera[3], second_camera[3]) <= 8.0
+        and abs(first_camera[4] - second_camera[4]) <= 8.0
+    )
+
+
 def _verification(
     approach: ApproachState,
     stage: str,
@@ -503,6 +825,7 @@ def _verification(
     identity_verified: bool,
     occupancy_verified: bool,
     evidence_sufficient: bool,
+    conflict: bool = False,
 ) -> TargetVerificationResult:
     confirmed = stage == AutonomousParkingStage.TARGET_CONFIRMED
     history = [
@@ -525,7 +848,30 @@ def _verification(
         target_confirmed=confirmed,
         reasons=tuple(dict.fromkeys(reasons)),
         stage_history=tuple(history),
+        conflict=conflict,
+        evidence_summary=tuple(
+            _observation_summary(item) for item in observations
+        ),
     )
+
+
+def observations_still_needed(
+    observations: Sequence[VerificationObservation],
+) -> int:
+    """How many more valid observations the two-view rule still requires.
+
+    Skipped views, failed model calls and INVALID evidence are not
+    observations of the target state and must not satisfy the rule. The
+    verification recovery loop uses this to decide what the next capture must
+    supply; it never lowers the requirement itself.
+    """
+
+    valid = sum(
+        1
+        for item in observations
+        if item.evidence_status in VALID_EVIDENCE_STATUSES
+    )
+    return max(0, MIN_VERIFICATION_OBSERVATIONS - valid)
 
 
 def verify_target(
@@ -535,8 +881,9 @@ def verify_target(
     binding: object,
     stopped: bool,
     collision_count: int = 0,
+    extra_reasons: Sequence[str] = (),
 ) -> TargetVerificationResult:
-    """Apply the deterministic two-observation target-verification rules."""
+    """Apply deterministic, evidence-consistent two-view verification rules."""
 
     if not isinstance(approach, ApproachState):
         raise TypeError("approach must be an ApproachState")
@@ -547,6 +894,7 @@ def verify_target(
     obs = tuple(observations)
     if any(not isinstance(item, VerificationObservation) for item in obs):
         raise TypeError("observations must contain VerificationObservation")
+    pre_reasons = tuple(str(reason) for reason in extra_reasons if str(reason))
 
     if approach.stage != AutonomousParkingStage.APPROACH_COMPLETED:
         return _verification(
@@ -583,18 +931,17 @@ def verify_target(
             occupancy_verified=False,
             evidence_sufficient=False,
         )
-    if len(obs) < 2:
+    if len(obs) < MIN_VERIFICATION_OBSERVATIONS:
         return _verification(
             approach,
             AutonomousParkingStage.UNVERIFIED,
             obs,
-            ["fewer_than_two_observations"],
+            [*pre_reasons, "fewer_than_two_observations"],
             identity_verified=False,
             occupancy_verified=False,
             evidence_sufficient=False,
         )
 
-    # Positive rejection: a visible mismatch or occupancy is decisive.
     for item in obs:
         if item.entity_bay_id != approach.bay_id:
             return _verification(
@@ -616,85 +963,126 @@ def verify_target(
                 occupancy_verified=False,
                 evidence_sufficient=False,
             )
+
+    valid_vacant = tuple(
+        item for item in obs if item.evidence_status == EVIDENCE_VALID_VACANT
+    )
+    valid_occupied = tuple(
+        item for item in obs if item.evidence_status == EVIDENCE_VALID_OCCUPIED
+    )
+
+    if valid_occupied and valid_vacant:
+        occupied_ids = ",".join(item.observation_id for item in valid_occupied)
+        vacant_ids = ",".join(item.observation_id for item in valid_vacant)
+        return _verification(
+            approach,
+            AutonomousParkingStage.UNVERIFIED,
+            obs,
+            [
+                *pre_reasons,
+                f"occupancy_conflict:occupied={occupied_ids}:vacant={vacant_ids}",
+            ],
+            identity_verified=False,
+            occupancy_verified=False,
+            evidence_sufficient=False,
+            conflict=True,
+        )
+    if valid_occupied:
+        return _verification(
+            approach,
+            AutonomousParkingStage.REJECTED,
+            obs,
+            [
+                *pre_reasons,
+                "target_occupied:"
+                + ",".join(item.observation_id for item in valid_occupied),
+            ],
+            identity_verified=False,
+            occupancy_verified=False,
+            evidence_sufficient=False,
+        )
+
+    reasons: list[str] = list(pre_reasons)
+    invalid_occupied_present = False
+    for item in obs:
+        if item.evidence_status == EVIDENCE_VALID_VACANT:
+            continue
+        if item.request_status == REQUEST_SKIPPED:
+            if item.skip_reason == "target_not_fully_visible":
+                reasons.append(f"view_not_fully_visible:{item.observation_id}")
+            elif item.skip_reason:
+                reasons.append(
+                    f"view_skipped:{item.observation_id}:{item.skip_reason}"
+                )
+            else:
+                reasons.append(f"view_skipped:{item.observation_id}")
+            continue
+        if item.request_status != REQUEST_SUCCESS:
+            reasons.append(f"model_request_failed:{item.observation_id}")
+            continue
+        if not item.parse_ok:
+            reasons.append(f"observation_unparseable:{item.observation_id}")
+            continue
         if item.occupancy == "occupied":
+            invalid_occupied_present = True
+            reasons.append(f"invalid_occupied_evidence:{item.observation_id}")
+        elif item.occupancy == "unknown":
+            reasons.append(f"occupancy_unverified:{item.observation_id}")
+        for reason in item.evidence_reasons:
+            reasons.append(f"{reason}:{item.observation_id}")
+
+    if len(valid_vacant) >= 2:
+        if len({item.image_sha256 for item in valid_vacant}) != len(valid_vacant):
             return _verification(
                 approach,
-                AutonomousParkingStage.REJECTED,
+                AutonomousParkingStage.UNVERIFIED,
                 obs,
-                [f"target_occupied:{item.observation_id}"],
+                [*reasons, "duplicate_observation_image"],
                 identity_verified=False,
                 occupancy_verified=False,
                 evidence_sufficient=False,
             )
-
-    if len({item.image_sha256 for item in obs}) != len(obs):
+        for index, first in enumerate(valid_vacant):
+            for second in valid_vacant[index + 1 :]:
+                if not _views_are_independent(first, second):
+                    return _verification(
+                        approach,
+                        AutonomousParkingStage.UNVERIFIED,
+                        obs,
+                        [*reasons, "no_independent_view_difference"],
+                        identity_verified=False,
+                        occupancy_verified=False,
+                        evidence_sufficient=False,
+                    )
+        if invalid_occupied_present:
+            return _verification(
+                approach,
+                AutonomousParkingStage.UNVERIFIED,
+                obs,
+                [*reasons, "unresolved_occupied_signal"],
+                identity_verified=False,
+                occupancy_verified=False,
+                evidence_sufficient=False,
+            )
         return _verification(
             approach,
-            AutonomousParkingStage.UNVERIFIED,
+            AutonomousParkingStage.TARGET_CONFIRMED,
             obs,
-            ["duplicate_observation_image"],
-            identity_verified=False,
-            occupancy_verified=False,
-            evidence_sufficient=False,
-        )
-    if len({item.view_signature for item in obs}) != len(obs):
-        return _verification(
-            approach,
-            AutonomousParkingStage.UNVERIFIED,
-            obs,
-            ["no_independent_view_difference"],
-            identity_verified=False,
-            occupancy_verified=False,
-            evidence_sufficient=False,
+            (),
+            identity_verified=True,
+            occupancy_verified=True,
+            evidence_sufficient=True,
         )
 
-    reasons: list[str] = []
-    identity_ok = True
-    occupancy_ok = True
-    evidence_ok = True
-    for item in obs:
-        if not item.request_ok:
-            reasons.append(f"model_request_failed:{item.observation_id}")
-            evidence_ok = False
-            continue
-        if not item.parse_ok:
-            reasons.append(f"observation_unparseable:{item.observation_id}")
-            evidence_ok = False
-            continue
-        if not item.identity_verified:
-            reasons.append(f"identity_unverified:{item.observation_id}")
-            identity_ok = False
-        if item.occupancy != "vacant":
-            reasons.append(f"occupancy_unverified:{item.observation_id}")
-            occupancy_ok = False
-        if not item.boundary_clear:
-            reasons.append(f"boundary_unclear:{item.observation_id}")
-            evidence_ok = False
-        if item.occluded:
-            reasons.append(f"view_occluded:{item.observation_id}")
-            evidence_ok = False
-        if not item.evidence_sufficient:
-            reasons.append(f"evidence_insufficient:{item.observation_id}")
-            evidence_ok = False
-
-    if reasons:
-        return _verification(
-            approach,
-            AutonomousParkingStage.UNVERIFIED,
-            obs,
-            reasons,
-            identity_verified=identity_ok,
-            occupancy_verified=occupancy_ok,
-            evidence_sufficient=evidence_ok,
-        )
+    reasons.append("insufficient_valid_vacant_views")
     return _verification(
         approach,
-        AutonomousParkingStage.TARGET_CONFIRMED,
+        AutonomousParkingStage.UNVERIFIED,
         obs,
-        (),
-        identity_verified=True,
-        occupancy_verified=True,
-        evidence_sufficient=True,
+        reasons,
+        identity_verified=False,
+        occupancy_verified=False,
+        evidence_sufficient=False,
     )
 
 

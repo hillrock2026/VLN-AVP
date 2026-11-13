@@ -33,13 +33,14 @@ never applies a control.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from vln.intent.agent_intent import AgentIntent, normalize_heading
 from vln.nav.adapter import DIRECTION_HEADING_DELTA, VehiclePose
 from vln.nav.visual_decision import NavigationDirective
 
-from .route_control import classify_relative_turn, wrap_angle
+from .route_control import classify_relative_turn, cumulative_lengths, wrap_angle
 from .waypoints import RouteGraph
 
 __all__ = [
@@ -51,11 +52,47 @@ __all__ = [
     "arbitrate_route",
     "route_candidates",
     "forward_reachable_candidates",
+    "decision_point_aware_target_index",
+    "ApproachContinuationMode",
+    "approach_continuation_enabled",
+    "approach_continuation_target_index",
+    "RouteContinuationResult",
+    "RouteClearanceStatus",
+    "RouteEdgeClearance",
+    "RouteNodeLocalizationStatus",
+    "RouteNodeLocalizationResult",
+    "confirm_intermediate_node",
+    "route_node_progress_s",
     "execution_route",
     "APPROVED_MODEL_DIRECTIONS",
 ]
 
 APPROVED_MODEL_DIRECTIONS = ("LEFT", "RIGHT", "STRAIGHT")
+
+
+class ApproachContinuationMode:
+    """A/B arms for the Approach segment budget.
+
+    ``BASELINE`` keeps the fixed ``segment_nodes`` budget. ``OPTIMIZED`` may
+    extend through already-approved route nodes until a genuine decision point.
+    The mode only selects which stop index is computed; it never authorises
+    motion, so every segment still passes the Kernel authorization path.
+    """
+
+    BASELINE = "baseline"
+    OPTIMIZED = "optimized"
+    ALL = (BASELINE, OPTIMIZED)
+
+
+def approach_continuation_enabled(mode: object) -> bool:
+    """Validate one arm name and report whether continuation may run."""
+
+    if mode not in ApproachContinuationMode.ALL:
+        raise ValueError(
+            "approach continuation mode must be one of "
+            f"{ApproachContinuationMode.ALL}, got {mode!r}"
+        )
+    return mode == ApproachContinuationMode.OPTIMIZED
 
 
 class RouteArbitrationStatus:
@@ -703,6 +740,774 @@ def forward_reachable_candidates(
         candidate
         for candidate in candidates
         if candidate.reachable and candidate.turn_class in APPROVED_MODEL_DIRECTIONS
+    )
+
+
+class RouteClearanceStatus:
+    """Explicit通行证据 state for one route edge.
+
+    ``UNKNOWN`` must never be treated as ``CLEAR``. A caller may degrade to
+    the previous segmented execution mode when evidence is unavailable, but it
+    must not use that fallback to claim the edge is clear.
+    """
+
+    CLEAR = "clear"
+    BLOCKED = "blocked"
+    UNKNOWN = "unknown"
+    ALL = frozenset({CLEAR, BLOCKED, UNKNOWN})
+
+
+@dataclass(frozen=True)
+class RouteEdgeClearance:
+    """One edge's real CARLA clearance evidence, with provenance and age."""
+
+    from_node_id: str
+    to_node_id: str
+    status: str
+    source: str
+    frame_id: int | None = None
+    age_frames: int | None = None
+    reason: str | None = None
+    evidence: Mapping[str, object] | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("from_node_id", "to_node_id", "source"):
+            value = getattr(self, name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{name} must be a non-blank str")
+        if self.status not in RouteClearanceStatus.ALL:
+            raise ValueError(f"unknown clearance status {self.status!r}")
+        if self.frame_id is not None and (
+            type(self.frame_id) is not int or self.frame_id < 0
+        ):
+            raise ValueError("frame_id must be a non-negative int or None")
+        if self.age_frames is not None and (
+            type(self.age_frames) is not int or self.age_frames < 0
+        ):
+            raise ValueError("age_frames must be a non-negative int or None")
+        if self.reason is not None and (
+            type(self.reason) is not str or not self.reason.strip()
+        ):
+            raise ValueError("reason must be a non-blank str or None")
+        if self.evidence is not None and not isinstance(self.evidence, Mapping):
+            raise ValueError("evidence must be a mapping or None")
+
+    def to_metadata(self) -> dict:
+        return {
+            "from_node_id": self.from_node_id,
+            "to_node_id": self.to_node_id,
+            "status": self.status,
+            "source": self.source,
+            "frame_id": self.frame_id,
+            "age_frames": self.age_frames,
+            "reason": self.reason,
+            "evidence": (
+                dict(self.evidence) if self.evidence is not None else None
+            ),
+        }
+
+
+class RouteContinuationStatus:
+    """Why a selected route stopped being extended.
+
+    ``GOAL`` is the only status that may consume the whole remaining route.
+    Every other status returns an earlier, already-reachable node: the vehicle
+    still occupies a node on the approved route, and the next round can make a
+    fresh semantic decision there.
+    """
+
+    BASELINE_BUDGET = "baseline_budget"
+    GOAL = "goal"
+    DECISION_POINT = "decision_point"
+    BLOCKED = "blocked"
+    UNREACHABLE = "unreachable"
+    LOCALIZATION_UNCERTAIN = "localization_uncertain"
+    ROUTE_MISMATCH = "route_mismatch"
+    GRAPH_MISMATCH = "graph_mismatch"
+    EVIDENCE_UNAVAILABLE = "evidence_unavailable"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class RouteContinuationResult:
+    """The first genuine decision point on an already-selected route."""
+
+    target_index: int
+    target_node_id: str | None
+    stop_reason: str
+    inspected_node_ids: tuple[str, ...]
+    evidence: tuple[dict, ...]
+    fallback_index: int
+
+    def to_metadata(self) -> dict:
+        return {
+            "target_index": self.target_index,
+            "target_node_id": self.target_node_id,
+            "stop_reason": self.stop_reason,
+            "inspected_node_ids": list(self.inspected_node_ids),
+            "fallback_index": self.fallback_index,
+            "evidence": [dict(item) for item in self.evidence],
+        }
+
+
+def decision_point_aware_target_index(
+    graph: RouteGraph,
+    route_node_ids: Sequence[str],
+    *,
+    fallback_index: int,
+    clearance_evidence: Mapping[
+        tuple[str, str], RouteEdgeClearance
+    ] | None = None,
+    max_clearance_age_frames: int = 2,
+    straight_tolerance_deg: float = 15.0,
+    turn_limit_deg: float = 150.0,
+    invert_turn_direction: bool = False,
+    blocked_edges: object = None,
+    excluded_nodes: object = None,
+) -> RouteContinuationResult:
+    """Extend an approved route only across verified, unambiguous nodes.
+
+    ``route_node_ids`` is the route already selected by arbitration; index 0 is
+    the node the vehicle currently occupies. The function inspects every node
+    after index 0. At each node it requires:
+
+    * the route's next edge is an outgoing graph edge;
+    * real CARLA clearance evidence for that edge is fresh and ``CLEAR``;
+    * that edge is the only forward, reachable, unblocked candidate;
+    * the candidate's own goal route equals the remaining selected route.
+
+    ``UNKNOWN`` or missing evidence never counts as clear. When the whole
+    evidence map is unavailable the caller's existing segment budget is
+    returned (``EVIDENCE_UNAVAILABLE``), allowing the previous segmented
+    execution mode to run with its own safety precheck. When evidence exists
+    but the first edge is not CLEAR, ``target_index`` is 0 so the caller can
+    stop without commanding motion.
+
+    This function only chooses a stop index. It does not authorise motion,
+    change safety limits, plan a parallel route or bypass route arbitration.
+    """
+
+    if not isinstance(graph, RouteGraph):
+        raise TypeError("graph must be a RouteGraph")
+    if type(fallback_index) is not int or fallback_index < 1:
+        raise ValueError("fallback_index must be a positive int")
+    if type(max_clearance_age_frames) is not int or max_clearance_age_frames < 0:
+        raise ValueError("max_clearance_age_frames must be a non-negative int")
+    if clearance_evidence is not None and not isinstance(
+        clearance_evidence, Mapping
+    ):
+        raise TypeError("clearance_evidence must be a mapping or None")
+    route = tuple(route_node_ids)
+    if len(route) < 2:
+        return RouteContinuationResult(
+            target_index=0,
+            target_node_id=route[0] if route else None,
+            stop_reason=RouteContinuationStatus.GRAPH_MISMATCH,
+            inspected_node_ids=(),
+            evidence=(),
+            fallback_index=fallback_index,
+        )
+    fallback = min(fallback_index, len(route) - 1)
+    if not clearance_evidence:
+        return RouteContinuationResult(
+            target_index=fallback,
+            target_node_id=route[fallback],
+            stop_reason=RouteContinuationStatus.EVIDENCE_UNAVAILABLE,
+            inspected_node_ids=(),
+            evidence=(),
+            fallback_index=fallback,
+        )
+
+    def _edge_status(edge: tuple[str, str]) -> tuple[str, str, dict]:
+        evidence = clearance_evidence.get(edge)
+        if evidence is None:
+            return (
+                RouteClearanceStatus.UNKNOWN,
+                "missing_edge_clearance",
+                {"edge": list(edge), "reason": "missing_edge_clearance"},
+            )
+        metadata = evidence.to_metadata()
+        if evidence.status not in RouteClearanceStatus.ALL:
+            return (
+                RouteClearanceStatus.UNKNOWN,
+                "invalid_edge_clearance_status",
+                metadata,
+            )
+        if (
+            evidence.age_frames is None
+            or evidence.age_frames > max_clearance_age_frames
+        ):
+            return (
+                RouteClearanceStatus.UNKNOWN,
+                "stale_edge_clearance",
+                metadata,
+            )
+        return evidence.status, evidence.reason or evidence.status, metadata
+
+    for node_id in route:
+        if not graph.has_node(node_id):
+            return RouteContinuationResult(
+                target_index=fallback,
+                target_node_id=route[fallback],
+                stop_reason=RouteContinuationStatus.GRAPH_MISMATCH,
+                inspected_node_ids=(),
+                evidence=(),
+                fallback_index=fallback,
+            )
+    for current, following in zip(route, route[1:]):
+        neighbours = {name for name, _ in graph.neighbours(current)}
+        if following not in neighbours:
+            return RouteContinuationResult(
+                target_index=fallback,
+                target_node_id=route[fallback],
+                stop_reason=RouteContinuationStatus.GRAPH_MISMATCH,
+                inspected_node_ids=(),
+                evidence=(),
+                fallback_index=fallback,
+            )
+
+    inspected: list[str] = []
+    evidence: list[dict] = []
+    target_index = 1
+
+    blocked_for_candidates: set[tuple[str, str]] = set()
+    if blocked_edges is not None:
+        try:
+            raw_blocked = tuple(blocked_edges)
+        except TypeError:
+            raise TypeError("blocked_edges must be an iterable of edge pairs") from None
+        for edge in raw_blocked:
+            if not isinstance(edge, (tuple, list)) or len(edge) != 2:
+                raise ValueError("each blocked edge must be a (from, to) pair")
+            a, b = edge
+            if not isinstance(a, str) or not isinstance(b, str):
+                raise ValueError("blocked edge endpoints must be strings")
+            blocked_for_candidates.add((a, b))
+            blocked_for_candidates.add((b, a))
+    for edge, item in clearance_evidence.items():
+        if (
+            not isinstance(edge, tuple)
+            or len(edge) != 2
+            or not all(isinstance(node, str) for node in edge)
+        ):
+            raise ValueError("clearance evidence keys must be node-id pairs")
+        if not isinstance(item, RouteEdgeClearance):
+            raise TypeError("clearance evidence values must be RouteEdgeClearance")
+        if item.status == RouteClearanceStatus.BLOCKED:
+            blocked_for_candidates.add(edge)
+            blocked_for_candidates.add((edge[1], edge[0]))
+
+    first_edge = (route[0], route[1])
+    first_status, first_reason, first_metadata = _edge_status(first_edge)
+    if first_status != RouteClearanceStatus.CLEAR:
+        evidence.append(
+            {
+                "kind": "first_edge_clearance",
+                "edge": list(first_edge),
+                "status": first_status,
+                "reason": first_reason,
+                "clearance": first_metadata,
+            }
+        )
+        return RouteContinuationResult(
+            target_index=0,
+            target_node_id=route[0],
+            stop_reason=(
+                RouteContinuationStatus.BLOCKED
+                if first_status == RouteClearanceStatus.BLOCKED
+                else RouteContinuationStatus.UNKNOWN
+            ),
+            inspected_node_ids=(),
+            evidence=tuple(evidence),
+            fallback_index=fallback,
+        )
+    evidence.append(
+        {
+            "kind": "first_edge_clearance",
+            "edge": list(first_edge),
+            "status": first_status,
+            "reason": first_reason,
+            "clearance": first_metadata,
+        }
+    )
+
+    for index in range(1, len(route) - 1):
+        node_id = route[index]
+        next_node_id = route[index + 1]
+        inspected.append(node_id)
+        edge_key = (node_id, next_node_id)
+        edge_status, edge_reason, edge_metadata = _edge_status(edge_key)
+        if edge_status != RouteClearanceStatus.CLEAR:
+            evidence.append(
+                {
+                    "kind": "route_edge_clearance",
+                    "index": index,
+                    "node_id": node_id,
+                    "next_node_id": next_node_id,
+                    "edge": list(edge_key),
+                    "status": edge_status,
+                    "reason": edge_reason,
+                    "clearance": edge_metadata,
+                }
+            )
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=(
+                    RouteContinuationStatus.BLOCKED
+                    if edge_status == RouteClearanceStatus.BLOCKED
+                    else RouteContinuationStatus.UNKNOWN
+                ),
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+        arrival_heading = graph.edge_end_bearing(route[index - 1], node_id)
+        node = graph.nodes[node_id]
+        candidates_result = route_candidates(
+            graph,
+            VehiclePose(x=node.x, y=node.y, heading=arrival_heading),
+            route[-1],
+            expected_node_id=node_id,
+            straight_tolerance_deg=float(straight_tolerance_deg),
+            turn_limit_deg=float(turn_limit_deg),
+            invert_turn_direction=bool(invert_turn_direction),
+            blocked_edges=blocked_for_candidates,
+            excluded_nodes=excluded_nodes,
+        )
+        record: dict = {
+            "index": index,
+            "node_id": node_id,
+            "next_node_id": next_node_id,
+            "arrival_heading_deg": round(math.degrees(arrival_heading), 3),
+            "route_edge_clearance": edge_metadata,
+            "candidates_status": candidates_result.status,
+            "candidates_reason": candidates_result.reason,
+        }
+        if not candidates_result.ok:
+            record["status"] = candidates_result.status
+            evidence.append(record)
+            stop_reason = (
+                RouteContinuationStatus.LOCALIZATION_UNCERTAIN
+                if candidates_result.status == RouteCandidatesStatus.POSE_UNCERTAIN
+                else RouteContinuationStatus.UNREACHABLE
+            )
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=stop_reason,
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+
+        forward = [
+            candidate
+            for candidate in candidates_result.candidates
+            if candidate.reachable
+            and candidate.turn_class in APPROVED_MODEL_DIRECTIONS
+        ]
+        record["forward_candidates"] = [
+            candidate.to_metadata() for candidate in forward
+        ]
+        route_edge = next(
+            (
+                candidate
+                for candidate in forward
+                if candidate.to_node_id == next_node_id
+            ),
+            None,
+        )
+        if route_edge is None:
+            record["status"] = RouteContinuationStatus.ROUTE_MISMATCH
+            evidence.append(record)
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=RouteContinuationStatus.ROUTE_MISMATCH,
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+        if route_edge.blocked or any(candidate.blocked for candidate in forward):
+            record["status"] = RouteContinuationStatus.BLOCKED
+            evidence.append(record)
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=RouteContinuationStatus.BLOCKED,
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+        valid = [candidate for candidate in forward if not candidate.blocked]
+        if len(valid) != 1:
+            record["status"] = (
+                RouteContinuationStatus.DECISION_POINT
+                if len(valid) > 1
+                else RouteContinuationStatus.UNREACHABLE
+            )
+            evidence.append(record)
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=record["status"],
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+        if valid[0].to_node_id != next_node_id:
+            record["status"] = RouteContinuationStatus.ROUTE_MISMATCH
+            evidence.append(record)
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=RouteContinuationStatus.ROUTE_MISMATCH,
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+        if tuple(valid[0].route_node_ids) != tuple(route[index + 1:]):
+            record["status"] = RouteContinuationStatus.ROUTE_MISMATCH
+            record["candidate_route_node_ids"] = list(
+                valid[0].route_node_ids
+            )
+            evidence.append(record)
+            return RouteContinuationResult(
+                target_index=index,
+                target_node_id=node_id,
+                stop_reason=RouteContinuationStatus.ROUTE_MISMATCH,
+                inspected_node_ids=tuple(inspected),
+                evidence=tuple(evidence),
+                fallback_index=fallback,
+            )
+        record["status"] = "continue"
+        evidence.append(record)
+        target_index = index + 1
+
+    return RouteContinuationResult(
+        target_index=target_index,
+        target_node_id=route[target_index],
+        stop_reason=RouteContinuationStatus.GOAL,
+        inspected_node_ids=tuple(inspected),
+        evidence=tuple(evidence),
+        fallback_index=fallback,
+    )
+
+
+def approach_continuation_target_index(
+    mode: object,
+    graph: RouteGraph,
+    route_node_ids: Sequence[str],
+    *,
+    fallback_index: int,
+    clearance_evidence: Mapping[
+        tuple[str, str], RouteEdgeClearance
+    ] | None = None,
+    max_clearance_age_frames: int = 2,
+    straight_tolerance_deg: float = 15.0,
+    turn_limit_deg: float = 150.0,
+    invert_turn_direction: bool = False,
+    blocked_edges: object = None,
+    excluded_nodes: object = None,
+) -> RouteContinuationResult:
+    """Select the Approach stop index for one A/B arm.
+
+    Baseline returns the caller's fixed segment budget without inspecting
+    clearance or graph candidates, which is the previous behaviour. Optimized
+    delegates to :func:`decision_point_aware_target_index`. Neither arm
+    authorises motion; the returned index only feeds the existing segment
+    executor and its Kernel authorization path.
+    """
+
+    route = tuple(route_node_ids)
+    if route:
+        fallback = min(fallback_index, len(route) - 1)
+        fallback_node = route[fallback]
+    else:
+        fallback = 0
+        fallback_node = None
+    if not approach_continuation_enabled(mode):
+        return RouteContinuationResult(
+            target_index=fallback,
+            target_node_id=fallback_node,
+            stop_reason=RouteContinuationStatus.BASELINE_BUDGET,
+            inspected_node_ids=(),
+            evidence=(),
+            fallback_index=fallback,
+        )
+    return decision_point_aware_target_index(
+        graph,
+        route,
+        fallback_index=fallback_index,
+        clearance_evidence=clearance_evidence,
+        max_clearance_age_frames=max_clearance_age_frames,
+        straight_tolerance_deg=straight_tolerance_deg,
+        turn_limit_deg=turn_limit_deg,
+        invert_turn_direction=invert_turn_direction,
+        blocked_edges=blocked_edges,
+        excluded_nodes=excluded_nodes,
+    )
+
+
+class RouteNodeLocalizationStatus:
+    """Outcome of one intermediate-node confirmation during a segment."""
+
+    CONFIRMED = "confirmed"
+    MISMATCH = "mismatch"
+    UNCERTAIN = "uncertain"
+    CROSS_TRACK_EXCEEDED = "cross_track_exceeded"
+    HEADING_MISMATCH = "heading_mismatch"
+    EVIDENCE_MISSING = "evidence_missing"
+    ALL = frozenset(
+        {
+            CONFIRMED,
+            MISMATCH,
+            UNCERTAIN,
+            CROSS_TRACK_EXCEEDED,
+            HEADING_MISMATCH,
+            EVIDENCE_MISSING,
+        }
+    )
+
+
+@dataclass(frozen=True)
+class RouteNodeLocalizationResult:
+    """Real-car transform checked against the expected route node."""
+
+    expected_node_id: str
+    matched_node_id: str | None
+    distance_m: float | None
+    cross_track_m: float | None
+    heading_error_deg: float | None
+    status: str
+    reason: str | None
+
+    def __post_init__(self) -> None:
+        if self.status not in RouteNodeLocalizationStatus.ALL:
+            raise ValueError(f"unknown localization status {self.status!r}")
+        if type(self.expected_node_id) is not str or not self.expected_node_id.strip():
+            raise ValueError("expected_node_id must be a non-blank str")
+
+    def to_metadata(self) -> dict:
+        return {
+            "expected_node_id": self.expected_node_id,
+            "matched_node_id": self.matched_node_id,
+            "distance_m": (
+                None if self.distance_m is None else round(self.distance_m, 3)
+            ),
+            "cross_track_m": (
+                None
+                if self.cross_track_m is None
+                else round(self.cross_track_m, 3)
+            ),
+            "heading_error_deg": (
+                None
+                if self.heading_error_deg is None
+                else round(self.heading_error_deg, 3)
+            ),
+            "status": self.status,
+            "reason": self.reason,
+        }
+
+
+def route_node_progress_s(
+    graph: RouteGraph,
+    route_node_ids: Sequence[str],
+) -> tuple[float, ...]:
+    """Cumulative path distance at each route node.
+
+    A one-node prefix has no path length; it is explicitly 0.0 rather than
+    passing a one-point list to ``cumulative_lengths``.
+    """
+
+    if not isinstance(graph, RouteGraph):
+        raise TypeError("graph must be a RouteGraph")
+    route = tuple(route_node_ids)
+    progress = []
+    for index in range(len(route)):
+        prefix = graph.points(route[: index + 1])
+        progress.append(
+            0.0 if len(prefix) < 2 else cumulative_lengths(prefix)[-1]
+        )
+    return tuple(progress)
+
+
+def confirm_intermediate_node(
+    graph: RouteGraph,
+    pose: object,
+    expected_node_id: str,
+    *,
+    next_node_id: str | None = None,
+    cross_track_m: float | None = None,
+    max_node_distance_m: float = 2.0,
+    ambiguity_margin_m: float = 0.5,
+    max_cross_track_m: float = 2.5,
+    heading_tolerance_deg: float = 30.0,
+) -> RouteNodeLocalizationResult:
+    """Confirm the real vehicle transform against one expected route node.
+
+    Reuses :func:`_locate_node`'s existing distance/ambiguity rules. A node is
+    confirmed only when the real pose matches the expected node, the route
+    cross-track is within the existing off-route limit, and the vehicle heading
+    is within the existing goal-heading tolerance of the next edge. Missing or
+    malformed evidence is ``EVIDENCE_MISSING``, never ``CONFIRMED``.
+    """
+
+    if not isinstance(graph, RouteGraph):
+        raise TypeError("graph must be a RouteGraph")
+    if type(expected_node_id) is not str or not expected_node_id.strip():
+        raise ValueError("expected_node_id must be a non-blank str")
+    if type(max_node_distance_m) not in (int, float) or not math.isfinite(
+        float(max_node_distance_m)
+    ) or max_node_distance_m <= 0:
+        raise ValueError("max_node_distance_m must be finite and positive")
+    if type(ambiguity_margin_m) not in (int, float) or not math.isfinite(
+        float(ambiguity_margin_m)
+    ) or ambiguity_margin_m < 0:
+        raise ValueError("ambiguity_margin_m must be finite and non-negative")
+    if type(max_cross_track_m) not in (int, float) or not math.isfinite(
+        float(max_cross_track_m)
+    ) or max_cross_track_m < 0:
+        raise ValueError("max_cross_track_m must be finite and non-negative")
+    if type(heading_tolerance_deg) not in (int, float) or not math.isfinite(
+        float(heading_tolerance_deg)
+    ) or not 0 <= float(heading_tolerance_deg) <= 180:
+        raise ValueError("heading_tolerance_deg must be in [0, 180]")
+    if not isinstance(pose, VehiclePose):
+        return RouteNodeLocalizationResult(
+            expected_node_id=expected_node_id,
+            matched_node_id=None,
+            distance_m=None,
+            cross_track_m=None,
+            heading_error_deg=None,
+            status=RouteNodeLocalizationStatus.EVIDENCE_MISSING,
+            reason="real vehicle pose is unavailable",
+        )
+    if cross_track_m is not None:
+        if type(cross_track_m) not in (int, float) or not math.isfinite(
+            float(cross_track_m)
+        ) or cross_track_m < 0:
+            return RouteNodeLocalizationResult(
+                expected_node_id=expected_node_id,
+                matched_node_id=None,
+                distance_m=None,
+                cross_track_m=None,
+                heading_error_deg=None,
+                status=RouteNodeLocalizationStatus.EVIDENCE_MISSING,
+                reason="route cross-track is unavailable",
+            )
+
+    node_id, distance, locate_error = _locate_node(
+        graph,
+        pose,
+        expected_node_id=expected_node_id,
+        max_node_distance_m=float(max_node_distance_m),
+        ambiguity_margin_m=float(ambiguity_margin_m),
+    )
+    if locate_error is not None:
+        status = (
+            RouteNodeLocalizationStatus.MISMATCH
+            if "not the expected node" in locate_error
+            else RouteNodeLocalizationStatus.UNCERTAIN
+        )
+        return RouteNodeLocalizationResult(
+            expected_node_id=expected_node_id,
+            matched_node_id=node_id,
+            distance_m=distance,
+            cross_track_m=cross_track_m,
+            heading_error_deg=None,
+            status=status,
+            reason=locate_error,
+        )
+    if node_id != expected_node_id:
+        return RouteNodeLocalizationResult(
+            expected_node_id=expected_node_id,
+            matched_node_id=node_id,
+            distance_m=distance,
+            cross_track_m=cross_track_m,
+            heading_error_deg=None,
+            status=RouteNodeLocalizationStatus.MISMATCH,
+            reason=(
+                f"real pose matched {node_id!r}, not {expected_node_id!r}"
+            ),
+        )
+    if cross_track_m is not None and float(cross_track_m) > float(
+        max_cross_track_m
+    ):
+        return RouteNodeLocalizationResult(
+            expected_node_id=expected_node_id,
+            matched_node_id=node_id,
+            distance_m=distance,
+            cross_track_m=float(cross_track_m),
+            heading_error_deg=None,
+            status=RouteNodeLocalizationStatus.CROSS_TRACK_EXCEEDED,
+            reason=(
+                f"cross-track {float(cross_track_m):.3f} m exceeds "
+                f"{float(max_cross_track_m):.3f} m"
+            ),
+        )
+
+    heading_error_deg = None
+    if next_node_id is not None:
+        if (
+            type(next_node_id) is not str
+            or not next_node_id.strip()
+            or not graph.has_node(next_node_id)
+        ):
+            return RouteNodeLocalizationResult(
+                expected_node_id=expected_node_id,
+                matched_node_id=node_id,
+                distance_m=distance,
+                cross_track_m=cross_track_m,
+                heading_error_deg=None,
+                status=RouteNodeLocalizationStatus.EVIDENCE_MISSING,
+                reason="next route node is unavailable",
+            )
+        try:
+            next_bearing = graph.edge_start_bearing(
+                expected_node_id, next_node_id
+            )
+        except Exception as error:
+            return RouteNodeLocalizationResult(
+                expected_node_id=expected_node_id,
+                matched_node_id=node_id,
+                distance_m=distance,
+                cross_track_m=cross_track_m,
+                heading_error_deg=None,
+                status=RouteNodeLocalizationStatus.EVIDENCE_MISSING,
+                reason=(
+                    "next edge bearing is unavailable: "
+                    f"{type(error).__name__}: {error}"
+                ),
+            )
+        heading_error_deg = abs(
+            math.degrees(wrap_angle(next_bearing - pose.heading))
+        )
+        if heading_error_deg > float(heading_tolerance_deg):
+            return RouteNodeLocalizationResult(
+                expected_node_id=expected_node_id,
+                matched_node_id=node_id,
+                distance_m=distance,
+                cross_track_m=cross_track_m,
+                heading_error_deg=heading_error_deg,
+                status=RouteNodeLocalizationStatus.HEADING_MISMATCH,
+                reason=(
+                    f"heading error {heading_error_deg:.3f} deg exceeds "
+                    f"{float(heading_tolerance_deg):.3f} deg"
+                ),
+            )
+
+    return RouteNodeLocalizationResult(
+        expected_node_id=expected_node_id,
+        matched_node_id=node_id,
+        distance_m=distance,
+        cross_track_m=(
+            None if cross_track_m is None else float(cross_track_m)
+        ),
+        heading_error_deg=heading_error_deg,
+        status=RouteNodeLocalizationStatus.CONFIRMED,
+        reason=None,
     )
 
 

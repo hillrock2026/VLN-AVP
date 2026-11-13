@@ -24,6 +24,7 @@ from vln.carla.entry_terminal import (
     TerminalCorrectionConfig,
     TerminalPhase,
     TerminalPhasePlan,
+    boundary_floor_guard,
     terminal_phase_command,
     terminal_reference_in_box,
 )
@@ -33,6 +34,7 @@ from vln.carla.parking_geometry import (
     footprint_polygon_clearance,
 )
 from vln.parking.refinement import (
+    BoundaryMarginPolicy,
     CandidatePose,
     RefinementMeasurement,
     RefinementStability,
@@ -44,6 +46,7 @@ __all__ = [
     "RefinementPathPlan",
     "plan_refinement_path",
     "build_refinement_phase_plan",
+    "measure_real_bbox_clearance",
     "STEP_S",
 ]
 
@@ -65,6 +68,11 @@ class RefinementPathPlan:
     predicted_final: RefinementMeasurement | None
     plan_hash: str
     yaw_response_factor: float
+    real_bbox_clearance_m: float | None = None
+    predicted_real_bbox_clearance_m: float | None = None
+    real_bbox_min_clearance_m: float | None = None
+    boundary_margin_policy: dict | None = None
+    recovery_mode: bool = False
 
     def to_metadata(self) -> dict:
         return {
@@ -87,6 +95,13 @@ class RefinementPathPlan:
             "min_obstacle_clearance_m": None
             if self.min_obstacle_clearance_m is None
             else round(self.min_obstacle_clearance_m, 4),
+            "real_bbox_clearance_m": self.real_bbox_clearance_m,
+            "predicted_real_bbox_clearance_m": (
+                self.predicted_real_bbox_clearance_m
+            ),
+            "real_bbox_min_clearance_m": self.real_bbox_min_clearance_m,
+            "boundary_margin_policy": self.boundary_margin_policy,
+            "recovery_mode": self.recovery_mode,
             "final_pose": {
                 "x": round(self.final_pose[0], 4),
                 "y": round(self.final_pose[1], 4),
@@ -106,6 +121,48 @@ def _sha256(payload: object) -> str:
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
     ).hexdigest()
+
+
+def measure_real_bbox_clearance(
+    *,
+    x: float,
+    y: float,
+    yaw_rad: float,
+    half_length: float,
+    half_width: float,
+    bbox_offset_x: float = 0.0,
+    bbox_offset_y: float = 0.0,
+    bay_polygon,
+    frame: int = 0,
+) -> dict:
+    """Measure the real CARLA bounding-box clearance with no floor applied."""
+
+    guard = boundary_floor_guard(
+        floor_m=0.0,
+        x=x,
+        y=y,
+        yaw_rad=yaw_rad,
+        frame=frame,
+        half_length=half_length,
+        half_width=half_width,
+        bbox_offset_x=bbox_offset_x,
+        bbox_offset_y=bbox_offset_y,
+        bay_polygon=bay_polygon,
+    )
+    metadata = guard.to_metadata()
+    return {
+        "schema": "vln.parking.real_bbox_clearance.v1",
+        "clearance_m": metadata.get("clearance_m"),
+        "footprint_inside_bay": metadata.get("footprint_inside_bay"),
+        "footprint_corners": metadata.get("footprint_corners"),
+        "triggered": metadata.get("triggered"),
+        "reason": metadata.get("reason"),
+        "half_length": float(half_length),
+        "half_width": float(half_width),
+        "bbox_offset_x": float(bbox_offset_x),
+        "bbox_offset_y": float(bbox_offset_y),
+        "frame": frame,
+    }
 
 
 def _config(tolerances: RefinementTolerances) -> TerminalCorrectionConfig:
@@ -248,6 +305,8 @@ def plan_refinement_path(
     footprint: Footprint,
     obstacle_points,
     tolerances: RefinementTolerances | None = None,
+    real_bbox: dict | None = None,
+    boundary_policy: BoundaryMarginPolicy | None = None,
 ) -> RefinementPathPlan:
     """Simulate and validate the bounded reverse/forward refinement path."""
 
@@ -256,6 +315,25 @@ def plan_refinement_path(
     if not isinstance(target, CandidatePose):
         raise TypeError("target must be a CandidatePose")
     tolerances = tolerances or RefinementTolerances()
+    if real_bbox is not None:
+        if not isinstance(boundary_policy, BoundaryMarginPolicy):
+            raise TypeError(
+                "boundary_policy is required when real_bbox is provided"
+            )
+        if real_bbox.get("clearance_m") is None:
+            raise ValueError("real_bbox clearance_m is required")
+        for key in ("half_length", "half_width"):
+            if real_bbox.get(key) is None:
+                raise ValueError(f"real_bbox {key} is required")
+        real_bbox_clearance = float(real_bbox["clearance_m"])
+        real_floor = max(
+            0.0,
+            min(boundary_policy.minimum_clearance_m, real_bbox_clearance)
+            - boundary_policy.measurement_resolution_m,
+        )
+    else:
+        real_bbox_clearance = None
+        real_floor = None
     config = _config(tolerances)
     phases = _phase_plans(current, target, tolerances)
     # The current boundary clearance is the no-regression floor.
@@ -269,10 +347,11 @@ def plan_refinement_path(
     simulated: list[tuple[float, float, float]] = [(x, y, yaw)]
     min_boundary = current.boundary_clearance_m
     min_obstacle = current.obstacle_clearance_m
+    min_real_boundary = real_bbox_clearance
     reasons: list[str] = []
 
     def _check_pose(px, py, pyaw, phase) -> bool:
-        nonlocal min_boundary, min_obstacle
+        nonlocal min_boundary, min_obstacle, min_real_boundary
         if not terminal_reference_in_box(px, py, config):
             reasons.append(f"{phase}_reference_outside_terminal_box")
             return False
@@ -300,6 +379,26 @@ def plan_refinement_path(
                 min_obstacle = obstacle
         if min_boundary is None or boundary < min_boundary:
             min_boundary = boundary
+        if real_bbox is not None:
+            real = measure_real_bbox_clearance(
+                x=px,
+                y=py,
+                yaw_rad=pyaw,
+                half_length=float(real_bbox["half_length"]),
+                half_width=float(real_bbox["half_width"]),
+                bbox_offset_x=float(real_bbox.get("bbox_offset_x") or 0.0),
+                bbox_offset_y=float(real_bbox.get("bbox_offset_y") or 0.0),
+                bay_polygon=bay_polygon,
+            )
+            measured = real.get("clearance_m")
+            if real.get("footprint_inside_bay") is not True:
+                reasons.append(f"{phase}_real_footprint_outside_bay")
+                return False
+            if measured is None or measured < real_floor - 1e-9:
+                reasons.append(f"{phase}_real_boundary_clearance={measured}")
+                return False
+            if min_real_boundary is None or measured < min_real_boundary:
+                min_real_boundary = measured
         return True
 
     for phase in phases:
@@ -345,6 +444,18 @@ def plan_refinement_path(
         speed = 0.0
 
     final_pose = (x, y, yaw)
+    predicted_real_clearance = None
+    if real_bbox is not None:
+        predicted_real_clearance = measure_real_bbox_clearance(
+            x=x,
+            y=y,
+            yaw_rad=yaw,
+            half_length=float(real_bbox["half_length"]),
+            half_width=float(real_bbox["half_width"]),
+            bbox_offset_x=float(real_bbox.get("bbox_offset_x") or 0.0),
+            bbox_offset_y=float(real_bbox.get("bbox_offset_y") or 0.0),
+            bay_polygon=bay_polygon,
+        ).get("clearance_m")
     predicted = measure_refinement(
         x=x,
         y=y,
@@ -371,6 +482,13 @@ def plan_refinement_path(
             min_obstacle_clearance_m=min_obstacle,
             final_pose=final_pose,
             predicted_final=predicted,
+            real_bbox_clearance_m=real_bbox_clearance,
+            predicted_real_bbox_clearance_m=predicted_real_clearance,
+            real_bbox_min_clearance_m=min_real_boundary,
+            boundary_margin_policy=(
+                None if boundary_policy is None else boundary_policy.to_metadata()
+            ),
+            recovery_mode=real_bbox is not None,
             plan_hash=_sha256(
                 {
                     "current": [round(current.x, 6), round(current.y, 6), round(current.yaw_rad, 9)],
@@ -385,6 +503,24 @@ def plan_refinement_path(
                         "yaw_response_factor": tolerances.yaw_response_factor,
                     },
                     "tolerances": tolerances.to_metadata(),
+                    **(
+                        {}
+                        if real_bbox is None
+                        else {
+                            "real_bbox": {
+                                "clearance_m": round(real_bbox_clearance, 6),
+                                "half_length": float(real_bbox["half_length"]),
+                                "half_width": float(real_bbox["half_width"]),
+                                "bbox_offset_x": float(
+                                    real_bbox.get("bbox_offset_x") or 0.0
+                                ),
+                                "bbox_offset_y": float(
+                                    real_bbox.get("bbox_offset_y") or 0.0
+                                ),
+                            },
+                            "boundary_policy": boundary_policy.to_metadata(),
+                        }
+                    ),
                 }
             ),
             yaw_response_factor=tolerances.yaw_response_factor,
@@ -397,6 +533,12 @@ def plan_refinement_path(
         predicted.distance_to_center_m <= tolerances.target_position_m,
         predicted.obstacle_clearance_m is None
         or predicted.obstacle_clearance_m >= tolerances.target_obstacle_clearance_m,
+        real_bbox is None
+        or (
+            predicted_real_clearance is not None
+            and predicted_real_clearance
+            >= boundary_policy.target_clearance_m
+        ),
     ]
     if not all(checks):
         if not checks[0]:
@@ -409,6 +551,8 @@ def plan_refinement_path(
             reasons.append("predicted_final_position")
         if not checks[4]:
             reasons.append("predicted_final_obstacle")
+        if not checks[5]:
+            reasons.append("predicted_final_real_boundary")
     plan_hash = _sha256(
         {
             "current": [round(current.x, 6), round(current.y, 6), round(current.yaw_rad, 9)],
@@ -423,6 +567,24 @@ def plan_refinement_path(
                 "yaw_response_factor": tolerances.yaw_response_factor,
             },
             "tolerances": tolerances.to_metadata(),
+            **(
+                {}
+                if real_bbox is None
+                else {
+                    "real_bbox": {
+                        "clearance_m": round(real_bbox_clearance, 6),
+                        "half_length": float(real_bbox["half_length"]),
+                        "half_width": float(real_bbox["half_width"]),
+                        "bbox_offset_x": float(
+                            real_bbox.get("bbox_offset_x") or 0.0
+                        ),
+                        "bbox_offset_y": float(
+                            real_bbox.get("bbox_offset_y") or 0.0
+                        ),
+                    },
+                    "boundary_policy": boundary_policy.to_metadata(),
+                }
+            ),
         }
     )
     return RefinementPathPlan(
@@ -436,6 +598,13 @@ def plan_refinement_path(
         min_obstacle_clearance_m=min_obstacle,
         final_pose=final_pose,
         predicted_final=predicted,
+        real_bbox_clearance_m=real_bbox_clearance,
+        predicted_real_bbox_clearance_m=predicted_real_clearance,
+        real_bbox_min_clearance_m=min_real_boundary,
+        boundary_margin_policy=(
+            None if boundary_policy is None else boundary_policy.to_metadata()
+        ),
+        recovery_mode=real_bbox is not None,
         plan_hash=plan_hash,
         yaw_response_factor=tolerances.yaw_response_factor,
     )

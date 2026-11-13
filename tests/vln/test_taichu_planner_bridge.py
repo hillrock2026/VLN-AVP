@@ -141,6 +141,74 @@ def test_valid_request_returns_raw_output_and_evidence(image_path: str) -> None:
     assert backend.calls == [(image_path, response["prompt"])]
 
 
+def test_approach_skill_projection_reaches_the_final_model_prompt(
+    image_path: str,
+) -> None:
+    backend = _FakeBackend(output="RAW")
+    response = bridge.process_request(
+        _request(
+            image_path,
+            domain={
+                "skill": "vln.navigation.approach",
+                "stage": "APPROACH",
+                "round": 2,
+                "target": "blue car",
+                "pose": {"x": 1.0, "y": 2.0, "yaw": 3.0},
+                "frame_id": 7,
+                "image_sha256": "sha-7",
+            },
+        ),
+        expected_token=TOKEN,
+        backend=backend,
+    )
+
+    assert response["status"] == "ok"
+    selection = response["context_selection"]
+    assert selection["projection"]["profile"] == "APPROACH"
+    assert selection["projection"]["skill"] == "vln.navigation.approach"
+    assert selection["projection"]["excluded_by_kind"] == {"planning": 1}
+    # The execution entry (navigation progress) survives the projection.
+    assert selection["selected_count"] == 1
+    prompt = response["prompt"]
+    assert prompt.startswith("go to the blue car")
+    assert "Skill 上下文投影：APPROACH" in prompt
+    assert "当前位姿" in prompt
+    assert "位移=1.5 m" in prompt
+    assert "Target: blue car" not in prompt
+
+
+def test_target_verification_skill_projection_excludes_motion_history(
+    image_path: str,
+) -> None:
+    backend = _FakeBackend(output="RAW")
+    response = bridge.process_request(
+        _request(
+            image_path,
+            domain={
+                "skill": "vln.parking.autonomous",
+                "stage": "TARGET_VERIFICATION",
+                "target": "bay03",
+                "view": "front",
+            },
+        ),
+        expected_token=TOKEN,
+        backend=backend,
+    )
+
+    assert response["status"] == "ok"
+    selection = response["context_selection"]
+    assert selection["projection"]["profile"] == "TARGET_VERIFICATION"
+    assert selection["projection"]["excluded_by_kind"] == {
+        "execution": 1,
+        "planning": 1,
+    }
+    assert selection["selected_count"] == 0
+    prompt = response["prompt"]
+    assert "Skill 上下文投影：TARGET_VERIFICATION" in prompt
+    assert "历史条目不得替代当前视角的独立判断" in prompt
+    assert "位移=1.5 m" not in prompt
+
+
 def test_context_change_changes_the_final_model_prompt(image_path: str) -> None:
     first_backend = _FakeBackend(output="RAW")
     first = bridge.process_request(
@@ -273,3 +341,92 @@ def test_non_string_model_output_is_a_protocol_failure(image_path: str) -> None:
 
     assert response["status"] == "failed"
     assert response["error"]["type"] == "BridgeProtocolError"
+
+
+def _trace_rows(path: Path) -> list[dict]:
+    import json
+
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def test_trace_records_bridge_stages_and_model_usage(
+    image_path: str, tmp_path: Path
+) -> None:
+    import json
+
+    from vln.observability import trace as trace_module
+
+    recorder = trace_module.TraceRecorder(
+        tmp_path / "trace.jsonl", session_id="s-bridge", trace_id="t-bridge"
+    )
+    backend = _FakeBackend(
+        metadata={
+            "server_response_id": "resp-trace",
+            "response_model": "fake-taichu",
+            "finish_reason": "stop",
+            "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+            "client_timing_ms": {"http_roundtrip": 12.5},
+        }
+    )
+    with trace_module.temporary_recorder(recorder):
+        with trace_module.span("test.root") as root:
+            response = bridge.process_request(
+                _request(image_path), expected_token=TOKEN, backend=backend
+            )
+    recorder.close()
+
+    assert response["status"] == "ok"
+    rows = _trace_rows(tmp_path / "trace.jsonl")
+    by_name = {row["event_name"]: row for row in rows}
+    assert {
+        "planner.image_read",
+        "planner.context_select",
+        "planner.prompt_compose",
+        "planner.model_call",
+    } <= set(by_name)
+    model = by_name["planner.model_call"]
+    assert model["trace_id"] == "t-bridge"
+    # The request's explicit Session id wins over the process default.
+    assert model["session_id"] == "S1"
+    assert model["status"] == "ok"
+    assert model["metadata"]["usage"] == {
+        "prompt_tokens": 7,
+        "completion_tokens": 3,
+    }
+    assert model["metadata"]["usage_source"] == "server_response_usage"
+    assert model["metadata"]["server_response_id"] == "resp-trace"
+    assert model["metadata"]["ttft_status"] == "unavailable_non_streaming"
+    # Every stage span is a child of the request root, never orphaned.
+    assert model["parent_span_id"] == root.span_id
+    for name in (
+        "planner.image_read",
+        "planner.context_select",
+        "planner.prompt_compose",
+    ):
+        assert by_name[name]["parent_span_id"] == root.span_id
+
+
+def test_trace_marks_a_model_failure(image_path: str, tmp_path: Path) -> None:
+    from vln.observability import trace as trace_module
+
+    recorder = trace_module.TraceRecorder(
+        tmp_path / "trace.jsonl", session_id="s-bridge"
+    )
+    backend = _FakeBackend(error=RuntimeError("service unavailable"))
+    with trace_module.temporary_recorder(recorder):
+        response = bridge.process_request(
+            _request(image_path), expected_token=TOKEN, backend=backend
+        )
+    recorder.close()
+
+    assert response["status"] == "failed"
+    model = {
+        row["event_name"]: row
+        for row in _trace_rows(tmp_path / "trace.jsonl")
+    }["planner.model_call"]
+    assert model["status"] == "error"
+    assert "service unavailable" in model["metadata"]["error"]

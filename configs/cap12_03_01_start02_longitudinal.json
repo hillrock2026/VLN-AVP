@@ -1,0 +1,30 @@
+{
+  "scenario_id": "cap12_03_01_start02_longitudinal",
+  "description": "CAP-12-03-01 START-02: initial longitudinal distance variation only. Baseline: configs/cap12_02_01_recovery_s4.json (S4/w7, otherwise identical). Change: spawn translated +0.40 m forward along the w7->w8 aisle tangent (+0.052 m x, -0.397 m y): (-4.200,-11.700) -> (-4.148,-12.097); yaw unchanged -83.0 deg. This shortens the w7->w8 edge from 2.318 m to 1.919 m. Effective spawn: this file's spawn object is the authoritative CARLA pose (carla_cap08c02_live_parking.spawn_vehicle, then the navigator provided-ego path reuses that actor; no run-time spawn override). Unchanged: start_node/start_previous_node w7/w6, start_yaw_deg -83.0, target bay03/park_slot, parked_obstacle_bay bay11, instruction, graph route w7->w8->park_entry, and the Approach endpoint staging_s0.550_l+0.000 (Entry steer 40.121 deg). Offline check: footprint 2.270 m clear of the parked bay11 vehicle and 4.467 m clear of the measured static points; 0.194 m clear of the bay11 painted boundary; 0.400 m along the route (<2.5 m off-route gate) with 0.0002 m cross-track; node match w7 0.400 m, w8 1.919 m, no ambiguity; bay03 fully in frame in both high binding views with dynamic critical occlusion 0.0000/0.0063 (<0.10 production exclude ratio).",
+  "start_node": "w7",
+  "start_previous_node": "w6",
+  "start_yaw_deg": -83.0,
+  "spawn": {
+    "x": -4.148,
+    "y": -12.097,
+    "z": 6.7,
+    "yaw_deg": -83.0
+  },
+  "target_bay": "bay03",
+  "target_slot_node": "park_slot",
+  "parked_obstacle_bay": "bay11",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w7",
+    "w8",
+    "park_entry",
+    "park_slot"
+  ],
+  "success_conditions": [
+    "PARKING_COMPLETED",
+    "FinalParkingVerifier 30/30",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

@@ -42,10 +42,10 @@ from vln.parking.entry import (
     entry_route_hash,
 )
 
-__all__ = ["bay03_entry_route"]
+__all__ = ["bay03_entry_route", "build_bay03_entry_route"]
 
 
-def bay03_entry_route(
+def build_bay03_entry_route(
     *,
     task_id: str,
     actual_pose: tuple[float, float, float],
@@ -53,7 +53,12 @@ def bay03_entry_route(
     tolerances: EntryTolerances | None = None,
     budget: EntryBudget | None = None,
 ) -> tuple[EntryRoute, dict]:
-    """Build and geometrically validate the bay-03 Entry route."""
+    """Build the bay-03 Entry route and return its geometry audit.
+
+    This is the exact route the Entry skill would execute; the caller can
+    inspect ``audit["ok"]``/reasons instead of receiving an exception. The
+    validating wrapper :func:`bay03_entry_route` is unchanged.
+    """
 
     if type(task_id) is not str or not task_id.strip():
         raise ValueError("task_id must be a non-blank str")
@@ -128,5 +133,25 @@ def bay03_entry_route(
         ),
     )
     audit = route_geometry_audit(route)
+    return route, audit
+
+
+def bay03_entry_route(
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+    tolerances: EntryTolerances | None = None,
+    budget: EntryBudget | None = None,
+) -> tuple[EntryRoute, dict]:
+    """Build and geometrically validate the bay-03 Entry route."""
+
+    route, audit = build_bay03_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+    )
     validate_entry_route(route)
     return route, audit

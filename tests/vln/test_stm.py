@@ -643,3 +643,137 @@ def test_target_binding_requires_scene_identity_when_bound() -> None:
     with pytest.raises(ValueError):
         memory.record_target_binding(bad)
     assert memory.target_binding is None
+
+
+# -- round events (recovery evidence inside one formal round) ---------------
+
+
+def _recovery_event_payload(attempt: int, status: str) -> dict:
+    return {
+        "attempt": attempt,
+        "status": status,
+        "frame_id": 100 + attempt,
+        "image_sha256": f"{attempt:064d}",
+        "request": {"server_response_id": f"srv-{attempt}"},
+        "decision": {"status": status, "raw_model_output": "Target: B1"},
+    }
+
+
+def test_recovery_event_and_round_record_may_share_one_round_index() -> None:
+    """Regression for CAP-11A-03 p5: one round, one formal record."""
+
+    memory = NavigationTaskMemory("stm-recovery-single-round")
+    memory.record_round_event(
+        round_index=1,
+        event_type="visual_recovery_rejected",
+        outcome=RoundOutcome.REJECTED,
+        payload=_recovery_event_payload(0, "intent_rejected"),
+    )
+    memory.record_round_event(
+        round_index=1,
+        event_type="visual_recovery_observation",
+        payload=_recovery_event_payload(1, "observed"),
+    )
+    history = json.loads(memory.render_compact_context(max_chars=2400))
+    assert history["events"] == [
+        {
+            "round": 1,
+            "type": "visual_recovery_rejected",
+            "outcome": RoundOutcome.REJECTED,
+            "attempt": 0,
+            "status": "intent_rejected",
+        },
+        {
+            "round": 1,
+            "type": "visual_recovery_observation",
+            "outcome": None,
+            "attempt": 1,
+            "status": "observed",
+        },
+    ]
+    record = memory.record_carla_round(
+        round_index=1,
+        intent_id="carla-r1-vr1",
+        action="NAVIGATE_TO",
+        target={"x": 1.0, "y": 2.0},
+        visual_decision=_decision(identified_as="B1"),
+        directive=_directive(identified_as="B1"),
+        outcome=RoundOutcome.SOFTWARE_SUCCEEDED,
+        task_target="B1",
+        execution=_carla_execution(),
+    )
+
+    assert record.round_index == 1
+    assert [item.round_index for item in memory.records] == [1]
+    assert memory.next_round_index == 2
+    assert [item.event_type for item in memory.events] == [
+        "visual_recovery_rejected",
+        "visual_recovery_observation",
+    ]
+    assert [item.event_index for item in memory.events] == [1, 2]
+    assert all(item.round_index == 1 for item in memory.events)
+    assert len(memory.events_for_round(1)) == 2
+    assert memory.events_for_round(2) == ()
+
+
+def test_event_after_round_record_keeps_the_next_round_strictly_increasing() -> None:
+    memory = NavigationTaskMemory("stm-recovery-late-event")
+    memory.record_carla_round(
+        round_index=1,
+        intent_id="carla-r1",
+        action="NAVIGATE_TO",
+        target={"x": 1.0, "y": 2.0},
+        visual_decision=_decision(identified_as="B1"),
+        directive=_directive(identified_as="B1"),
+        outcome=RoundOutcome.SOFTWARE_SUCCEEDED,
+        task_target="B1",
+        execution=_carla_execution(),
+    )
+    memory.record_round_event(
+        round_index=1,
+        event_type="visual_recovery_model_result",
+        outcome=RoundOutcome.SOFTWARE_SUCCEEDED,
+        payload=_recovery_event_payload(1, "success"),
+    )
+    memory.record_carla_round(
+        round_index=2,
+        intent_id="carla-r2",
+        action="NAVIGATE_TO",
+        target={"x": 2.0, "y": 3.0},
+        visual_decision=_decision(identified_as="B1"),
+        directive=_directive(identified_as="B1"),
+        outcome=RoundOutcome.SOFTWARE_SUCCEEDED,
+        task_target="B1",
+        execution=_carla_execution(),
+    )
+
+    assert [item.round_index for item in memory.records] == [1, 2]
+    event = memory.events[0]
+    assert event.event_id == "stm-recovery-late-event:r1:e1"
+    assert event.to_payload()["payload"]["request"] == {
+        "server_response_id": "srv-1"
+    }
+    assert memory.events_for_round(1) == (event,)
+
+
+def test_round_event_rejects_invalid_inputs() -> None:
+    memory = NavigationTaskMemory("stm-recovery-validation")
+    with pytest.raises(ValueError):
+        memory.record_round_event(
+            round_index=-1, event_type="visual_recovery_rejected"
+        )
+    with pytest.raises(ValueError):
+        memory.record_round_event(round_index=1, event_type=" ")
+    with pytest.raises(ValueError):
+        memory.record_round_event(
+            round_index=1,
+            event_type="visual_recovery_rejected",
+            outcome="success",
+        )
+    with pytest.raises(TypeError):
+        memory.record_round_event(
+            round_index=1,
+            event_type="visual_recovery_rejected",
+            payload=["not", "a", "mapping"],
+        )
+    assert memory.events == ()

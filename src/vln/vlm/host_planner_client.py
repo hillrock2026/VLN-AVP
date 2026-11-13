@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
 from vln.ipc.envelope import Request
+from vln.observability.trace import get_recorder
 from vln.vlm.model_client import ModelCallError
 
 __all__ = ["HostPlannerError", "HostPlannerExchange", "HostPlannerModelClient"]
@@ -159,81 +160,131 @@ class HostPlannerModelClient:
             expected_context_revision=self.context_revision,
             domain=dict(self.domain) if self.domain is not None else None,
         )
-        response = self.host_client.send(request)
+        recorder = get_recorder()
+        with recorder.span(
+            "planner.exchange",
+            session_id=self.session_id,
+            metadata={
+                "request_id": request_id,
+                "capability_id": PLANNER_CAPABILITY_ID,
+                "expected_context_revision": self.context_revision,
+                "payload_bytes": len(payload.encode("utf-8")),
+                "domain_stage": (
+                    None if self.domain is None else self.domain.get("stage")
+                ),
+                "domain_skill": (
+                    None if self.domain is None else self.domain.get("skill")
+                ),
+                "observation_id": (
+                    None if self.domain is None else self.domain.get("observation_id")
+                ),
+                "attempt": (
+                    None if self.domain is None else self.domain.get("attempt")
+                ),
+            },
+        ) as item:
+            response = self.host_client.send(request)
 
-        output: dict[str, Any] = {}
-        if isinstance(response.output, str):
-            try:
-                parsed = json.loads(response.output)
-            except json.JSONDecodeError:
-                parsed = None
-            if isinstance(parsed, dict):
-                output = parsed
+            output: dict[str, Any] = {}
+            if isinstance(response.output, str):
+                try:
+                    parsed = json.loads(response.output)
+                except json.JSONDecodeError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    output = parsed
 
-        if isinstance(response.context_revision, int):
-            self.context_revision = response.context_revision
+            if isinstance(response.context_revision, int):
+                self.context_revision = response.context_revision
 
-        raw_output = output.get("raw_output")
-        candidate = (
-            response.accepted
-            and response.submission_status == "completed"
-            and response.observation_status == "success"
-            and output.get("status") == "candidate"
-            and isinstance(raw_output, str)
-            and raw_output.strip() != ""
-        )
-        response_summary = {
-            "accepted": response.accepted,
-            "submission_status": response.submission_status,
-            "observation_status": response.observation_status,
-            "execution_status": response.execution_status,
-            "context_revision": response.context_revision,
-            "turn": response.turn,
-            "context_updated": response.context_updated,
-            "error": None if response.error is None else dict(response.error),
-        }
-        exchange = HostPlannerExchange(
-            request_id=request_id,
-            planner_session_id=output.get("planner_session_id"),
-            planner_request_id=output.get("planner_request_id"),
-            planning_result_id=output.get("planning_result_id"),
-            planning_artifact_id=output.get("planning_artifact_id"),
-            context_revision=(
-                response.context_revision
-                if isinstance(response.context_revision, int)
-                else None
-            ),
-            turn=response.turn if isinstance(response.turn, int) else None,
-            session_id=response.session_id,
-            session_state=response.session_state,
-            model=output.get("model") if isinstance(output.get("model"), dict) else None,
-            raw_output=raw_output if isinstance(raw_output, str) else "",
-            output=output,
-            response=response_summary,
-            context_before=(
-                dict(response.context_before)
-                if response.context_before is not None
-                else None
-            ),
-            context_after=(
-                dict(response.context_after)
-                if response.context_after is not None
-                else None
-            ),
-        )
-        self.last_exchange = exchange
+            raw_output = output.get("raw_output")
+            candidate = (
+                response.accepted
+                and response.submission_status == "completed"
+                and response.observation_status == "success"
+                and output.get("status") == "candidate"
+                and isinstance(raw_output, str)
+                and raw_output.strip() != ""
+            )
+            response_summary = {
+                "accepted": response.accepted,
+                "submission_status": response.submission_status,
+                "observation_status": response.observation_status,
+                "execution_status": response.execution_status,
+                "context_revision": response.context_revision,
+                "turn": response.turn,
+                "context_updated": response.context_updated,
+                "error": None if response.error is None else dict(response.error),
+            }
+            exchange = HostPlannerExchange(
+                request_id=request_id,
+                planner_session_id=output.get("planner_session_id"),
+                planner_request_id=output.get("planner_request_id"),
+                planning_result_id=output.get("planning_result_id"),
+                planning_artifact_id=output.get("planning_artifact_id"),
+                context_revision=(
+                    response.context_revision
+                    if isinstance(response.context_revision, int)
+                    else None
+                ),
+                turn=response.turn if isinstance(response.turn, int) else None,
+                session_id=response.session_id,
+                session_state=response.session_state,
+                model=output.get("model") if isinstance(output.get("model"), dict) else None,
+                raw_output=raw_output if isinstance(raw_output, str) else "",
+                output=output,
+                response=response_summary,
+                context_before=(
+                    dict(response.context_before)
+                    if response.context_before is not None
+                    else None
+                ),
+                context_after=(
+                    dict(response.context_after)
+                    if response.context_after is not None
+                    else None
+                ),
+            )
+            self.last_exchange = exchange
+            item.set(
+                planner_session_id=exchange.planner_session_id,
+                planner_request_id=exchange.planner_request_id,
+                planning_result_id=exchange.planning_result_id,
+                planning_artifact_id=exchange.planning_artifact_id,
+                context_revision_after=exchange.context_revision,
+                turn=exchange.turn,
+                session_state=exchange.session_state,
+                model=exchange.model,
+                raw_output_chars=len(exchange.raw_output),
+                candidate=candidate,
+                bridge_latency_ms=output.get("bridge_latency_ms"),
+                prompt_chars=output.get("prompt_chars"),
+                server_response_id=(
+                    (output.get("server_response") or {}).get(
+                        "server_response_id"
+                    )
+                    if isinstance(output.get("server_response"), dict)
+                    else None
+                ),
+                usage=(
+                    (output.get("server_response") or {}).get("usage")
+                    if isinstance(output.get("server_response"), dict)
+                    else None
+                ),
+            )
+            item.set_status("ok" if candidate else "error")
 
-        if not candidate:
-            if response.error is not None:
-                code = response.error.get("code", "planner-failed")
-                message = response.error.get("message", "planner request failed")
-            else:
-                code = "planner-output-rejected"
-                message = (
-                    "planner response did not contain a candidate model output "
-                    f"(submission={response.submission_status}, "
-                    f"observation={response.observation_status}, "
-                    f"status={output.get('status')})"
-                )
-            raise HostPlannerError(f"{code}: {message}")
-        return raw_output
+            if not candidate:
+                if response.error is not None:
+                    code = response.error.get("code", "planner-failed")
+                    message = response.error.get("message", "planner request failed")
+                else:
+                    code = "planner-output-rejected"
+                    message = (
+                        "planner response did not contain a candidate model output "
+                        f"(submission={response.submission_status}, "
+                        f"observation={response.observation_status}, "
+                        f"status={output.get('status')})"
+                    )
+                raise HostPlannerError(f"{code}: {message}")
+            return raw_output

@@ -80,6 +80,7 @@ from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
 from vln.client import HostClient, build_request  # noqa: E402
 from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.observability.trace import span  # noqa: E402
 from vln.parking.entry import (  # noqa: E402
     ALIGNMENT_COMPLETED_STAGE,
     AlignmentCompletion,
@@ -1510,13 +1511,25 @@ def main(
             "started_utc": _utc_now(),
         }
 
-        initial_measurement, initial_state, initial_samples, last_s = _measure_route(
-            session,
-            ego,
-            route,
-            last_s=0.0,
-            collision_count=len(collision_events),
-        )
+        with span("carla.measure", metadata={"phase": "initial"}) as measure_span:
+            (
+                initial_measurement,
+                initial_state,
+                initial_samples,
+                last_s,
+            ) = _measure_route(
+                session,
+                ego,
+                route,
+                last_s=0.0,
+                collision_count=len(collision_events),
+            )
+            measure_span.set(
+                x=initial_state["x"],
+                y=initial_state["y"],
+                speed=initial_state["speed"],
+                samples=len(initial_samples),
+            )
         initial_verification = verify_entry(
             route,
             completion,
@@ -1759,13 +1772,20 @@ def main(
             if not kernel_result["ok"]:
                 stop_reason = "kernel_execution_failed: " + str(kernel_result["error"])
                 break
-            measurement, state, post_samples, last_s = _measure_route(
-                session,
-                ego,
-                route,
-                last_s=last_s,
-                collision_count=len(collision_events),
-            )
+            with span("carla.measure", metadata={"phase": "post_segment"}) as measure_span:
+                measurement, state, post_samples, last_s = _measure_route(
+                    session,
+                    ego,
+                    route,
+                    last_s=last_s,
+                    collision_count=len(collision_events),
+                )
+                measure_span.set(
+                    x=state["x"],
+                    y=state["y"],
+                    speed=state["speed"],
+                    samples=len(post_samples),
+                )
             post_verification = verify_entry(
                 route,
                 completion,
@@ -1946,13 +1966,23 @@ def main(
                             kernel_result["error"]
                         )
                         break
-                    measurement, state, post_samples, last_s = _measure_route(
-                        session,
-                        ego,
-                        route,
-                        last_s=last_s,
-                        collision_count=len(collision_events),
-                    )
+                    with span(
+                        "carla.measure",
+                        metadata={"phase": "post_terminal"},
+                    ) as measure_span:
+                        measurement, state, post_samples, last_s = _measure_route(
+                            session,
+                            ego,
+                            route,
+                            last_s=last_s,
+                            collision_count=len(collision_events),
+                        )
+                        measure_span.set(
+                            x=state["x"],
+                            y=state["y"],
+                            speed=state["speed"],
+                            samples=len(post_samples),
+                        )
                     post_verification = verify_entry(
                         route,
                         completion,
@@ -2043,14 +2073,26 @@ def main(
                         break
 
         session.brake_to_stop(ego, max_ticks=120)
-        final_measurement, final_state, final_samples, _final_s = _measure_route(
-            session,
-            ego,
-            route,
-            last_s=last_s,
-            collision_count=len(collision_events),
-            ticks=5,
-        )
+        with span("carla.measure", metadata={"phase": "final"}) as measure_span:
+            (
+                final_measurement,
+                final_state,
+                final_samples,
+                _final_s,
+            ) = _measure_route(
+                session,
+                ego,
+                route,
+                last_s=last_s,
+                collision_count=len(collision_events),
+                ticks=5,
+            )
+            measure_span.set(
+                x=final_state["x"],
+                y=final_state["y"],
+                speed=final_state["speed"],
+                samples=len(final_samples),
+            )
         final_verification = verify_entry(
             route,
             completion,
@@ -2212,15 +2254,17 @@ def main(
                 print(f"bridge evidence error: {type(error).__name__}: {error}", file=sys.stderr)
         if host_client is not None:
             try:
-                (out_dir / "kernel_host_stderr.log").write_text(
-                    "".join(host_client.stderr_lines), encoding="utf-8"
-                )
-                host_client.close()
+                with span("kernel.host.stop"):
+                    (out_dir / "kernel_host_stderr.log").write_text(
+                        "".join(host_client.stderr_lines), encoding="utf-8"
+                    )
+                    host_client.close()
             except Exception as error:
                 print(f"host cleanup error: {type(error).__name__}: {error}", file=sys.stderr)
         if bridge is not None:
             try:
-                bridge.close()
+                with span("carla.execution_bridge.stop"):
+                    bridge.close()
             except Exception as error:
                 print(f"bridge cleanup error: {type(error).__name__}: {error}", file=sys.stderr)
         if session is not None:
@@ -2259,17 +2303,31 @@ def main(
                 _write_json(out_dir / "result.json", base)
             else:
                 try:
-                    cleanup = cleanup_session(session.world, session.actors, session.original)
-                    session.actors = []
-                    base["cleanup"] = {
-                        "destroy_errors": cleanup["destroy_errors"],
-                        "leftover_vln_actors": cleanup["leftover_vln_actors"],
-                    }
-                    base["settings"] = {
-                        "before": session.original,
-                        "after": cleanup["settings_after"],
-                        "restored": cleanup["settings_restored"],
-                    }
+                    with span("carla.cleanup") as cleanup_span:
+                        cleanup = cleanup_session(
+                            session.world, session.actors, session.original
+                        )
+                        session.actors = []
+                        base["cleanup"] = {
+                            "destroy_errors": cleanup["destroy_errors"],
+                            "leftover_vln_actors": cleanup["leftover_vln_actors"],
+                        }
+                        base["settings"] = {
+                            "before": session.original,
+                            "after": cleanup["settings_after"],
+                            "restored": cleanup["settings_restored"],
+                        }
+                        cleanup_span.set(
+                            destroy_errors=cleanup["destroy_errors"],
+                            leftover_vln_actors=cleanup["leftover_vln_actors"],
+                            settings_restored=cleanup["settings_restored"],
+                        )
+                        cleanup_span.set_status(
+                            "ok"
+                            if not cleanup["destroy_errors"]
+                            and not cleanup["leftover_vln_actors"]
+                            else "error"
+                        )
                     _write_json(out_dir / "result.json", base)
                 except Exception as error:
                     print(f"cleanup error: {type(error).__name__}: {error}", file=sys.stderr)

@@ -1,0 +1,175 @@
+# M1-05C3B-03-RISK-AUDIT 独立复审报告（GLM-5.3）
+
+**复审对象**：DeepSeek《M1-05C3B-03-RISK-AUDIT 报告》（dry-run 执行准入审查）
+**复审方式**：文档与命令设计审查 + 本机只读核验（未联网、未执行 pip、未创建/修改任何文件）
+**核验时间**：2026-10-13 20:59–21:00（本机）
+
+---
+
+## 1. 最终裁决
+
+# `READY_WITH_CONDITIONS`
+
+命令设计可行、主机关键状态经本机只读核验属实、`/tmp/fuse` 异常已被 TMPDIR 重定向方案隔离。**但最终方案相对此前批准的 02B 命令有两处参数变更**（临时目录与报告路径由 `/tmp` 迁至 `/home`）——按复审边界第 8 条，复审者不得擅自认定负责人已批准新参数，故裁决为“带条件就绪”：负责人确认下列条件后即可执行**一次**。三态区分：**① 命令设计可接受（本评审认定）；② 实时执行前置条件是否满足（须执行时现场核验，本评审仅提供清单）；③ dry-run 已执行且解析成功（否，尚未执行）。**
+
+## 2. 对 DeepSeek 报告的独立发现与纠正意见
+
+**经本机只读核验属实的事实（20:59）**：主机名 `gaosong-NULL` ✓；`/` 与 `/tmp` 同属 `/dev/sda3`、可用 14 GiB ✓；`/home` 为 `/dev/sda4` ext4 `rw` 挂载、可用 1.2 TiB ✓；pip 缓存 `/home/gaosong/.cache/pip` 实测 **23G**（与报告精确一致）✓；`/tmp/fuse` 异常**属实**——目录项在 `ls` 中显示为 `d?????????`（元数据不可读），`stat`/`statx` 返回 ENOENT，属失效/悬空条目，本任务不触碰 ✓；`TMPDIR` 全局未设置、无 `TMP/TEMP/PIP*` 环境变量、三处 pip 配置文件均不存在且 `pip config list` 为空 ✓（这保证命令内 `TMPDIR=` 前缀将实际生效，且无隐藏索引/缓存设置干扰）。
+
+**纠正与澄清**：
+- **C-1**：`torch wheel 约 1.19 GiB` 只是单包历史值，**不是峰值上限**。依据同日 19:5x 我核验的 torch 2.10.0 元数据，其 `==` 钉版的 nvidia 依赖族（cudnn 9.10.2.21、cublas、nccl、cusolver/cusparse/cusparselt/nvshmem、triton 3.6.0 等）合计通常达 2.5–3.5 GiB；峰值只能执行时实测，材料不得写成确定值。
+- **C-2**：`--report` 的 URL 证据是**事后**的——pip 没有下载前网络白名单机制，不符合要求主机的下载在审计发生前已经完成。必须明示该局限。缓解：11 个顶层精确 `==` 钉版收窄解析面；`+cu129` 本地标签只存在于 download.pytorch.org；事后审计仍能否决**结果**（作废、不进入安装）；且 dry-run 仅提取 wheel 元数据（zip 内 METADATA），**不执行任何包代码**，最坏情况被限定为“浪费带宽/磁盘 + 结果作废”，无持久化、无代码执行。
+- **C-3**：`--no-cache-dir` 与 `TMPDIR` 是正交控制：前者禁用持久缓存读写（23 GiB 缓存不被污染、也不被用于满足解析——强制真实联网解析）；后者重定位临时下载位置。两者都保留。
+- **C-4**：同日 20:21 实测 download.pytorch.org 文件为 HTTP 200 **直链无重定向**、PyPI 文件主机为 files.pythonhosted.org 直链——若未来报告出现 3xx 或其它主机，按“未验证”处理并停止。
+- **C-5**：域名区分（files.pythonhosted.org vs download.pytorch.org）在材料中已正确采纳（承接 02B 轮 R-1 修正）✓。
+- 本轮未联网复核 PyPI/索引元数据（复审禁网）；版本窗口、wheel 存在性、HEAD 数值均依据**同日 19:50–20:25 本人独立核验记录**，已发布版本元数据稳定，影响低。
+
+## 3. 对 `/home` 临时目录方案的具体分析
+
+- **必要性成立**：根分区仅 14 GiB，而估算峰值（torch 1.19 GiB + nvidia 族 2.5–3.5 GiB + 余量）可能逼近或超过它；`/home` 有 1.2 TiB。`TMPDIR` 未被全局设置且无 pip 配置覆盖（已实测），命令内前缀即生效。
+- **覆盖面**：pip 的临时下载/解压与 Python `tempfile` 均走 `TMPDIR`；报告文件显式置于 `/home`。**不能宣称“绝无”根分区写入**——若有组件绕过 TMPDIR（pip 26.x 无已知此行为，但未穷尽证明），残余风险小，以执行后 `df` 对比与根分区空间不变检查兜底。
+- **`/tmp/fuse` 影响**：重定向后 pip 不触碰 `/tmp`，该异常与本执行**实质无关**；不修复、不诊断（超出范围）。
+- **前置**：执行时先 `findmnt /home` 确认 rw 挂载与可用空间；临时目录仅在获批执行时创建（本次复审未创建）。
+
+## 4. 下载源与版本约束分析
+
+11 个候选版本与此前批准方案**完全一致**（承接同日核验：全部存在于指定来源、窗口相容、manylinux x86_64 cp313/abi3 wheel 在版）；`+cu129` 保留；`cp313-cp313`（非 `cp313t`）与来源主机只能**事后**经报告文件名/URL 断言——此为 pip 机制下的最强可行控制，局限已在 C-2 声明。`--extra-index-url` 的混淆风险由钉版 + 事后审计约束（可接受，非零风险）。
+
+## 5. 唯一候选命令（本评审未执行、未创建任何输出文件）
+
+```bash
+# ===== 获批后执行手册（单次执行；任一步失败即停止并报告，不重试）=====
+# (0) 执行前只读核验：hostname=gaosong-NULL；findmnt /home → /dev/sda4 ext4 rw；
+#     df -h / /home 记录双侧空间；python -V=3.13.16；pip -V=26.2.1；
+#     pip config list 为空；env site-packages 仍仅 4 基础包；git status 与基线一致
+# (1) 建立专用临时目录（写操作，仅获批时执行）
+install -d /home/gaosong/tmp/vln-zdtaichu-dryrun
+# (2) 唯一报告路径 + 不存在性检查
+REPORT="/home/gaosong/tmp/vln-zdtaichu-dryrun/resolve-report-$(date +%Y%m%d-%H%M%S).json"
+test ! -e "$REPORT" || { echo "report path exists; abort"; exit 1; }
+# (3) 唯一执行命令
+TMPDIR=/home/gaosong/tmp/vln-zdtaichu-dryrun \
+PYTHONNOUSERSITE=1 \
+/home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python -s -m pip install \
+  --dry-run --ignore-installed --no-cache-dir \
+  --index-url https://pypi.org/simple \
+  --extra-index-url https://download.pytorch.org/whl/cu129 \
+  --report "$REPORT" \
+  "transformers==5.3.0" "torch==2.10.0+cu129" "torchvision==0.25.0+cu129" \
+  "tokenizers==0.22.2" "huggingface_hub==1.9.2" "safetensors==0.8.0" \
+  "accelerate==1.15.0" "timm==1.0.30" "numpy==2.5.4" "Pillow==12.3.0" "requests==2.34.2" \
+  2>&1 | tee "/home/gaosong/tmp/vln-zdtaichu-dryrun/run-log-$(date +%Y%m%d-%H%M%S).txt"
+echo "exit=${PIPESTATUS[0]}"   # 以此记录真实退出码
+```
+
+（`-s` 即可，勿加 `-E`；`--ignore-installed` 下解析计划包含 setuptools 属预期差异，非异常。）
+
+## 6. 执行前核验清单（全部满足方可执行）
+
+1. 负责人明示批准**本修订版命令**（含 TMPDIR 与报告路径迁至 `/home` 这两处参数变更——本评审不代为认定）。2. `findmnt` 确认 `/home` rw、可用空间充足（建议 ≥50 GiB，运维判断值）；`/` 记录基准值。3. 报告路径唯一且不存在（`test ! -e` 通过）。4. `pip config list` 为空、无 `PIP_*`/`TMPDIR` 干扰变量（已实测为空，执行时复验）。5. 环境 site-packages 仍仅 4 基础包、git 状态与基线一致。6. 临时目录已按手册创建且为空。7. 全程单次执行：不重试、不改版本/索引/参数、不追加命令。
+
+## 7. 执行中与执行后停止条件
+
+**执行中**（第二终端 `watch -n 30 df -h /home /` 监测）：`/home` 可用跌破负责人设定的运维下限（建议 20 GiB，护栏值非推导值）或 `/` 分区可用出现明显下降（>1 GiB）→ 立即终止并报告；命令出现任何交互提示或非预期行为 → 终止。
+**执行后验收（同时满足方为通过）**：退出码 0；stdout 含 `Would install …`；JSON 报告有效、`install[]` 完整；11 个候选版本与预期一致；**每个** `download_info.url` 主机 ∈ {`files.pythonhosted.org`, `download.pytorch.org`}（URL 解析取 hostname，非子串匹配）；torch/torchvision 主机为 download.pytorch.org 且文件名含 `+cu129-cp313-cp313`（不得为 cp313t）；无未知条目/版本漂移/异常 URL 形式；`df` 对比无未解释变化（根分区应基本不变）；环境 site-packages 与 git 状态不变；保留报告、运行日志与临时目录清单备查。
+**任一不满足 → 结果记“未验证/阻断”，作废本次解析，不自动重试，不进入安装**；缺字段按“未验证”处理，不得推定通过。
+
+## 8. 未验证事项及其影响
+
+① 本轮未联网复核 PyPI/索引元数据（禁网）——依据同日本人核验记录，已发布版本元数据稳定，影响低；② pip 是否在一切代码路径尊重 TMPDIR 未穷尽证明——以执行后 `df`/环境未变检查兜底；③ `/tmp/fuse` 成因未诊断（不得修复）——TMPDIR 重定向后与本执行无关；④ dry-run 实际峰值占用未实测（估约 4 GiB 量级，不确定）——以执行中监测与下限停止条件控制；⑤ 下载前无网络强制白名单（pip 机制局限）——以钉版 + 事后审计 + “仅元数据不执行代码”限定后果；⑥ 负责人对两处参数变更的批准状态未确认——见条件 1。
+
+## 9. 是否建议负责人现在批准进入一次 dry-run
+
+**建议批准（带上述条件）**：命令设计经审查正确且风险受控，主机状态经独立核验属实，最坏后果被限定为“带宽/磁盘消耗 + 结果作废”，无安装、无持久污染、无代码执行。负责人需确认：**(a)** TMPDIR 与报告路径迁至 `/home` 的参数变更；**(b)** 磁盘运维下限（建议 20 GiB）；**(c)** 单次执行、失败即停的边界。确认后按第 5 节手册执行**一次**，随后按第 7 节验收。本复审未执行任何命令，是否批准由负责人决定。
+
+**复审到此停止，等待负责人决定。**我将先对报告中涉及的主机状态做本地只读核验（磁盘/挂载、`/tmp/fuse` 异常、pip 缓存规模、pip 配置与 TMPDIR 环境变量——这些直接决定临时目录方案的有效性），全程不联网、不写入。
+
+本地核验完成，全部关键事实确认。以下为正式复审报告（本轮零网络请求、零写入）。
+
+---
+
+# M1-05C3B-03-RISK-AUDIT 独立复审报告（GLM-5.3）
+
+**复审对象**：DeepSeek《M1-05C3B-03-RISK-AUDIT 报告》（dry-run 执行准入审查）
+**复审方式**：文档与命令设计审查 + 本机只读核验（未联网、未执行 pip、未创建/修改任何文件）
+**核验时间**：2026-10-13 20:59–21:00（本机）
+
+---
+
+## 1. 最终裁决
+
+# `READY_WITH_CONDITIONS`
+
+命令设计可行、主机关键状态经本机只读核验属实、`/tmp/fuse` 异常已被 TMPDIR 重定向方案隔离。**但最终方案相对此前批准的 02B 命令有两处参数变更**（临时目录与报告路径由 `/tmp` 迁至 `/home`）——按复审边界第 8 条，复审者不得擅自认定负责人已批准新参数，故裁决为“带条件就绪”：负责人确认下列条件后即可执行**一次**。三态区分：**① 命令设计可接受（本评审认定）；② 实时执行前置条件是否满足（须执行时现场核验，本评审仅提供清单）；③ dry-run 已执行且解析成功（否，尚未执行）。**
+
+## 2. 对 DeepSeek 报告的独立发现与纠正意见
+
+**经本机只读核验属实的事实（20:59）**：主机名 `gaosong-NULL` ✓；`/` 与 `/tmp` 同属 `/dev/sda3`、可用 14 GiB ✓；`/home` 为 `/dev/sda4` ext4 `rw` 挂载、可用 1.2 TiB ✓；pip 缓存 `/home/gaosong/.cache/pip` 实测 **23G**（与报告精确一致）✓；`/tmp/fuse` 异常**属实**——目录项在 `ls` 中显示为 `d?????????`（元数据不可读），`stat`/`statx` 返回 ENOENT，属失效/悬空条目，本任务不触碰 ✓；`TMPDIR` 全局未设置、无 `TMP/TEMP/PIP*` 环境变量、三处 pip 配置文件均不存在且 `pip config list` 为空 ✓（这保证命令内 `TMPDIR=` 前缀将实际生效，且无隐藏索引/缓存设置干扰）。
+
+**纠正与澄清**：
+- **C-1**：`torch wheel 约 1.19 GiB` 只是单包历史值，**不是峰值上限**。依据同日 19:5x 我核验的 torch 2.10.0 元数据，其 `==` 钉版的 nvidia 依赖族（cudnn 9.10.2.21、cublas、nccl、cusolver/cusparse/cusparselt/nvshmem、triton 3.6.0 等）合计通常达 2.5–3.5 GiB；峰值只能执行时实测，材料不得写成确定值。
+- **C-2**：`--report` 的 URL 证据是**事后**的——pip 没有下载前网络白名单机制，不符合要求主机的下载在审计发生前已经完成。必须明示该局限。缓解：11 个顶层精确 `==` 钉版收窄解析面；`+cu129` 本地标签只存在于 download.pytorch.org；事后审计仍能否决**结果**（作废、不进入安装）；且 dry-run 仅提取 wheel 元数据（zip 内 METADATA），**不执行任何包代码**，最坏情况被限定为“浪费带宽/磁盘 + 结果作废”，无持久化、无代码执行。
+- **C-3**：`--no-cache-dir` 与 `TMPDIR` 是正交控制：前者禁用持久缓存读写（23 GiB 缓存不被污染、也不被用于满足解析——强制真实联网解析）；后者重定位临时下载位置。两者都保留。
+- **C-4**：同日 20:21 实测 download.pytorch.org 文件为 HTTP 200 **直链无重定向**、PyPI 文件主机为 files.pythonhosted.org 直链——若未来报告出现 3xx 或其它主机，按“未验证”处理并停止。
+- **C-5**：域名区分（files.pythonhosted.org vs download.pytorch.org）在材料中已正确采纳（承接 02B 轮 R-1 修正）✓。
+- 本轮未联网复核 PyPI/索引元数据（复审禁网）；版本窗口、wheel 存在性、HEAD 数值均依据**同日 19:50–20:25 本人独立核验记录**，已发布版本元数据稳定，影响低。
+
+## 3. 对 `/home` 临时目录方案的具体分析
+
+- **必要性成立**：根分区仅 14 GiB，而估算峰值（torch 1.19 GiB + nvidia 族 2.5–3.5 GiB + 余量）可能逼近或超过它；`/home` 有 1.2 TiB。`TMPDIR` 未被全局设置且无 pip 配置覆盖（已实测），命令内前缀即生效。
+- **覆盖面**：pip 的临时下载/解压与 Python `tempfile` 均走 `TMPDIR`；报告文件显式置于 `/home`。**不能宣称“绝无”根分区写入**——若有组件绕过 TMPDIR（pip 26.x 无已知此行为，但未穷尽证明），残余风险小，以执行后 `df` 对比与根分区空间不变检查兜底。
+- **`/tmp/fuse` 影响**：重定向后 pip 不触碰 `/tmp`，该异常与本执行**实质无关**；不修复、不诊断（超出范围）。
+- **前置**：执行时先 `findmnt /home` 确认 rw 挂载与可用空间；临时目录仅在获批执行时创建（本次复审未创建）。
+
+## 4. 下载源与版本约束分析
+
+11 个候选版本与此前批准方案**完全一致**（承接同日核验：全部存在于指定来源、窗口相容、manylinux x86_64 cp313/abi3 wheel 在版）；`+cu129` 保留；`cp313-cp313`（非 `cp313t`）与来源主机只能**事后**经报告文件名/URL 断言——此为 pip 机制下的最强可行控制，局限已在 C-2 声明。`--extra-index-url` 的混淆风险由钉版 + 事后审计约束（可接受，非零风险）。
+
+## 5. 唯一候选命令（本评审未执行、未创建任何输出文件）
+
+```bash
+# ===== 获批后执行手册（单次执行；任一步失败即停止并报告，不重试）=====
+# (0) 执行前只读核验：hostname=gaosong-NULL；findmnt /home → /dev/sda4 ext4 rw；
+#     df -h / /home 记录双侧空间；python -V=3.13.16；pip -V=26.2.1；
+#     pip config list 为空；env site-packages 仍仅 4 基础包；git status 与基线一致
+# (1) 建立专用临时目录（写操作，仅获批时执行）
+install -d /home/gaosong/tmp/vln-zdtaichu-dryrun
+# (2) 唯一报告路径 + 不存在性检查
+REPORT="/home/gaosong/tmp/vln-zdtaichu-dryrun/resolve-report-$(date +%Y%m%d-%H%M%S).json"
+test ! -e "$REPORT" || { echo "report path exists; abort"; exit 1; }
+# (3) 唯一执行命令
+TMPDIR=/home/gaosong/tmp/vln-zdtaichu-dryrun \
+PYTHONNOUSERSITE=1 \
+/home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python -s -m pip install \
+  --dry-run --ignore-installed --no-cache-dir \
+  --index-url https://pypi.org/simple \
+  --extra-index-url https://download.pytorch.org/whl/cu129 \
+  --report "$REPORT" \
+  "transformers==5.3.0" "torch==2.10.0+cu129" "torchvision==0.25.0+cu129" \
+  "tokenizers==0.22.2" "huggingface_hub==1.9.2" "safetensors==0.8.0" \
+  "accelerate==1.15.0" "timm==1.0.30" "numpy==2.5.4" "Pillow==12.3.0" "requests==2.34.2" \
+  2>&1 | tee "/home/gaosong/tmp/vln-zdtaichu-dryrun/run-log-$(date +%Y%m%d-%H%M%S).txt"
+echo "exit=${PIPESTATUS[0]}"   # 以此记录真实退出码
+```
+
+（`-s` 即可，勿加 `-E`；`--ignore-installed` 下解析计划包含 setuptools 属预期差异，非异常。）
+
+## 6. 执行前核验清单（全部满足方可执行）
+
+1. 负责人明示批准**本修订版命令**（含 TMPDIR 与报告路径迁至 `/home` 这两处参数变更——本评审不代为认定）。2. `findmnt` 确认 `/home` rw、可用空间充足（建议 ≥50 GiB，运维判断值）；`/` 记录基准值。3. 报告路径唯一且不存在（`test ! -e` 通过）。4. `pip config list` 为空、无 `PIP_*`/`TMPDIR` 干扰变量（已实测为空，执行时复验）。5. 环境 site-packages 仍仅 4 基础包、git 状态与基线一致。6. 临时目录已按手册创建且为空。7. 全程单次执行：不重试、不改版本/索引/参数、不追加命令。
+
+## 7. 执行中与执行后停止条件
+
+**执行中**（第二终端 `watch -n 30 df -h /home /` 监测）：`/home` 可用跌破负责人设定的运维下限（建议 20 GiB，护栏值非推导值）或 `/` 分区可用出现明显下降（>1 GiB）→ 立即终止并报告；命令出现任何交互提示或非预期行为 → 终止。
+**执行后验收（同时满足方为通过）**：退出码 0；stdout 含 `Would install …`；JSON 报告有效、`install[]` 完整；11 个候选版本与预期一致；**每个** `download_info.url` 主机 ∈ {`files.pythonhosted.org`, `download.pytorch.org`}（URL 解析取 hostname，非子串匹配）；torch/torchvision 主机为 download.pytorch.org 且文件名含 `+cu129-cp313-cp313`（不得为 cp313t）；无未知条目/版本漂移/异常 URL 形式；`df` 对比无未解释变化（根分区应基本不变）；环境 site-packages 与 git 状态不变；保留报告、运行日志与临时目录清单备查。
+**任一不满足 → 结果记“未验证/阻断”，作废本次解析，不自动重试，不进入安装**；缺字段按“未验证”处理，不得推定通过。
+
+## 8. 未验证事项及其影响
+
+① 本轮未联网复核 PyPI/索引元数据（禁网）——依据同日本人核验记录，已发布版本元数据稳定，影响低；② pip 是否在一切代码路径尊重 TMPDIR 未穷尽证明——以执行后 `df`/环境未变检查兜底；③ `/tmp/fuse` 成因未诊断（不得修复）——TMPDIR 重定向后与本执行无关；④ dry-run 实际峰值占用未实测（估约 4 GiB 量级，不确定）——以执行中监测与下限停止条件控制；⑤ 下载前无网络强制白名单（pip 机制局限）——以钉版 + 事后审计 + “仅元数据不执行代码”限定后果；⑥ 负责人对两处参数变更的批准状态未确认——见条件 1。
+
+## 9. 是否建议负责人现在批准进入一次 dry-run
+
+**建议批准（带上述条件）**：命令设计经审查正确且风险受控，主机状态经独立核验属实，最坏后果被限定为“带宽/磁盘消耗 + 结果作废”，无安装、无持久污染、无代码执行。负责人需确认：**(a)** TMPDIR 与报告路径迁至 `/home` 的参数变更；**(b)** 磁盘运维下限（建议 20 GiB）；**(c)** 单次执行、失败即停的边界。确认后按第 5 节手册执行**一次**，随后按第 7 节验收。本复审未执行任何命令，是否批准由负责人决定。
+
+**复审到此停止，等待负责人决定。**

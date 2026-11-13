@@ -28,6 +28,7 @@ import time
 import traceback
 from dataclasses import replace
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from pathlib import Path
 from typing import cast
 
@@ -49,7 +50,40 @@ import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
+from vln.carla.alignment_scene import bay03_alignment_target  # noqa: E402
+from vln.carla.approach_feasibility import (  # noqa: E402
+    ApproachPlanStatus,
+    endpoint_from_pose,
+    evaluate_approach_endpoint,
+    forced_approach_plan_metadata,
+    plan_approach_endpoint,
+)
+from vln.carla.approach_endpoint_execution import (  # noqa: E402
+    APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+    APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+    ApproachExecutionTarget,
+    TerminalFailureCode,
+    classify_terminal_failure,
+    terminal_pose_errors,
+    terminal_pose_reached,
+)
 from vln.carla.parking_scenarios import ParkingScenario  # noqa: E402
+from vln.carla.target_approach import approach_node_for_slot  # noqa: E402
+from vln.carla.target_staging import (  # noqa: E402
+    StagingEndpointError,
+    plan_staging_endpoint,
+)
+from vln.carla.underground_carpark_parking import (  # noqa: E402
+    underground_carpark_parking_graph,
+)
+from vln.carla.parking_verdict import (  # noqa: E402
+    BAY03_POLYGON,
+    BAY11_POLYGON,
+    PARKING_FOOTPRINT,
+)
+from vln.carla.parking_geometry import (  # noqa: E402
+    footprint_polygon_clearance,
+)
 from vln.carla.route_arbitration import (  # noqa: E402
     ApproachContinuationMode,
 )
@@ -67,16 +101,22 @@ from vln.nav.binding_recovery import (  # noqa: E402
     build_recovery_binding,
 )
 from vln.nav.parking_request import ParkingInstruction  # noqa: E402
-from vln.nav.target_binding import CandidateObservation  # noqa: E402
+from vln.nav.target_binding import (  # noqa: E402
+    CandidateObservation,
+    assert_binding_matches_target,
+)
 from vln.observability.trace import (  # noqa: E402
     TraceRecorder,
     configure_recorder,
     span,
 )
-from vln.session_closure import close_kernel_session  # noqa: E402
+from vln.session_closure import close_kernel_session, determine_session_close_reason  # noqa: E402
 from vln.parking.autonomous import (  # noqa: E402
     authorize_entry,
     approach_state_from_result,
+)
+from vln.parking.entry_recovery import (  # noqa: E402
+    defer_post_approach_feasibility,
 )
 from vln.parking.goal_understanding import (  # noqa: E402
     SOURCE_DETERMINISTIC,
@@ -109,6 +149,57 @@ GEOMETRY_PROBE = REPO_ROOT / "docs/evidence/carla-07a/geometry_probe.json"
 BINDING_SPAWN = (-5.1, -9.9, 6.7, -75.0)
 STOP_SPEED_MPS = 0.25
 
+
+class _StagingApproachPlan:
+    """Plan-shaped wrapper around a declared per-target staging endpoint."""
+
+    def __init__(self, endpoint, *, metadata: dict, reason: str) -> None:
+        self.status = "selected"
+        self.selected = SimpleNamespace(endpoint=endpoint)
+        self.reason = reason
+        self._metadata = metadata
+
+    def to_metadata(self) -> dict:
+        return dict(self._metadata)
+
+
+class _RefusedStagingPlan:
+    def __init__(self, *, metadata: dict, reason: str) -> None:
+        self.status = "no_feasible_endpoint"
+        self.selected = None
+        self.reason = reason
+        self._metadata = metadata
+
+    def to_metadata(self) -> dict:
+        return dict(self._metadata)
+
+
+class _ValidationApproachPlan:
+    """Validation-only wrapper forcing one terminal endpoint.
+
+    The pre-Approach feasibility planner is bypassed for this endpoint, but
+    the emitted metadata keeps the real Entry verdict (``ok`` and
+    ``forced_infeasible``) so a forced endpoint can never be read as a
+    feasible plan. Post-Approach Entry audit, Alignment recovery, Kernel
+    authorization and every Execution/Completion gate remain unchanged.
+    """
+
+    def __init__(self, endpoint, evaluation) -> None:
+        self.status = ApproachPlanStatus.SELECTED
+        self.selected = SimpleNamespace(endpoint=endpoint)
+        self.reason = "validation-only forced approach endpoint"
+        self._metadata = forced_approach_plan_metadata(
+            evaluation,
+            reason=(
+                "validation-only forced endpoint; the post-Approach Entry "
+                "audit is the authority and Alignment recovery must establish "
+                "feasibility before Entry"
+            ),
+        )
+
+    def to_metadata(self) -> dict:
+        return dict(self._metadata)
+
 DEFAULT_SCENARIO = ParkingScenario(
     scenario_id="cap08c02_reference_w6",
     start_node="w6",
@@ -140,6 +231,10 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class _StopAfterVerification(Exception):
+    """Internal control flow: verification passed; do not run later stages."""
+
+
 def _close_kernel_session(
     host_client,
     session_id: str,
@@ -164,6 +259,91 @@ def _close_kernel_session(
 
 def _state(session, ego) -> dict:
     return entry04._state(session, ego)
+
+
+def _load_obstacles(path: Path) -> tuple[tuple[float, float], ...]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return tuple(
+            (float(point[0]), float(point[1]))
+            for point in payload["obstacle_points"]
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return ()
+
+
+def _parse_validation_endpoint(value: str) -> tuple[float, float, float]:
+    parts = [part.strip() for part in str(value).split(",")]
+    if len(parts) != 3:
+        raise SystemExit(
+            "--validation-approach-endpoint must be 'x,y,yaw_deg'"
+        )
+    try:
+        x, y, yaw_deg = (float(part) for part in parts)
+    except ValueError as error:
+        raise SystemExit(
+            "--validation-approach-endpoint values must be numbers"
+        ) from error
+    if not all(math.isfinite(item) for item in (x, y, yaw_deg)):
+        raise SystemExit(
+            "--validation-approach-endpoint values must be finite"
+        )
+    return x, y, yaw_deg
+
+
+def _compare_selected_endpoint(approach_plan, final_state: dict) -> dict:
+    """Compare the real CARLA stop with the endpoint the planner selected."""
+
+    selected = approach_plan.selected.endpoint
+    target = ApproachExecutionTarget(
+        endpoint_id=selected.endpoint_id,
+        x=selected.x,
+        y=selected.y,
+        yaw_rad=selected.yaw_rad,
+        source=selected.source,
+    )
+    errors = terminal_pose_errors(
+        final_state["x"],
+        final_state["y"],
+        math.radians(final_state["yaw"]),
+        target,
+    )
+    reached = terminal_pose_reached(
+        errors,
+        position_tolerance_m=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+        heading_tolerance_deg=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+    )
+    code = (
+        None
+        if reached
+        else classify_terminal_failure(
+            errors,
+            position_tolerance_m=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+            heading_tolerance_deg=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+        )
+    )
+    return {
+        "selected_endpoint": target.to_metadata(),
+        "commanded_goal": {
+            "x": target.x,
+            "y": target.y,
+            "yaw_rad": target.yaw_rad,
+            "yaw_deg": round(math.degrees(target.yaw_rad), 4),
+        },
+        "actual_pose": {
+            "x": round(float(final_state["x"]), 4),
+            "y": round(float(final_state["y"]), 4),
+            "yaw_deg": round(float(final_state["yaw"]), 4),
+            "speed_mps": round(float(final_state.get("speed", 0.0)), 4),
+        },
+        "terminal_tolerances": {
+            "position_m": APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+            "heading_deg": APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+        },
+        "errors": errors,
+        "terminal_pose_reached": reached,
+        "terminal_failure_code": code,
+    }
 
 
 def _session_get(host_client, session_id: str, request_id: str) -> dict:
@@ -568,8 +748,6 @@ RECOVERY_VIEWS = (
     ("v_high_recovery", (2.4, 1.0, 2.8), -22.0, -50.0, 110.0),
     ("left_volume", (1.0, 2.0, 2.0), -20.0, -60.0, 110.0),
 )
-RECOVERY_TARGET_BAY = "bay03"
-RECOVERY_TARGET_SLOT = "park_slot"
 RECOVERY_MAX_VIEWS = 3
 RECOVERY_MIN_AGREEING_VACANT = 2
 
@@ -580,6 +758,8 @@ def _run_binding_recovery(
     ego,
     out_dir: Path,
     parsed_instruction,
+    target_bay_id: str,
+    target_slot_node_id: str,
     normal_attempts: list,
     normal_evidence: list,
     normal_identities: list,
@@ -612,7 +792,7 @@ def _run_binding_recovery(
         item, identity, record = binder.run_target_occupancy_observation(
             session,
             ego,
-            target_bay_id=RECOVERY_TARGET_BAY,
+            target_bay_id=target_bay_id,
             request=parsed_instruction,
             backend=backend,
             out_dir=out_dir,
@@ -639,8 +819,8 @@ def _run_binding_recovery(
         ) as assessment_span:
             assessment = assess_target_occupancy(
                 combined,
-                target_bay_id=RECOVERY_TARGET_BAY,
-                target_slot_node_id=RECOVERY_TARGET_SLOT,
+                target_bay_id=target_bay_id,
+                target_slot_node_id=target_slot_node_id,
                 identity_observations=combined_identities,
                 current_frame=current_frame,
                 min_views=min_agreeing_vacant,
@@ -694,8 +874,8 @@ def _run_binding_recovery(
         ) as assessment_span:
             assessment = assess_target_occupancy(
                 list(normal_evidence),
-                target_bay_id=RECOVERY_TARGET_BAY,
-                target_slot_node_id=RECOVERY_TARGET_SLOT,
+                target_bay_id=target_bay_id,
+                target_slot_node_id=target_slot_node_id,
                 identity_observations=list(normal_identities),
                 min_views=min_agreeing_vacant,
             )
@@ -730,8 +910,8 @@ def _run_binding_recovery(
         )
     candidate = CandidateObservation(
         label="A",
-        bay_id=RECOVERY_TARGET_BAY,
-        slot_node_id=RECOVERY_TARGET_SLOT,
+        bay_id=target_bay_id,
+        slot_node_id=target_slot_node_id,
         occupancy=(
             "vacant"
             if assessment.occupancy == RECOVERY_VACANT
@@ -751,8 +931,8 @@ def _run_binding_recovery(
     all_evidence = list(normal_evidence) + recovery_evidence
     recovery_evidence_payload = {
         "schema": "vln.cap10b01b.binding_recovery.v1",
-        "target_bay_id": RECOVERY_TARGET_BAY,
-        "target_slot_node_id": RECOVERY_TARGET_SLOT,
+        "target_bay_id": target_bay_id,
+        "target_slot_node_id": target_slot_node_id,
         "recovery_budget": max_views,
         "views_attempted": len(attempts),
         "normal_binding_attempts": len(normal_attempts),
@@ -767,8 +947,8 @@ def _run_binding_recovery(
     }
     binding = build_recovery_binding(
         parsed_instruction,
-        target_bay_id=RECOVERY_TARGET_BAY,
-        target_slot_node_id=RECOVERY_TARGET_SLOT,
+        target_bay_id=target_bay_id,
+        target_slot_node_id=target_slot_node_id,
         assessment=assessment,
         candidate=candidate,
         round_index=len(normal_attempts),
@@ -785,8 +965,8 @@ def _run_binding_recovery(
         "schema": "vln.cap10b01b.binding_recovery_summary.v1",
         "status": status,
         "decision_code": assessment.decision_code,
-        "target_bay_id": RECOVERY_TARGET_BAY,
-        "target_slot_node_id": RECOVERY_TARGET_SLOT,
+        "target_bay_id": target_bay_id,
+        "target_slot_node_id": target_slot_node_id,
         "budget": max_views,
         "normal_binding_attempts": len(normal_attempts),
         "normal_evidence_count": len(normal_evidence),
@@ -830,8 +1010,8 @@ def _run_binding_recovery(
         "schema": "vln.cap10b01b.binding_recovery_context.v1",
         "status": status,
         "decision_code": assessment.decision_code,
-        "target_bay_id": RECOVERY_TARGET_BAY,
-        "target_slot_node_id": RECOVERY_TARGET_SLOT,
+        "target_bay_id": target_bay_id,
+        "target_slot_node_id": target_slot_node_id,
         "budget": max_views,
         "normal_binding_attempts": len(normal_attempts),
         "normal_evidence_count": len(normal_evidence),
@@ -870,8 +1050,8 @@ def _run_binding_recovery(
         out_dir / "all_evidence.json",
         {
             "schema": "vln.cap10b01b.all_evidence.v1",
-            "target_bay_id": RECOVERY_TARGET_BAY,
-            "target_slot_node_id": RECOVERY_TARGET_SLOT,
+            "target_bay_id": target_bay_id,
+            "target_slot_node_id": target_slot_node_id,
             "normal_evidence": [
                 item.to_metadata() for item in normal_evidence
             ],
@@ -916,9 +1096,11 @@ def _run_binding_recovery(
         "context_summary": context_summary,
         "assessment": assessment,
         "reason": (
-            "unified evidence recovery bound bay03/park_slot"
+            "unified evidence recovery bound "
+            f"{target_bay_id}/{target_slot_node_id}"
             if binding.executable
-            else "unified evidence recovery did not bind bay03/park_slot"
+            else "unified evidence recovery did not bind "
+            f"{target_bay_id}/{target_slot_node_id}"
         ),
     }
 
@@ -929,13 +1111,15 @@ def _run_binding(
     ego,
     out_dir: Path,
     parsed_instruction,
+    target_bay_id: str,
+    target_slot_node_id: str,
     recovery_max_views: int = RECOVERY_MAX_VIEWS,
     recovery_min_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
 ) -> dict:
     """Bounded real-image binding with one cross-source occupancy assessment.
 
     Every ordinary binding round becomes TargetOccupancyEvidence. A normal
-    bay03 binding is accepted only when the unified assessment has enough
+    target binding is accepted only when the unified assessment has enough
     independent VACANT evidence. Otherwise bounded target-only recovery views
     are added to the same evidence set and the final assessment decides.
     """
@@ -959,7 +1143,7 @@ def _run_binding(
     normal_identities = []
     normal_assessment = None
     selected = None
-    bay03_candidate = None
+    target_candidate = None
     for index, (name, offset, pitch, yaw, fov) in enumerate(views):
         backend = ZDTaichuServerBackend(
             max_new_tokens=1024,
@@ -1005,8 +1189,8 @@ def _run_binding(
             record,
             attempt_index=index + 1,
             view=name,
-            target_bay_id="bay03",
-            target_slot_node_id="park_slot",
+            target_bay_id=target_bay_id,
+            target_slot_node_id=target_slot_node_id,
         )
         if built is not None:
             evidence, identity = built
@@ -1018,10 +1202,10 @@ def _run_binding(
         if (
             binding.status == "bound"
             and binding.executable
-            and binding.bay_id == "bay03"
-            and binding.slot_node_id == "park_slot"
+            and binding.bay_id == target_bay_id
+            and binding.slot_node_id == target_slot_node_id
         ):
-            bay03_candidate = (binding, record, attempt)
+            target_candidate = (binding, record, attempt)
         if normal_evidence:
             with span(
                 "binding.assessment",
@@ -1033,8 +1217,8 @@ def _run_binding(
             ) as assessment_span:
                 normal_assessment = assess_target_occupancy(
                     normal_evidence,
-                    target_bay_id="bay03",
-                    target_slot_node_id="park_slot",
+                    target_bay_id=target_bay_id,
+                    target_slot_node_id=target_slot_node_id,
                     identity_observations=normal_identities,
                     current_frame=max(item.frame_id for item in normal_evidence),
                     min_views=recovery_min_vacant,
@@ -1051,9 +1235,9 @@ def _run_binding(
             if (
                 normal_assessment.occupancy == RECOVERY_VACANT
                 and normal_assessment.sufficient
-                and bay03_candidate is not None
+                and target_candidate is not None
             ):
-                selected = bay03_candidate
+                selected = target_candidate
                 break
     recovery = None
     final_assessment = normal_assessment
@@ -1063,6 +1247,8 @@ def _run_binding(
             ego=ego,
             out_dir=out_dir,
             parsed_instruction=parsed_instruction,
+            target_bay_id=target_bay_id,
+            target_slot_node_id=target_slot_node_id,
             normal_attempts=attempts,
             normal_evidence=normal_evidence,
             normal_identities=normal_identities,
@@ -1131,12 +1317,19 @@ def _run_binding(
                 else normal_assessment.to_summary()
             ),
             "reason": (
-                "unified occupancy evidence refused bay03/park_slot"
+                "unified occupancy evidence refused "
+                f"{target_bay_id}/{target_slot_node_id}"
                 if refused
-                else "unified occupancy evidence did not bind bay03/park_slot"
+                else "unified occupancy evidence did not bind "
+                f"{target_bay_id}/{target_slot_node_id}"
             ),
         }
     binding, record, attempt = selected
+    assert_binding_matches_target(
+        binding,
+        target_bay_id=target_bay_id,
+        target_slot_node_id=target_slot_node_id,
+    )
     if recovery is None and final_assessment is not None:
         binding = replace(
             binding,
@@ -1182,6 +1375,135 @@ def _run_binding(
     }
 
 
+def _plan_target_staging(*, scenario, binding) -> object:
+    """Plan the declared staging endpoint for a non-bay03 target."""
+
+    graph = underground_carpark_parking_graph()
+    approach_node = approach_node_for_slot(binding.slot_node_id)
+    path, status = graph.astar(scenario.start_node, approach_node)
+    if path is None:
+        evidence = {
+            "slot_node_id": binding.slot_node_id,
+            "approach_node_id": approach_node,
+            "start_node": scenario.start_node,
+            "astar_status": status,
+        }
+        raise StagingEndpointError(
+            {
+                **evidence,
+                "reasons": [f"route_unavailable:{status}"],
+                "reason": "no graph route from the scenario start to the "
+                "staging approach node",
+            }
+        )
+    route_points = graph.points(path)
+    obstacles = _load_obstacles(GEOMETRY_PROBE)
+    try:
+        endpoint = plan_staging_endpoint(
+            slot_node_id=binding.slot_node_id,
+            route_points=route_points,
+            start_pose=(
+                scenario.spawn["x"],
+                scenario.spawn["y"],
+                math.radians(scenario.spawn["yaw_deg"]),
+            ),
+            obstacle_points=obstacles,
+        )
+    except StagingEndpointError as error:
+        refusal = error.evidence
+        metadata = {
+            "schema": "vln.carla.approach_feasibility.v1",
+            "status": "no_feasible_endpoint",
+            "ok": False,
+            "forced": False,
+            "validation_override": False,
+            "reason": str(error),
+            "selected": None,
+            "selection_policy": list(
+                refusal.get("selection_policy", [])
+            ),
+            "candidate_count": int(refusal.get("candidate_count", 0)),
+            "feasible_count": int(refusal.get("feasible_count", 0)),
+            "evaluations": list(refusal.get("evaluations", [])),
+            "staging_endpoint": refusal,
+        }
+        return _RefusedStagingPlan(metadata=metadata, reason=str(error))
+    if endpoint is None:
+        raise StagingEndpointError(
+            {
+                "slot_node_id": binding.slot_node_id,
+                "reasons": ["no_staging_endpoint_declared"],
+                "reason": "no staging endpoint is declared for this slot",
+            }
+        )
+    endpoint_meta = endpoint.endpoint_metadata()
+    endpoint_object = SimpleNamespace(
+        endpoint_id=endpoint_meta["endpoint_id"],
+        x=endpoint_meta["x"],
+        y=endpoint_meta["y"],
+        yaw_rad=endpoint_meta["yaw_rad"],
+        source=endpoint_meta["source"],
+    )
+    selected = {
+        "endpoint": endpoint_meta,
+        "ok": True,
+        "reasons": [],
+        "alignment": {
+            "status": "NOT_EVALUATED",
+            "phase": None,
+            "prediction_source": "declared_staging_endpoint",
+            "start_measurement": {},
+        },
+        "entry_start_pose": None,
+        "entry_audit": None,
+        "metrics": {
+            "approach_node_distance_m": endpoint.approach_node_distance_m,
+            "footprint_margin_m": endpoint.footprint_margin_m,
+        },
+    }
+    selection = endpoint.evidence
+    metadata = {
+        "schema": "vln.carla.approach_feasibility.v1",
+        "status": "selected",
+        "ok": True,
+        "forced": False,
+        "validation_override": False,
+        "reason": (
+            f"declared {binding.bay_id}/{binding.slot_node_id} staging "
+            f"endpoint {endpoint_meta['endpoint_id']}"
+        ),
+        "selected": selected,
+        "selection_policy": list(selection.get("selection_policy", [])),
+        "candidate_count": int(selection.get("candidate_count", 1)),
+        "feasible_count": int(selection.get("feasible_count", 1)),
+        "evaluations": list(selection.get("evaluations", [selected])),
+        "staging_endpoint": endpoint.to_metadata(),
+    }
+    return _StagingApproachPlan(
+        endpoint_object,
+        metadata=metadata,
+        reason=metadata["reason"],
+    )
+
+
+def _staging_footprint_check(x: float, y: float, yaw_deg: float) -> dict:
+    """Full edge-to-edge footprint clearance against both painted bays."""
+
+    yaw_rad = math.radians(yaw_deg)
+    bay11 = footprint_polygon_clearance(
+        x, y, yaw_rad, PARKING_FOOTPRINT, BAY11_POLYGON
+    )
+    bay03 = footprint_polygon_clearance(
+        x, y, yaw_rad, PARKING_FOOTPRINT, BAY03_POLYGON
+    )
+    return {
+        "bay11": bay11,
+        "bay03": bay03,
+        "outside_bay11": bay11["min_clearance_m"] > 0.0,
+        "outside_bay03": bay03["min_clearance_m"] > 0.0,
+    }
+
+
 def _approach_instruction_text(instruction: str) -> str:
     if any("\u4e00" <= char <= "\u9fff" for char in instruction):
         return instruction + "。本次只需安全接近目标车位，不要进入车位泊车。"
@@ -1199,10 +1521,14 @@ def _run_approach(
     bridge,
     session_id: str,
     binding_path: str,
+    endpoint_plan_path: str | None,
     out_dir: Path,
     scenario,
     instruction: str,
     approach_continuation: str,
+    target_id: str,
+    terminal_area_radius_m: float | None = None,
+    terminal_lead_in_m: float | None = None,
 ) -> dict:
     argv = [
         "--scenario", "carpark_parking",
@@ -1216,7 +1542,7 @@ def _run_approach(
         "--target-approach-only",
         "--task-id", TASK_ID,
         "--task-label", "M1-VLN-AVP-CAP-08C-02",
-        "--target-id", "bay03",
+        "--target-id", target_id,
         "--run-prefix", "cap08c02-approach",
         "--instruction", _approach_instruction_text(instruction),
         "--targets", "B1",
@@ -1230,6 +1556,21 @@ def _run_approach(
         "--timeout", "240",
         "--approach-continuation", approach_continuation,
     ]
+    if endpoint_plan_path:
+        argv.extend(
+            ["--approach-endpoint-plan", str(endpoint_plan_path)]
+        )
+    if terminal_area_radius_m is not None:
+        argv.extend(
+            [
+                "--approach-terminal-area-radius-m",
+                str(terminal_area_radius_m),
+            ]
+        )
+    if terminal_lead_in_m is not None:
+        argv.extend(
+            ["--approach-terminal-lead-in-m", str(terminal_lead_in_m)]
+        )
     runtime = {
         "session": session,
         "ego": ego,
@@ -1255,7 +1596,21 @@ def _run_approach(
         and result.get("task_status") == "goal_reached"
         and (result.get("target_approach_verdict") or {}).get("ok") is True
     )
-    return {"ok": ok, "code": code, "result": result, "path": str(result_path)}
+    failure_reason = result.get("terminal_failure_reason")
+    if not failure_reason:
+        stop = result.get("stop") or {}
+        if stop:
+            failure_reason = (
+                f"{stop.get('reason')}: {stop.get('detail')}"
+            )
+    return {
+        "ok": ok,
+        "code": code,
+        "result": result,
+        "path": str(result_path),
+        "failure_reason": failure_reason,
+        "terminal_failure_code": result.get("terminal_failure_code"),
+    }
 
 
 def _run_alignment(
@@ -1369,6 +1724,24 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         choices=("baseline", "memory_assisted"),
         default=None,
     )
+    parser.add_argument(
+        "--validation-approach-endpoint",
+        default=None,
+        help=(
+            "VALIDATION ONLY: force the Approach terminal pose as "
+            "'x,y,yaw_deg'. The post-Approach Entry audit, Alignment recovery, "
+            "Kernel authorization and all completion gates remain enforced."
+        ),
+    )
+    parser.add_argument(
+        "--stop-after-verification",
+        action="store_true",
+        default=False,
+        help=(
+            "Stop after Target Verification PASS and the Entry authorization "
+            "is written; do not run Alignment, Entry or Pose Refinement."
+        ),
+    )
     args = parser.parse_args(argv)
 
     if args.experiment_group == "baseline" and args.memory_enabled:
@@ -1385,6 +1758,32 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         if args.scenario_config
         else DEFAULT_SCENARIO
     )
+    if (scenario.target_bay, scenario.target_slot_node) != (
+        "bay03",
+        "park_slot",
+    ) and not args.stop_after_verification:
+        raise SystemExit(
+            "non-bay03 targets are Gate A only: pass "
+            "--stop-after-verification; Alignment/Entry/Refinement geometry "
+            "for this target does not exist yet"
+        )
+    if (scenario.target_bay, scenario.target_slot_node) != (
+        "bay03",
+        "park_slot",
+    ):
+        # Gate A staging must be feasible before a CARLA session is created.
+        preflight_staging = _plan_target_staging(
+            scenario=scenario,
+            binding=SimpleNamespace(
+                bay_id=scenario.target_bay,
+                slot_node_id=scenario.target_slot_node,
+            ),
+        )
+        if preflight_staging.status != "selected":
+            raise SystemExit(
+                "staging endpoint refused before any CARLA session: "
+                + preflight_staging.reason
+            )
     instruction = (args.instruction or scenario.instruction).strip()
     if not instruction:
         raise SystemExit("--instruction must be non-blank")
@@ -1665,7 +2064,11 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             )
             _set_stage(
                 "POSE_REFINEMENT",
-                status="failed",
+                status=(
+                    "safe_stop"
+                    if outcome.get("decision") == "SAFE_STOP"
+                    else "failed"
+                ),
                 request_id=f"{TASK_ID}-stage-pose-refinement-failed",
                 host_client=host_client,
             )
@@ -2188,6 +2591,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 ego=ego,
                 out_dir=binding_dir,
                 parsed_instruction=parsed_instruction,
+                target_bay_id=scenario.target_bay,
+                target_slot_node_id=scenario.target_slot_node,
                 recovery_max_views=args.binding_recovery_max_views,
                 recovery_min_vacant=args.binding_recovery_min_vacant,
             )
@@ -2217,7 +2622,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         )
         if not binding_run.get("ok"):
             run_state["failure"] = (
-                "live target binding did not select bay03/park_slot"
+                "live target binding did not select "
+                f"{scenario.target_bay}/{scenario.target_slot_node}"
             )
             state["stage_results"]["TARGET_BINDING"] = {
                 "ok": False,
@@ -2234,11 +2640,16 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             )
             raise RuntimeError(run_state["failure"])
         binding = binding_run["binding"]
+        assert_binding_matches_target(
+            binding,
+            target_bay_id=scenario.target_bay,
+            target_slot_node_id=scenario.target_slot_node,
+        )
         state["target"] = {
             "bay_id": binding.bay_id,
             "slot_node_id": binding.slot_node_id,
             "target_id": binding.bay_id,
-            "approach_node_id": "park_entry",
+            "approach_node_id": approach_node_for_slot(binding.slot_node_id),
         }
         state["target_binding"] = binding_run["binding_metadata"]
         state["stage_results"]["TARGET_BINDING"] = {
@@ -2257,43 +2668,279 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             host_client=host_client,
         )
 
-        nav01e.PARKING_CONTEXT = session01._context_payload(state)
-        with span(
-            "stage.APPROACH",
-            metadata={"skill": "vln.navigation.approach"},
-        ) as stage_span:
-            approach_run = _run_approach(
-                session=session,
-                ego=ego,
-                host_client=host_client,
-                bridge=bridge,
-                session_id=args.session_id,
-                binding_path=binding_run["binding_path"],
-                out_dir=approach_dir,
-                scenario=scenario,
-                instruction=instruction,
-                approach_continuation=args.approach_continuation,
+        is_bay03_target = (binding.bay_id, binding.slot_node_id) == (
+            "bay03",
+            "park_slot",
+        )
+        feasibility_target = None
+        validation_override = None
+        if not is_bay03_target:
+            if args.validation_approach_endpoint:
+                raise RuntimeError(
+                    "endpoint override is not allowed for a non-bay03 target"
+                )
+            approach_plan = _plan_target_staging(
+                scenario=scenario, binding=binding
             )
-            stage_span.set(
-                ok=approach_run.get("ok"),
-                code=approach_run.get("code"),
-                status=(approach_run.get("result") or {}).get("status"),
-                task_status=(approach_run.get("result") or {}).get(
-                    "task_status"
+        elif args.validation_approach_endpoint:
+            feasibility_target = bay03_alignment_target(
+                task_id=TASK_ID,
+                obstacle_points=_load_obstacles(GEOMETRY_PROBE),
+            )
+            override_x, override_y, override_yaw_deg = (
+                _parse_validation_endpoint(args.validation_approach_endpoint)
+            )
+            override_endpoint = endpoint_from_pose(
+                target=feasibility_target,
+                x=override_x,
+                y=override_y,
+                yaw_rad=math.radians(override_yaw_deg),
+                endpoint_id="validation_override",
+                source="validation_only_forced_endpoint",
+            )
+            override_evaluation = evaluate_approach_endpoint(
+                override_endpoint,
+                target=feasibility_target,
+                task_id=TASK_ID,
+                max_alignment_rounds=4,
+            )
+            approach_plan = _ValidationApproachPlan(
+                override_endpoint, override_evaluation
+            )
+            validation_override = {
+                "schema": "vln.cap12_02_01.validation_override.v1",
+                "enabled": True,
+                "endpoint": override_endpoint.to_metadata(),
+                "entry_feasibility": override_evaluation.to_metadata(),
+                "note": (
+                    "pre-Approach feasibility planning bypassed for validation; "
+                    "post-Approach Entry audit, Alignment recovery and all "
+                    "Kernel/completion gates remain enforced"
                 ),
-                rounds=len(
-                    (approach_run.get("result") or {}).get("rounds") or ()
-                ),
+            }
+        else:
+            feasibility_target = bay03_alignment_target(
+                task_id=TASK_ID,
+                obstacle_points=_load_obstacles(GEOMETRY_PROBE),
             )
-            stage_span.set_status(
-                "ok" if approach_run.get("ok") else "error"
+            approach_plan = plan_approach_endpoint(
+                task_id=TASK_ID,
+                target=feasibility_target,
+                max_alignment_rounds=4,
             )
+        session01._write_json(
+            approach_dir / "approach_endpoint_plan.json",
+            approach_plan.to_metadata(),
+        )
+        if validation_override is not None:
+            session01._write_json(
+                approach_dir / "validation_override.json",
+                validation_override,
+            )
+        run_state["approach_plan"] = approach_plan.to_metadata()
+        run_state["validation_approach_endpoint_override"] = (
+            validation_override
+        )
+        result["validation_approach_endpoint_override"] = validation_override
+        approach_failure = None
+        if approach_plan.status != ApproachPlanStatus.SELECTED:
+            approach_failure = (
+                "no entry-feasible approach endpoint: " + approach_plan.reason
+                if is_bay03_target
+                else "no feasible staging endpoint: " + approach_plan.reason
+            )
+            approach_run = {
+                "ok": False,
+                "code": None,
+                "result": {"approach_endpoint_plan": approach_plan.to_metadata()},
+                "path": None,
+            }
+        else:
+            nav01e.PARKING_CONTEXT = session01._context_payload(state)
+            with span(
+                "stage.APPROACH",
+                metadata={"skill": "vln.navigation.approach"},
+            ) as stage_span:
+                approach_run = _run_approach(
+                    session=session,
+                    ego=ego,
+                    host_client=host_client,
+                    bridge=bridge,
+                    session_id=args.session_id,
+                    binding_path=binding_run["binding_path"],
+                    endpoint_plan_path=str(
+                        approach_dir / "approach_endpoint_plan.json"
+                    ),
+                    out_dir=approach_dir,
+                    scenario=scenario,
+                    instruction=instruction,
+                    approach_continuation=args.approach_continuation,
+                    target_id=binding.bay_id,
+                    terminal_area_radius_m=(
+                        None
+                        if is_bay03_target
+                        else approach_plan.to_metadata()
+                        .get("staging_endpoint", {})
+                        .get("area_radius_m")
+                    ),
+                )
+                stage_span.set(
+                    ok=approach_run.get("ok"),
+                    code=approach_run.get("code"),
+                    status=(approach_run.get("result") or {}).get("status"),
+                    task_status=(approach_run.get("result") or {}).get(
+                        "task_status"
+                    ),
+                    rounds=len(
+                        (approach_run.get("result") or {}).get("rounds") or ()
+                    ),
+                )
+                stage_span.set_status(
+                    "ok" if approach_run.get("ok") else "error"
+                )
+            if approach_run.get("ok"):
+                try:
+                    final_state = (
+                        (approach_run.get("result") or {}).get("final_state")
+                        or {}
+                    )
+                    endpoint_comparison = _compare_selected_endpoint(
+                        approach_plan, final_state
+                    )
+                    if is_bay03_target:
+                        actual_endpoint = endpoint_from_pose(
+                            target=feasibility_target,
+                            x=final_state["x"],
+                            y=final_state["y"],
+                            yaw_rad=math.radians(final_state["yaw"]),
+                        )
+                        endpoint_check = evaluate_approach_endpoint(
+                            actual_endpoint,
+                            target=feasibility_target,
+                            task_id=TASK_ID,
+                            max_alignment_rounds=4,
+                        )
+                        endpoint_check_meta = endpoint_check.to_metadata()
+                        entry_ok = endpoint_check.ok
+                        entry_reasons = list(endpoint_check.reasons)
+                        alignment_status = endpoint_check.alignment_status
+                        alignment_start = endpoint_check.alignment_start
+                    else:
+                        footprint = _staging_footprint_check(
+                            final_state["x"],
+                            final_state["y"],
+                            final_state["yaw"],
+                        )
+                        entry_ok = bool(
+                            footprint["outside_bay11"]
+                            and footprint["outside_bay03"]
+                        )
+                        entry_reasons = (
+                            []
+                            if entry_ok
+                            else ["staging_footprint_inside_painted_bay"]
+                        )
+                        endpoint_check_meta = {
+                            "schema": "vln.cap12_03_05_03a.staging_stop_check.v1",
+                            "ok": entry_ok,
+                            "reasons": entry_reasons,
+                            "footprint": footprint,
+                            "entry_feasibility": "NOT_EVALUATED_GATE_A",
+                            "alignment": {
+                                "status": "NOT_EVALUATED_GATE_A",
+                                "phase": None,
+                                "prediction_source": "declared_staging_endpoint",
+                                "start_measurement": {},
+                            },
+                        }
+                        alignment_status = "NOT_EVALUATED_GATE_A"
+                        alignment_start = {}
+                except (KeyError, TypeError, ValueError) as error:
+                    approach_run["ok"] = False
+                    approach_failure = (
+                        "approach endpoint evaluation failed: "
+                        f"{type(error).__name__}: {error}"
+                    )
+                else:
+                    session01._write_json(
+                        approach_dir / "approach_endpoint_check.json",
+                        endpoint_check_meta,
+                    )
+                    session01._write_json(
+                        approach_dir / "approach_endpoint_verification.json",
+                        endpoint_comparison,
+                    )
+                    approach_run["endpoint_plan"] = approach_plan.to_metadata()
+                    approach_run["endpoint_feasibility"] = endpoint_check_meta
+                    approach_run["endpoint_verification"] = endpoint_comparison
+                    if not endpoint_comparison["terminal_pose_reached"]:
+                        approach_run["ok"] = False
+                        approach_run["terminal_failure_code"] = (
+                            endpoint_comparison["terminal_failure_code"]
+                        )
+                        approach_failure = (
+                            f"{endpoint_comparison['terminal_failure_code']}: "
+                            "real CARLA stop did not satisfy the selected "
+                            "endpoint ("
+                            f"position_error="
+                            f"{endpoint_comparison['errors']['position_error_m']} m, "
+                            f"heading_error="
+                            f"{endpoint_comparison['errors']['heading_error_deg']} deg)"
+                        )
+                    elif not entry_ok:
+                        defer_recovery = (
+                            defer_post_approach_feasibility(
+                                alignment_status, alignment_start
+                            )
+                            if is_bay03_target
+                            else False
+                        )
+                        approach_run["entry_feasibility_failure"] = {
+                            "reasons": entry_reasons,
+                            "alignment_status": alignment_status,
+                            "deferred_to_alignment": defer_recovery,
+                        }
+                        if defer_recovery:
+                            # The Approach terminal pose is inside the declared
+                            # Alignment envelope. Alignment will re-measure and
+                            # must establish Entry feasibility before Entry is
+                            # authorized; preserve the original failure here.
+                            approach_run["entry_feasibility_deferred"] = True
+                        else:
+                            approach_run["ok"] = False
+                            approach_run["terminal_failure_code"] = (
+                                TerminalFailureCode.TERMINAL_ENTRY_FEASIBILITY_FAILED
+                            )
+                            approach_failure = (
+                                "approach endpoint is not Entry-feasible and "
+                                "cannot be deferred to Alignment: "
+                                + ", ".join(entry_reasons)
+                            )
         run_state["approach"] = approach_run
-        if not approach_run.get("ok"):
-            run_state["failure"] = "live approach did not reach park_entry"
+        if approach_failure is not None or not approach_run.get("ok"):
+            terminal_failure_code = approach_run.get("terminal_failure_code")
+            approach_failure = approach_failure or approach_run.get(
+                "failure_reason"
+            )
+            if approach_failure is None and terminal_failure_code:
+                approach_failure = (
+                    f"{terminal_failure_code}: approach did not reach the "
+                    "selected endpoint"
+                )
+            run_state["failure"] = (
+                approach_failure or "live approach did not reach park_entry"
+            )
             state["stage_results"]["APPROACH"] = {
                 "ok": False,
                 "result": approach_run.get("result"),
+                "terminal_failure_code": terminal_failure_code,
+                "approach_endpoint_plan": approach_plan.to_metadata(),
+                "approach_endpoint_feasibility": approach_run.get(
+                    "endpoint_feasibility"
+                ),
+                "approach_endpoint_verification": approach_run.get(
+                    "endpoint_verification"
+                ),
             }
             _set_stage(
                 "APPROACH",
@@ -2312,12 +2959,30 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "target_approach_verdict": approach_result.get(
                 "target_approach_verdict"
             ),
+            "endpoint_plan": approach_run.get("endpoint_plan"),
+            "endpoint_feasibility": approach_run.get("endpoint_feasibility"),
+            "endpoint_verification": approach_run.get("endpoint_verification"),
+            "entry_feasibility_failure": approach_run.get(
+                "entry_feasibility_failure"
+            ),
+            "entry_feasibility_deferred": approach_run.get(
+                "entry_feasibility_deferred", False
+            ),
         }
         state["stage_results"]["APPROACH"] = {
             "ok": True,
             "final_state": approach_result.get("final_state"),
             "target_approach_verdict": approach_result.get(
                 "target_approach_verdict"
+            ),
+            "endpoint_plan": approach_run.get("endpoint_plan"),
+            "endpoint_feasibility": approach_run.get("endpoint_feasibility"),
+            "endpoint_verification": approach_run.get("endpoint_verification"),
+            "entry_feasibility_failure": approach_run.get(
+                "entry_feasibility_failure"
+            ),
+            "entry_feasibility_deferred": approach_run.get(
+                "entry_feasibility_deferred", False
             ),
         }
         _set_stage(
@@ -2410,6 +3075,26 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "authorization": entry_authorization.to_metadata(),
             "recovery_used": verification.get("recovery_used"),
         }
+        if args.stop_after_verification:
+            run_state["stop_after_verification"] = True
+            state["stage_results"]["TARGET_VERIFICATION"][
+                "stopped_after_verification"
+            ] = True
+            _set_stage(
+                "TARGET_VERIFICATION",
+                completed=[
+                    "GOAL_UNDERSTANDING",
+                    "TARGET_BINDING",
+                    "APPROACH",
+                    "TARGET_VERIFICATION",
+                ],
+                status="completed",
+                request_id=(
+                    f"{TASK_ID}-stage-target-verification-stop"
+                ),
+                host_client=host_client,
+            )
+            raise _StopAfterVerification()
         _set_stage(
             "ALIGNMENT",
             completed=[
@@ -2545,8 +3230,11 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             else None
         )
     except Exception as error:
-        result["error"] = f"{type(error).__name__}: {error}"
-        result["traceback"] = traceback.format_exc()
+        if isinstance(error, _StopAfterVerification):
+            result["stopped_after_verification"] = True
+        else:
+            result["error"] = f"{type(error).__name__}: {error}"
+            result["traceback"] = traceback.format_exc()
         if not entry_started:
             try:
                 if bridge is not None:
@@ -2572,20 +3260,11 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             and args.session_id
             and not run_state.get("_session_closed")
         ):
-            if result.get("error"):
-                failure_reason = "EXCEPTION"
-            elif state.get("current_stage") == "COMPLETED" and result.get("parking_completed"):
-                failure_reason = "SUCCESS"
-            else:
-                last_stage = state.get("current_stage")
-                stage_result = (state.get("stage_results") or {}).get(last_stage) or {}
-                stage_status = stage_result.get("status")
-                if stage_status == "safe_stop" or stage_status == "blocked":
-                    failure_reason = "SAFETY_STOP"
-                elif run_state.get("failure"):
-                    failure_reason = "FAILURE"
-                else:
-                    failure_reason = "FAILURE"
+            failure_reason = (
+                "VERIFICATION_PASS"
+                if run_state.get("stop_after_verification")
+                else determine_session_close_reason(result, state, run_state)
+            )
             closure = _close_kernel_session(
                 host_client,
                 args.session_id,
@@ -2619,6 +3298,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         if key != "binding"
     }
     result["approach"] = run_state.get("approach")
+    result["approach_endpoint_plan"] = run_state.get("approach_plan")
     result["verification"] = run_state.get("verification")
     result["alignment"] = run_state.get("alignment")
     result["entry"] = run_state.get("entry")
@@ -2664,6 +3344,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     result["status"] = (
         "INVALID_EXPERIMENT_SETUP"
         if result.get("experiment_status") == "INVALID_EXPERIMENT_SETUP"
+        else "VERIFICATION_PASS"
+        if run_state.get("stop_after_verification")
         else "FAIL"
         if result["parking_completed"]
         and (result.get("session_closure") or {}).get("close_required")

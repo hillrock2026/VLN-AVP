@@ -1,0 +1,680 @@
+(base) gaosong@gaosong-NULL:~$ cd /home/gaosong/Agentic_Program/VLN-AVP || exit 1
+
+printf '\n===== VLN-AVP LOCATION =====\n'
+pwd
+
+printf '\n===== VLN-AVP GIT ROOT =====\n'
+git rev-parse --show-toplevel
+
+printf '\n===== VLN-AVP BRANCH / HEAD =====\n'
+git branch --show-current
+git rev-parse HEAD
+git status --short --branch
+
+printf '\n===== VLN-AVP CHANGE SUMMARY =====\n'
+git diff --stat
+git diff --cached --stat
+
+printf '\n===== VLN-AVP UNTRACKED FILES =====\n'
+git ls-files --others --exclude-standard
+
+printf '\n===== AGENT-KERNEL DIRECTORY =====\n'
+if test -d Agent-Kernel; then
+    ls -ld Agent-Kernel
+git ls-files --stage -- Agent-Kernel====\n'd\n'el
+
+===== VLN-AVP LOCATION =====
+/home/gaosong/Agentic_Program/VLN-AVP
+
+===== VLN-AVP GIT ROOT =====
+/home/gaosong/Agentic_Program/VLN-AVP
+
+===== VLN-AVP BRANCH / HEAD =====
+main
+a9ef90ae01c35a0f1e86e44983fc6c27a51c1303
+## main...origin/main
+ M .gitignore
+ M pyproject.toml
+ M runtime_host/kernel_host.cpp
+ M src/vln/client/__init__.py
+ M src/vln/client/host_client.py
+ M src/vln/ipc/errors.py
+ M tests/integration/test_kernel_host.py
+ M tests/vln/test_ipc_client.py
+?? Agent-Kernel/
+?? docs/AGENT_KERNEL_SNAPSHOT.md
+?? "docs/M1-03A \342\200\224 VLN-AVP Read-Only Investigation & Interface Baseline Audit whole process.txt"
+?? "docs/M1-03A \342\200\224 VLN-AVP Read-Only Investigation & Interface Baseline.txt"
+?? "docs/M1-04A \342\200\224 VLN-AVP \344\270\216 Agent-Kernel \346\234\254\345\234\260\345\217\252\350\257\273\350\260\203\346\237\245\346\212\245\345\221\212.txt"
+?? docs/M1-05C3A_READ_ONLY_REPORT.txt
+?? "docs/M1-05C3B-02A \344\276\235\350\265\226\351\224\201\345\256\232\346\226\271\346\241\210\345\207\206\345\244\207\344\270\216\345\256\230\346\226\271\345\205\274\345\256\271\346\200\247\350\257\201\346\215\256\346\240\270\346\237\245\346\212\245\345\221\212.txt"
+?? "docs/M1-05C3B-02A \347\213\254\347\253\213\350\257\204\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+?? "docs/M1-05C3B-03-EXEC-PREP \351\222\210\345\257\271\346\200\247\347\213\254\347\253\213\345\244\215\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+?? docs/M1-05C3B-03-EXEC-PREP.txt
+?? "docs/M1-05C3B-03-RISK-AUDIT \346\212\245\345\221\212.txt"
+?? "docs/M1-05C3B-03-RISK-AUDIT \347\213\254\347\253\213\345\244\215\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+?? "docs/M1-VLN-MODEL-03A \345\217\252\350\257\273\350\260\203\346\237\245\346\212\245\345\221\212.txt"
+?? "docs/M1-VLN-MODEL-03A-R1 \344\277\256\350\256\242\350\256\260\345\275\225.txt"
+?? "docs/M1-VLN-MODEL-03B-EXEC-PREP \346\211\247\350\241\214\345\207\206\345\244\207\346\212\245\345\221\212.txt"
+?? "docs/M1-VLN-MODEL-04A-R1 \342\200\224 \344\277\256\350\256\242\344\272\244\344\273\230.txt"
+?? "docs/M1-VLN-MODEL-04A-R1-R2 \351\200\232\351\201\223\345\256\211\345\205\250\344\277\256\350\256\242\346\226\207\346\234\254.txt"
+?? docs/M1-VLN-MODEL-04A_READ_ONLY_PREP_REPORT.md
+?? "docs/M1-VLN-MODEL-04B0-REVIEW \342\200\224 \347\213\254\347\253\213\345\237\272\347\272\277\350\257\201\346\215\256\345\244\215\345\256\241\347\273\223\350\256\272.txt"
+?? docs/MODEL_OUTPUT_CONTRACT.md
+?? docs/decisions/
+?? src/vln/client/request_builder.py
+?? src/vln/intent/
+?? src/vln/observation.py
+?? src/vln/pipeline.py
+?? src/vln/vlm/
+?? tests/vln/test_intent.py
+?? tests/vln/test_model_output.py
+?? tests/vln/test_observation.py
+?? tests/vln/test_pipeline.py
+?? tests/vln/test_request_builder.py
+?? tests/vln/test_vlm_model_client.py
+?? tests/vln/test_zdtaichu_client.py
+
+===== VLN-AVP CHANGE SUMMARY =====
+ .gitignore                            |   9 +-
+ pyproject.toml                        |   2 +-
+ runtime_host/kernel_host.cpp          | 123 ++++++++-
+ src/vln/client/__init__.py            |   7 +-
+ src/vln/client/host_client.py         |  42 ++-
+ src/vln/ipc/errors.py                 |  12 +
+ tests/integration/test_kernel_host.py | 505 +++++++++++++++++++++++++++++++++-
+ tests/vln/test_ipc_client.py          |  76 +++++
+ 8 files changed, 763 insertions(+), 13 deletions(-)
+
+===== VLN-AVP UNTRACKED FILES =====
+Agent-Kernel/.clang-format
+Agent-Kernel/.clang-tidy
+Agent-Kernel/.github/README.md
+Agent-Kernel/.github/workflows/build.yml
+Agent-Kernel/.github/workflows/release.yml
+Agent-Kernel/.github/workflows/review.yml
+Agent-Kernel/.github/workflows/test.yml
+Agent-Kernel/.gitignore
+Agent-Kernel/Agent-Kernel-Production-Readiness-Development-Program-Plan.md
+Agent-Kernel/CHANGELOG.md
+Agent-Kernel/CMakeLists.txt
+Agent-Kernel/Current-Repository-Map.md
+Agent-Kernel/README.md
+Agent-Kernel/cmake/CMakeLists.txt
+Agent-Kernel/cmake/Config.cmake.in
+Agent-Kernel/docs/README.md
+Agent-Kernel/docs/architecture/.gitkeep
+"Agent-Kernel/docs/architecture/ADD0001 \342\200\224 Lifecycle Authority Design.txt"
+Agent-Kernel/docs/architecture/AK0011-Kernel-Domain-Model.md
+Agent-Kernel/docs/architecture/AK0012-Kernel-Foundation-Layer.md
+Agent-Kernel/docs/architecture/AK0013-Workflow-Topology-Model.md
+Agent-Kernel/docs/architecture/AK0014-Session-Specification.md
+Agent-Kernel/docs/architecture/AK0015-Workflow-Specification.md
+Agent-Kernel/docs/architecture/AK0016-Task-Specification.md
+Agent-Kernel/docs/architecture/AK0021-Runtime-Scheduler-Specification.md
+Agent-Kernel/docs/architecture/AK0022-Runtime-Executor-Specification.md
+Agent-Kernel/docs/architecture/AK0023-Capability-Resolution-Specification.md
+Agent-Kernel/docs/architecture/AK0030-Runtime-Architecture-Specification.md
+Agent-Kernel/docs/architecture/CR-001A-Core-Domain-Architecture-Resolution.md
+Agent-Kernel/docs/architecture/P0R0006-Runtime-Integration.md
+Agent-Kernel/examples/CMakeLists.txt
+Agent-Kernel/include/agent_kernel/Summary.md
+Agent-Kernel/include/agent_kernel/agent/agent.hpp
+Agent-Kernel/include/agent_kernel/agent/agent_identity.hpp
+Agent-Kernel/include/agent_kernel/agent/agent_state.hpp
+Agent-Kernel/include/agent_kernel/agent/coordination/agent_coordination_service.hpp
+Agent-Kernel/include/agent_kernel/agent/coordination/i_context_contract.hpp
+Agent-Kernel/include/agent_kernel/agent/coordination/i_memory_contract.hpp
+Agent-Kernel/include/agent_kernel/agent/coordination/i_planner_contract.hpp
+Agent-Kernel/include/agent_kernel/agent/coordination/i_tool_contract.hpp
+Agent-Kernel/include/agent_kernel/agent/coordination/subsystem_contract.hpp
+Agent-Kernel/include/agent_kernel/agent/execution/completion_evaluation.hpp
+Agent-Kernel/include/agent_kernel/agent/execution/execution_composition.hpp
+Agent-Kernel/include/agent_kernel/agent/execution/execution_objective.hpp
+Agent-Kernel/include/agent_kernel/agent/execution/execution_supervision.hpp
+Agent-Kernel/include/agent_kernel/agent/extension/agent_extension_boundary.hpp
+Agent-Kernel/include/agent_kernel/agent/runtime/runtime_interaction_port.hpp
+Agent-Kernel/include/agent_kernel/agent/runtime/runtime_invocation_request.hpp
+Agent-Kernel/include/agent_kernel/agent/runtime/runtime_observation.hpp
+Agent-Kernel/include/agent_kernel/agent/runtime/runtime_submission_result.hpp
+Agent-Kernel/include/agent_kernel/agent/validation/agent_boundary_validator.hpp
+Agent-Kernel/include/agent_kernel/agent_continuation/agent_continuation_composition.hpp
+Agent-Kernel/include/agent_kernel/agent_model/agent_model_binding.hpp
+Agent-Kernel/include/agent_kernel/agent_model/agent_model_host.hpp
+Agent-Kernel/include/agent_kernel/agent_planner/agent_planner_binding.hpp
+Agent-Kernel/include/agent_kernel/agent_planner/agent_planner_host.hpp
+Agent-Kernel/include/agent_kernel/agent_prompt/agent_prompt_binding.hpp
+Agent-Kernel/include/agent_kernel/agent_prompt/agent_prompt_host.hpp
+Agent-Kernel/include/agent_kernel/agent_tool/agent_tool_binding.hpp
+Agent-Kernel/include/agent_kernel/agent_tool/agent_tool_host.hpp
+Agent-Kernel/include/agent_kernel/context/context.hpp
+Agent-Kernel/include/agent_kernel/context/context_agent_contract.hpp
+Agent-Kernel/include/agent_kernel/context/context_boundary_validator.hpp
+Agent-Kernel/include/agent_kernel/context/context_extensions.hpp
+Agent-Kernel/include/agent_kernel/context/context_identity.hpp
+Agent-Kernel/include/agent_kernel/context/context_lifecycle.hpp
+Agent-Kernel/include/agent_kernel/context/context_objects.hpp
+Agent-Kernel/include/agent_kernel/context/context_operational_state.hpp
+Agent-Kernel/include/agent_kernel/context/context_result.hpp
+Agent-Kernel/include/agent_kernel/context/context_services.hpp
+Agent-Kernel/include/agent_kernel/context/context_state.hpp
+Agent-Kernel/include/agent_kernel/context/context_store.hpp
+Agent-Kernel/include/agent_kernel/executor/execution_context.hpp
+Agent-Kernel/include/agent_kernel/executor/execution_request.hpp
+Agent-Kernel/include/agent_kernel/executor/execution_result.hpp
+Agent-Kernel/include/agent_kernel/executor/executor_configuration.hpp
+Agent-Kernel/include/agent_kernel/executor/i_executor.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_contracts.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_diagnostics.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_handle.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_identity.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_lifecycle.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_metadata.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_object.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_observer.hpp
+Agent-Kernel/include/agent_kernel/foundation/kernel_registry.hpp
+Agent-Kernel/include/agent_kernel/fwa/first_working_agent_composition.hpp
+Agent-Kernel/include/agent_kernel/fwa/first_working_agent_configuration.hpp
+Agent-Kernel/include/agent_kernel/fwa/model_action.hpp
+Agent-Kernel/include/agent_kernel/memory/memory.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_agent_contract.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_boundary_validator.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_extensions.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_identity.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_lifecycle.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_objects.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_operational_state.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_provider.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_result.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_services.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_state.hpp
+Agent-Kernel/include/agent_kernel/memory/memory_store.hpp
+Agent-Kernel/include/agent_kernel/model/model.hpp
+Agent-Kernel/include/agent_kernel/model/model_identity.hpp
+Agent-Kernel/include/agent_kernel/model/model_input.hpp
+Agent-Kernel/include/agent_kernel/model/model_result.hpp
+Agent-Kernel/include/agent_kernel/model/model_state.hpp
+Agent-Kernel/include/agent_kernel/model_to_runtime/model_result_interpreter.hpp
+Agent-Kernel/include/agent_kernel/model_to_runtime/model_to_runtime_decision_composition.hpp
+Agent-Kernel/include/agent_kernel/object_id.hpp
+Agent-Kernel/include/agent_kernel/planner/planner.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_boundary_validator.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_contracts.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_extensions.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_identity.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_metadata.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_result.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_services.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_session.hpp
+Agent-Kernel/include/agent_kernel/planner/planner_state.hpp
+Agent-Kernel/include/agent_kernel/planner/planning_artifact.hpp
+Agent-Kernel/include/agent_kernel/planner/planning_engine.hpp
+Agent-Kernel/include/agent_kernel/planner/planning_request.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_binding.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_definition.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_identity.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_request.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_result.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_section.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_services.hpp
+Agent-Kernel/include/agent_kernel/prompt/prompt_variable.hpp
+Agent-Kernel/include/agent_kernel/relationship.hpp
+Agent-Kernel/include/agent_kernel/runtime/capability/capability_identifier.hpp
+Agent-Kernel/include/agent_kernel/runtime/capability/capability_resolution_result.hpp
+Agent-Kernel/include/agent_kernel/runtime/capability/execution_binding.hpp
+Agent-Kernel/include/agent_kernel/runtime/capability/i_capability_resolver.hpp
+Agent-Kernel/include/agent_kernel/runtime_backed_agent/runtime_backed_execution_composition.hpp
+Agent-Kernel/include/agent_kernel/runtime_integration/runtime_execution_authority.hpp
+Agent-Kernel/include/agent_kernel/runtime_integration/runtime_public_api_adapter.hpp
+Agent-Kernel/include/agent_kernel/scheduler/i_scheduler.hpp
+Agent-Kernel/include/agent_kernel/scheduler/scheduler_configuration.hpp
+Agent-Kernel/include/agent_kernel/scheduler/scheduling_policy.hpp
+Agent-Kernel/include/agent_kernel/session.hpp
+Agent-Kernel/include/agent_kernel/session/session_builder.hpp
+Agent-Kernel/include/agent_kernel/session/session_configuration.hpp
+Agent-Kernel/include/agent_kernel/session/workflow_registry.hpp
+Agent-Kernel/include/agent_kernel/state.hpp
+Agent-Kernel/include/agent_kernel/task.hpp
+Agent-Kernel/include/agent_kernel/task/task_builder.hpp
+Agent-Kernel/include/agent_kernel/task/task_contract.hpp
+Agent-Kernel/include/agent_kernel/task/task_dependency.hpp
+Agent-Kernel/include/agent_kernel/task/task_execution_descriptor.hpp
+Agent-Kernel/include/agent_kernel/tool/capability_contract.hpp
+Agent-Kernel/include/agent_kernel/tool/i_tool_extension.hpp
+Agent-Kernel/include/agent_kernel/tool/i_tool_provider.hpp
+Agent-Kernel/include/agent_kernel/tool/tool.hpp
+Agent-Kernel/include/agent_kernel/tool/tool_capability.hpp
+Agent-Kernel/include/agent_kernel/tool/tool_identity.hpp
+Agent-Kernel/include/agent_kernel/tool/tool_result.hpp
+Agent-Kernel/include/agent_kernel/tool/tool_services.hpp
+Agent-Kernel/include/agent_kernel/tool/tool_state.hpp
+Agent-Kernel/include/agent_kernel/workflow.hpp
+Agent-Kernel/include/agent_kernel/workflow/graph_algorithms.hpp
+Agent-Kernel/include/agent_kernel/workflow/graph_edge.hpp
+Agent-Kernel/include/agent_kernel/workflow/graph_node.hpp
+Agent-Kernel/include/agent_kernel/workflow/task_registry.hpp
+Agent-Kernel/include/agent_kernel/workflow/workflow_builder.hpp
+Agent-Kernel/include/agent_kernel/workflow/workflow_configuration.hpp
+Agent-Kernel/include/agent_kernel/workflow/workflow_graph.hpp
+Agent-Kernel/include/ak/version.hpp
+Agent-Kernel/runtime/CMakeLists.txt
+Agent-Kernel/runtime/demo/walking_skeleton_demo.cpp
+Agent-Kernel/runtime/include/capability_binding.h
+Agent-Kernel/runtime/include/capability_resolver.h
+Agent-Kernel/runtime/include/event_bus.h
+Agent-Kernel/runtime/include/runtime.h
+Agent-Kernel/runtime/include/runtime_configuration.h
+Agent-Kernel/runtime/include/runtime_event.h
+Agent-Kernel/runtime/include/runtime_executor.h
+Agent-Kernel/runtime/include/runtime_lifecycle_manager.h
+Agent-Kernel/runtime/include/runtime_scheduler.h
+Agent-Kernel/runtime/include/runtime_state_machine.h
+Agent-Kernel/runtime/src/capability_resolver.cpp
+Agent-Kernel/runtime/src/event_bus.cpp
+Agent-Kernel/runtime/src/runtime.cpp
+Agent-Kernel/runtime/src/runtime_configuration.cpp
+Agent-Kernel/runtime/src/runtime_event.cpp
+Agent-Kernel/runtime/src/runtime_executor.cpp
+Agent-Kernel/runtime/src/runtime_lifecycle_manager.cpp
+Agent-Kernel/runtime/src/runtime_scheduler.cpp
+Agent-Kernel/runtime/src/runtime_state_machine.cpp
+Agent-Kernel/runtime/tests/CMakeLists.txt
+Agent-Kernel/runtime/tests/capability_resolver_test.cpp
+Agent-Kernel/runtime/tests/event_bus_test.cpp
+Agent-Kernel/runtime/tests/runtime_executor_test.cpp
+Agent-Kernel/runtime/tests/runtime_integration_test.cpp
+Agent-Kernel/runtime/tests/runtime_lifecycle_test.cpp
+Agent-Kernel/runtime/tests/runtime_scheduler_test.cpp
+Agent-Kernel/runtime/tests/runtime_state_machine_test.cpp
+Agent-Kernel/runtime/tests/runtime_test.cpp
+Agent-Kernel/src/.gitkeep
+Agent-Kernel/src/CMakeLists.txt
+Agent-Kernel/src/agent/CMakeLists.txt
+Agent-Kernel/src/agent/agent.cpp
+Agent-Kernel/src/agent/agent_boundary_validator.cpp
+Agent-Kernel/src/agent/agent_coordination_service.cpp
+Agent-Kernel/src/agent/agent_extension_boundary.cpp
+Agent-Kernel/src/agent/agent_state.cpp
+Agent-Kernel/src/agent/composition/CMakeLists.txt
+Agent-Kernel/src/agent/composition/first_working_agent_composition.cpp
+Agent-Kernel/src/agent/execution_composition.cpp
+Agent-Kernel/src/agent_continuation/CMakeLists.txt
+Agent-Kernel/src/agent_continuation/agent_continuation_composition.cpp
+Agent-Kernel/src/agent_model/CMakeLists.txt
+Agent-Kernel/src/agent_model/agent_model_binding.cpp
+Agent-Kernel/src/agent_model/agent_model_host.cpp
+Agent-Kernel/src/agent_planner/CMakeLists.txt
+Agent-Kernel/src/agent_planner/agent_planner_binding.cpp
+Agent-Kernel/src/agent_planner/agent_planner_host.cpp
+Agent-Kernel/src/agent_prompt/CMakeLists.txt
+Agent-Kernel/src/agent_prompt/agent_prompt_binding.cpp
+Agent-Kernel/src/agent_prompt/agent_prompt_host.cpp
+Agent-Kernel/src/agent_tool/CMakeLists.txt
+Agent-Kernel/src/agent_tool/agent_tool_binding.cpp
+Agent-Kernel/src/agent_tool/agent_tool_host.cpp
+Agent-Kernel/src/context/CMakeLists.txt
+Agent-Kernel/src/context/context.cpp
+Agent-Kernel/src/context/context_agent_contract.cpp
+Agent-Kernel/src/context/context_boundary_validator.cpp
+Agent-Kernel/src/context/context_extensions.cpp
+Agent-Kernel/src/context/context_lifecycle.cpp
+Agent-Kernel/src/context/context_objects.cpp
+Agent-Kernel/src/context/context_operational_state.cpp
+Agent-Kernel/src/context/context_services.cpp
+Agent-Kernel/src/context/context_state.cpp
+Agent-Kernel/src/foundation/CMakeLists.txt
+Agent-Kernel/src/foundation/kernel_observer.cpp
+Agent-Kernel/src/graph_algorithms.cpp
+Agent-Kernel/src/graph_edge.cpp
+Agent-Kernel/src/graph_node.cpp
+Agent-Kernel/src/memory/CMakeLists.txt
+Agent-Kernel/src/memory/memory.cpp
+Agent-Kernel/src/memory/memory_agent_contract.cpp
+Agent-Kernel/src/memory/memory_boundary_validator.cpp
+Agent-Kernel/src/memory/memory_extensions.cpp
+Agent-Kernel/src/memory/memory_lifecycle.cpp
+Agent-Kernel/src/memory/memory_objects.cpp
+Agent-Kernel/src/memory/memory_operational_state.cpp
+Agent-Kernel/src/memory/memory_provider.cpp
+Agent-Kernel/src/memory/memory_services.cpp
+Agent-Kernel/src/memory/memory_state.cpp
+Agent-Kernel/src/model/CMakeLists.txt
+Agent-Kernel/src/model/model_identity.cpp
+Agent-Kernel/src/model/model_input.cpp
+Agent-Kernel/src/model/model_result.cpp
+Agent-Kernel/src/model/model_state.cpp
+Agent-Kernel/src/model_to_runtime/CMakeLists.txt
+Agent-Kernel/src/model_to_runtime/model_result_interpreter.cpp
+Agent-Kernel/src/model_to_runtime/model_to_runtime_decision_composition.cpp
+Agent-Kernel/src/object_id.cpp
+Agent-Kernel/src/planner/CMakeLists.txt
+Agent-Kernel/src/planner/planner.cpp
+Agent-Kernel/src/planner/planner_boundary_validator.cpp
+Agent-Kernel/src/planner/planner_contracts.cpp
+Agent-Kernel/src/planner/planner_extensions.cpp
+Agent-Kernel/src/planner/planner_services.cpp
+Agent-Kernel/src/planner/planner_session.cpp
+Agent-Kernel/src/planner/planner_state.cpp
+Agent-Kernel/src/planner/planning_artifact.cpp
+Agent-Kernel/src/planner/planning_engine.cpp
+Agent-Kernel/src/prompt/CMakeLists.txt
+Agent-Kernel/src/prompt/prompt.cpp
+Agent-Kernel/src/runtime_backed_agent/CMakeLists.txt
+Agent-Kernel/src/runtime_backed_agent/runtime_backed_execution_composition.cpp
+Agent-Kernel/src/runtime_integration/CMakeLists.txt
+Agent-Kernel/src/runtime_integration/runtime_public_api_adapter.cpp
+Agent-Kernel/src/session.cpp
+Agent-Kernel/src/session_builder.cpp
+Agent-Kernel/src/state.cpp
+Agent-Kernel/src/task.cpp
+Agent-Kernel/src/task_registry.cpp
+Agent-Kernel/src/tool/CMakeLists.txt
+Agent-Kernel/src/tool/tool.cpp
+Agent-Kernel/src/workflow.cpp
+Agent-Kernel/src/workflow_graph.cpp
+Agent-Kernel/src/workflow_registry.cpp
+Agent-Kernel/standards/EngineeringStandards.md
+Agent-Kernel/standards/README.md
+Agent-Kernel/tests/CMakeLists.txt
+Agent-Kernel/tests/agent/CMakeLists.txt
+Agent-Kernel/tests/agent/agent_identity_test.cpp
+Agent-Kernel/tests/agent/agent_lifecycle_test.cpp
+Agent-Kernel/tests/agent/agent_state_test.cpp
+Agent-Kernel/tests/agent/boundary_validator_test.cpp
+Agent-Kernel/tests/agent/check_agent_boundaries.cmake
+Agent-Kernel/tests/agent/coordination_test.cpp
+Agent-Kernel/tests/agent/execution_composition_test.cpp
+Agent-Kernel/tests/agent/execution_objective_test.cpp
+Agent-Kernel/tests/agent/extension_boundary_test.cpp
+Agent-Kernel/tests/agent/ownership_dependency_test.cpp
+Agent-Kernel/tests/agent/runtime_isolation_test.cpp
+Agent-Kernel/tests/agent/test_doubles.hpp
+Agent-Kernel/tests/agent_continuation/CMakeLists.txt
+Agent-Kernel/tests/agent_continuation/agent_continuation_composition_test.cpp
+Agent-Kernel/tests/agent_continuation/check_agent_continuation_boundaries.cmake
+Agent-Kernel/tests/agent_model/CMakeLists.txt
+Agent-Kernel/tests/agent_model/agent_model_binding_test.cpp
+Agent-Kernel/tests/agent_model/agent_model_host_test.cpp
+Agent-Kernel/tests/agent_model/agent_model_integration_test.cpp
+Agent-Kernel/tests/agent_model/check_agent_model_boundaries.cmake
+Agent-Kernel/tests/agent_planner/CMakeLists.txt
+Agent-Kernel/tests/agent_planner/agent_planner_binding_test.cpp
+Agent-Kernel/tests/agent_planner/agent_planner_host_test.cpp
+Agent-Kernel/tests/agent_planner/check_agent_planner_boundaries.cmake
+Agent-Kernel/tests/agent_planner/integration_test.cpp
+Agent-Kernel/tests/agent_prompt/CMakeLists.txt
+Agent-Kernel/tests/agent_prompt/agent_prompt_binding_test.cpp
+Agent-Kernel/tests/agent_prompt/agent_prompt_host_test.cpp
+Agent-Kernel/tests/agent_prompt/agent_prompt_integration_test.cpp
+Agent-Kernel/tests/agent_prompt/check_agent_prompt_boundaries.cmake
+Agent-Kernel/tests/agent_tool/CMakeLists.txt
+Agent-Kernel/tests/agent_tool/agent_tool_binding_test.cpp
+Agent-Kernel/tests/agent_tool/agent_tool_integration_test.cpp
+Agent-Kernel/tests/agent_tool/baseline_coordination/agent_coordination_service.hpp
+Agent-Kernel/tests/agent_tool/baseline_coordination/i_context_contract.hpp
+Agent-Kernel/tests/agent_tool/baseline_coordination/i_memory_contract.hpp
+Agent-Kernel/tests/agent_tool/baseline_coordination/i_planner_contract.hpp
+Agent-Kernel/tests/agent_tool/baseline_coordination/i_tool_contract.hpp
+Agent-Kernel/tests/agent_tool/baseline_coordination/subsystem_contract.hpp
+Agent-Kernel/tests/agent_tool/check_agent_tool_boundaries.cmake
+Agent-Kernel/tests/benchmark/.gitkeep
+Agent-Kernel/tests/context/CMakeLists.txt
+Agent-Kernel/tests/context/check_context_boundaries.cmake
+Agent-Kernel/tests/context/context_agent_contract_test.cpp
+Agent-Kernel/tests/context/context_boundary_validator_test.cpp
+Agent-Kernel/tests/context/context_extensions_test.cpp
+Agent-Kernel/tests/context/context_identity_test.cpp
+Agent-Kernel/tests/context/context_lifecycle_test.cpp
+Agent-Kernel/tests/context/context_objects_test.cpp
+Agent-Kernel/tests/context/context_runtime_isolation_test.cpp
+Agent-Kernel/tests/context/context_services_test.cpp
+Agent-Kernel/tests/context/context_state_test.cpp
+Agent-Kernel/tests/context/foundation_reuse_test.cpp
+Agent-Kernel/tests/context/ownership_dependency_test.cpp
+Agent-Kernel/tests/context/test_doubles.hpp
+Agent-Kernel/tests/first_working_agent/CMakeLists.txt
+Agent-Kernel/tests/first_working_agent/check_first_working_agent_boundaries.cmake
+Agent-Kernel/tests/first_working_agent/deterministic_test_executor.hpp
+Agent-Kernel/tests/first_working_agent/deterministic_test_model.hpp
+Agent-Kernel/tests/first_working_agent/deterministic_test_provider.hpp
+Agent-Kernel/tests/first_working_agent/first_working_agent_integration_test.cpp
+Agent-Kernel/tests/first_working_agent/model_action_test.cpp
+Agent-Kernel/tests/foundation/CMakeLists.txt
+Agent-Kernel/tests/foundation/check_foundation_boundaries.cmake
+Agent-Kernel/tests/foundation/conformance_test.cpp
+Agent-Kernel/tests/foundation/handle_object_test.cpp
+Agent-Kernel/tests/foundation/identity_test.cpp
+Agent-Kernel/tests/foundation/lifecycle_diagnostics_test.cpp
+Agent-Kernel/tests/foundation/observer_test.cpp
+Agent-Kernel/tests/foundation/registry_test.cpp
+Agent-Kernel/tests/integration/.gitkeep
+Agent-Kernel/tests/memory/CMakeLists.txt
+Agent-Kernel/tests/memory/check_memory_boundaries.cmake
+Agent-Kernel/tests/memory/foundation_reuse_test.cpp
+Agent-Kernel/tests/memory/memory_agent_contract_test.cpp
+Agent-Kernel/tests/memory/memory_boundary_validator_test.cpp
+Agent-Kernel/tests/memory/memory_extensions_test.cpp
+Agent-Kernel/tests/memory/memory_identity_test.cpp
+Agent-Kernel/tests/memory/memory_lifecycle_test.cpp
+Agent-Kernel/tests/memory/memory_objects_test.cpp
+Agent-Kernel/tests/memory/memory_provider_test.cpp
+Agent-Kernel/tests/memory/memory_runtime_isolation_test.cpp
+Agent-Kernel/tests/memory/memory_services_test.cpp
+Agent-Kernel/tests/memory/memory_state_test.cpp
+Agent-Kernel/tests/memory/ownership_dependency_test.cpp
+Agent-Kernel/tests/memory/test_doubles.hpp
+Agent-Kernel/tests/model/CMakeLists.txt
+Agent-Kernel/tests/model/check_model_boundaries.cmake
+Agent-Kernel/tests/model/deterministic_model.hpp
+Agent-Kernel/tests/model/deterministic_model_test.cpp
+Agent-Kernel/tests/model/model_boundary_test.cpp
+Agent-Kernel/tests/model/model_identity_test.cpp
+Agent-Kernel/tests/model/model_input_test.cpp
+Agent-Kernel/tests/model/model_result_test.cpp
+Agent-Kernel/tests/model/model_state_test.cpp
+Agent-Kernel/tests/model_to_runtime/CMakeLists.txt
+Agent-Kernel/tests/model_to_runtime/check_model_to_runtime_boundaries.cmake
+Agent-Kernel/tests/model_to_runtime/model_to_runtime_composition_test.cpp
+Agent-Kernel/tests/planner/CMakeLists.txt
+Agent-Kernel/tests/planner/check_planner_boundaries.cmake
+Agent-Kernel/tests/planner/planner_artifact_test.cpp
+Agent-Kernel/tests/planner/planner_boundary_validator_test.cpp
+Agent-Kernel/tests/planner/planner_exactly_once_test.cpp
+Agent-Kernel/tests/planner/planner_exchange_test.cpp
+Agent-Kernel/tests/planner/planner_extension_test.cpp
+Agent-Kernel/tests/planner/planner_foundation_reuse_test.cpp
+Agent-Kernel/tests/planner/planner_identity_test.cpp
+Agent-Kernel/tests/planner/planner_lifecycle_test.cpp
+Agent-Kernel/tests/planner/planner_runtime_isolation_test.cpp
+Agent-Kernel/tests/planner/planner_session_test.cpp
+Agent-Kernel/tests/planner/planner_state_test.cpp
+Agent-Kernel/tests/planner/planner_termination_test.cpp
+Agent-Kernel/tests/planner/test_doubles.hpp
+Agent-Kernel/tests/prompt/CMakeLists.txt
+Agent-Kernel/tests/prompt/check_prompt_boundaries.cmake
+Agent-Kernel/tests/prompt/prompt_assembly_test.cpp
+Agent-Kernel/tests/prompt/prompt_binding_test.cpp
+Agent-Kernel/tests/prompt/prompt_boundary_test.cpp
+Agent-Kernel/tests/prompt/prompt_concurrency_test.cpp
+Agent-Kernel/tests/prompt/prompt_definition_test.cpp
+Agent-Kernel/tests/prompt/prompt_identity_test.cpp
+Agent-Kernel/tests/prompt/prompt_result_test.cpp
+Agent-Kernel/tests/prompt/prompt_section_test.cpp
+Agent-Kernel/tests/prompt/prompt_validation_test.cpp
+Agent-Kernel/tests/prompt/prompt_variable_test.cpp
+Agent-Kernel/tests/regression/.gitkeep
+Agent-Kernel/tests/runtime_backed_agent/CMakeLists.txt
+Agent-Kernel/tests/runtime_backed_agent/check_runtime_backed_agent_boundaries.cmake
+Agent-Kernel/tests/runtime_backed_agent/runtime_backed_agent_composition_test.cpp
+Agent-Kernel/tests/runtime_integration/CMakeLists.txt
+Agent-Kernel/tests/runtime_integration/check_runtime_integration_boundaries.cmake
+Agent-Kernel/tests/runtime_integration/k0_execution_authority_factory_test.cpp
+Agent-Kernel/tests/runtime_integration/runtime_integration_test.cpp
+Agent-Kernel/tests/tool/CMakeLists.txt
+Agent-Kernel/tests/tool/check_tool_boundaries.cmake
+Agent-Kernel/tests/tool/test_doubles.hpp
+Agent-Kernel/tests/tool/tool_capability_test.cpp
+Agent-Kernel/tests/tool/tool_concurrency_test.cpp
+Agent-Kernel/tests/tool/tool_discovery_test.cpp
+Agent-Kernel/tests/tool/tool_extension_test.cpp
+Agent-Kernel/tests/tool/tool_failure_test.cpp
+Agent-Kernel/tests/tool/tool_identity_test.cpp
+Agent-Kernel/tests/tool/tool_lifecycle_test.cpp
+Agent-Kernel/tests/tool/tool_provider_test.cpp
+Agent-Kernel/tests/tool/tool_registration_test.cpp
+Agent-Kernel/tests/tool/tool_runtime_isolation_test.cpp
+Agent-Kernel/tests/tool/tool_services_test.cpp
+Agent-Kernel/tests/tool/tool_state_test.cpp
+Agent-Kernel/tests/unit/.gitkeep
+docs/AGENT_KERNEL_SNAPSHOT.md
+"docs/M1-03A \342\200\224 VLN-AVP Read-Only Investigation & Interface Baseline Audit whole process.txt"
+"docs/M1-03A \342\200\224 VLN-AVP Read-Only Investigation & Interface Baseline.txt"
+"docs/M1-04A \342\200\224 VLN-AVP \344\270\216 Agent-Kernel \346\234\254\345\234\260\345\217\252\350\257\273\350\260\203\346\237\245\346\212\245\345\221\212.txt"
+docs/M1-05C3A_READ_ONLY_REPORT.txt
+"docs/M1-05C3B-02A \344\276\235\350\265\226\351\224\201\345\256\232\346\226\271\346\241\210\345\207\206\345\244\207\344\270\216\345\256\230\346\226\271\345\205\274\345\256\271\346\200\247\350\257\201\346\215\256\346\240\270\346\237\245\346\212\245\345\221\212.txt"
+"docs/M1-05C3B-02A \347\213\254\347\253\213\350\257\204\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+"docs/M1-05C3B-03-EXEC-PREP \351\222\210\345\257\271\346\200\247\347\213\254\347\253\213\345\244\215\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+docs/M1-05C3B-03-EXEC-PREP.txt
+"docs/M1-05C3B-03-RISK-AUDIT \346\212\245\345\221\212.txt"
+"docs/M1-05C3B-03-RISK-AUDIT \347\213\254\347\253\213\345\244\215\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+"docs/M1-VLN-MODEL-03A \345\217\252\350\257\273\350\260\203\346\237\245\346\212\245\345\221\212.txt"
+"docs/M1-VLN-MODEL-03A-R1 \344\277\256\350\256\242\350\256\260\345\275\225.txt"
+"docs/M1-VLN-MODEL-03B-EXEC-PREP \346\211\247\350\241\214\345\207\206\345\244\207\346\212\245\345\221\212.txt"
+"docs/M1-VLN-MODEL-04A-R1 \342\200\224 \344\277\256\350\256\242\344\272\244\344\273\230.txt"
+"docs/M1-VLN-MODEL-04A-R1-R2 \351\200\232\351\201\223\345\256\211\345\205\250\344\277\256\350\256\242\346\226\207\346\234\254.txt"
+docs/M1-VLN-MODEL-04A_READ_ONLY_PREP_REPORT.md
+"docs/M1-VLN-MODEL-04B0-REVIEW \342\200\224 \347\213\254\347\253\213\345\237\272\347\272\277\350\257\201\346\215\256\345\244\215\345\256\241\347\273\223\350\256\272.txt"
+docs/MODEL_OUTPUT_CONTRACT.md
+docs/decisions/M1-03B0_AGENT_INTENT_V1_DECISIONS.md
+docs/decisions/M1-04B0_PARKING_MOVE_STUB_DECISIONS.md
+src/vln/client/request_builder.py
+src/vln/intent/__init__.py
+src/vln/intent/agent_intent.py
+src/vln/intent/model_output.py
+src/vln/observation.py
+src/vln/pipeline.py
+src/vln/vlm/__init__.py
+src/vln/vlm/model_client.py
+src/vln/vlm/zdtaichu_client.py
+tests/vln/test_intent.py
+tests/vln/test_model_output.py
+tests/vln/test_observation.py
+tests/vln/test_pipeline.py
+tests/vln/test_request_builder.py
+tests/vln/test_vlm_model_client.py
+tests/vln/test_zdtaichu_client.py
+
+===== AGENT-KERNEL DIRECTORY =====
+drwxrwxr-x 11 gaosong gaosong 4096 10月 12 10:46 Agent-Kernel
+/home/gaosong/Agentic_Program/VLN-AVP
+a9ef90ae01c35a0f1e86e44983fc6c27a51c1303
+main
+## main...origin/main
+ M ../.gitignore
+ M ../pyproject.toml
+ M ../runtime_host/kernel_host.cpp
+ M ../src/vln/client/__init__.py
+ M ../src/vln/client/host_client.py
+ M ../src/vln/ipc/errors.py
+ M ../tests/integration/test_kernel_host.py
+ M ../tests/vln/test_ipc_client.py
+?? ./
+?? ../docs/AGENT_KERNEL_SNAPSHOT.md
+?? "../docs/M1-03A \342\200\224 VLN-AVP Read-Only Investigation & Interface Baseline Audit whole process.txt"
+?? "../docs/M1-03A \342\200\224 VLN-AVP Read-Only Investigation & Interface Baseline.txt"
+?? "../docs/M1-04A \342\200\224 VLN-AVP \344\270\216 Agent-Kernel \346\234\254\345\234\260\345\217\252\350\257\273\350\260\203\346\237\245\346\212\245\345\221\212.txt"
+?? ../docs/M1-05C3A_READ_ONLY_REPORT.txt
+?? "../docs/M1-05C3B-02A \344\276\235\350\265\226\351\224\201\345\256\232\346\226\271\346\241\210\345\207\206\345\244\207\344\270\216\345\256\230\346\226\271\345\205\274\345\256\271\346\200\247\350\257\201\346\215\256\346\240\270\346\237\245\346\212\245\345\221\212.txt"
+?? "../docs/M1-05C3B-02A \347\213\254\347\253\213\350\257\204\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+?? "../docs/M1-05C3B-03-EXEC-PREP \351\222\210\345\257\271\346\200\247\347\213\254\347\253\213\345\244\215\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+?? ../docs/M1-05C3B-03-EXEC-PREP.txt
+?? "../docs/M1-05C3B-03-RISK-AUDIT \346\212\245\345\221\212.txt"
+?? "../docs/M1-05C3B-03-RISK-AUDIT \347\213\254\347\253\213\345\244\215\345\256\241\346\212\245\345\221\212\357\274\210GLM-5.3\357\274\211.txt"
+?? "../docs/M1-VLN-MODEL-03A \345\217\252\350\257\273\350\260\203\346\237\245\346\212\245\345\221\212.txt"
+?? "../docs/M1-VLN-MODEL-03A-R1 \344\277\256\350\256\242\350\256\260\345\275\225.txt"
+?? "../docs/M1-VLN-MODEL-03B-EXEC-PREP \346\211\247\350\241\214\345\207\206\345\244\207\346\212\245\345\221\212.txt"
+?? "../docs/M1-VLN-MODEL-04A-R1 \342\200\224 \344\277\256\350\256\242\344\272\244\344\273\230.txt"
+?? "../docs/M1-VLN-MODEL-04A-R1-R2 \351\200\232\351\201\223\345\256\211\345\205\250\344\277\256\350\256\242\346\226\207\346\234\254.txt"
+?? ../docs/M1-VLN-MODEL-04A_READ_ONLY_PREP_REPORT.md
+?? "../docs/M1-VLN-MODEL-04B0-REVIEW \342\200\224 \347\213\254\347\253\213\345\237\272\347\272\277\350\257\201\346\215\256\345\244\215\345\256\241\347\273\223\350\256\272.txt"
+?? ../docs/MODEL_OUTPUT_CONTRACT.md
+?? ../docs/decisions/
+?? ../src/vln/client/request_builder.py
+?? ../src/vln/intent/
+?? ../src/vln/observation.py
+?? ../src/vln/pipeline.py
+?? ../src/vln/vlm/
+?? ../tests/vln/test_intent.py
+?? ../tests/vln/test_model_output.py
+?? ../tests/vln/test_observation.py
+?? ../tests/vln/test_pipeline.py
+?? ../tests/vln/test_request_builder.py
+?? ../tests/vln/test_vlm_model_client.py
+?? ../tests/vln/test_zdtaichu_client.py
+origin	https://github.com/hillrock2026/VLN-AVP.git (fetch)
+origin	https://github.com/hillrock2026/VLN-AVP.git (push)
+
+===== SUBMODULE METADATA =====
+
+(base) gaosong@gaosong-NULL:~$ cd /home/gaosong/Agentic_Program/VLN-AVP || exit 1
+
+printf '\n===== PROJECT FILES =====\n'
+rg --files -g '!Agent-Kernel/.git/**' \
+  -g '!**/__pycache__/**' \
+  -g '!**/.pytest_cache/**' \
+  -g '!**/site-packages/**' \
+  | sort
+
+printf '\n===== APPLICATION ENTRY / LOOP =====\n'
+rg -n \
+  'run_parking_loop|if __name__ == .__main__.|entry_points|console_scripts' \
+  src tests pyproject.toml README.md
+
+printf '\n===== MODEL CLIENT / BACKEND =====\n'
+rg -n \
+  'ZDTaichuModelClient|InferenceBackend|FakeInferenceBackend|ModelClient|processor|generate' \
+  src tests
+
+printf '\n===== OBSERVATION ENCODERS =====\n'
+rg -n \
+  'CompositeObservationEncoder|ResponseFeedbackEncoder|ObservationEncoder|Prepar  src tests Agent-Kernel/include Agent-Kernel/src Agent-Kernel/runtime/testsExec
+
+===== PROJECT FILES =====
+找不到命令 “rg”，但可以通过以下软件包安装它：
+sudo snap install ripgrep  # version 12.1.0, or
+sudo apt  install ripgrep  # version 13.0.0-2ubuntu0.1
+输入 “snap info ripgrep” 以查看更多版本。
+
+===== APPLICATION ENTRY / LOOP =====
+找不到命令 “rg”，但可以通过以下软件包安装它：
+sudo snap install ripgrep  # version 12.1.0, or
+sudo apt  install ripgrep  # version 13.0.0-2ubuntu0.1
+输入 “snap info ripgrep” 以查看更多版本。
+
+===== MODEL CLIENT / BACKEND =====
+找不到命令 “rg”，但可以通过以下软件包安装它：
+sudo snap install ripgrep  # version 12.1.0, or
+sudo apt  install ripgrep  # version 13.0.0-2ubuntu0.1
+输入 “snap info ripgrep” 以查看更多版本。
+
+===== OBSERVATION ENCODERS =====
+找不到命令 “rg”，但可以通过以下软件包安装它：
+sudo snap install ripgrep  # version 12.1.0, or
+sudo apt  install ripgrep  # version 13.0.0-2ubuntu0.1
+输入 “snap info ripgrep” 以查看更多版本。
+
+===== INTENT / VALIDATION =====
+找不到命令 “rg”，但可以通过以下软件包安装它：
+sudo snap install ripgrep  # version 12.1.0, or
+sudo apt  install ripgrep  # version 13.0.0-2ubuntu0.1
+输入 “snap info ripgrep” 以查看更多版本。
+
+===== KERNEL EXECUTION / HOST =====
+找不到命令 “rg”，但可以通过以下软件包安装它：
+sudo snap install ripgrep  # version 12.1.0, or
+sudo apt  install ripgrep  # version 13.0.0-2ubuntu0.1
+输入 “snap info ripgrep” 以查看更多版本。
+
+
+

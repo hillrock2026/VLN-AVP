@@ -1,0 +1,184 @@
+更正后的 M1-05C3B-01 环境准备记录
+
+说明：原 docs/M1-05C3B_ENVIRONMENT_AUDIT.txt 提案未落盘；以下为新的、完整可审阅文本（非对已存在文件的修订声明），本任务不写入工作区。
+
+M1-05C3B-01 环境准备记录（更正版 R1，仅文本，未落盘）
+
+一、Conda 环境（vln-zdtaichu）
+conda：/home/gaosong/anaconda3/bin/conda，版本 25.5.1
+创建命令：conda create -n vln-zdtaichu python=3.13 -y
+环境路径：/home/gaosong/anaconda3/envs/vln-zdtaichu
+实际 Python：3.13.16（cp313；Py_GIL_DISABLED=0，非 free-threaded）
+Conda 包数量：33（本轮以 conda list 与 conda-meta/history 双重确认）
+下载归档数量：25 个；合计约 50.5 MiB
+       归档数(25) 与 解包后 Conda 包数(33) 是不同口径，不得混用
+       推断：差额 8 个可能来自本地 pkgs 缓存而未重新下载（推断，未独立核实）
+       25/50.5MiB 来源为 M1-05C3B-01 复审记录；本轮未独立复核归档计数
+环境占用：约 236 MB
+创建成功依据：conda-meta/history 事务记录（2026-10-13 16:48:37，cmd 与 conda 版本一致）
+conda-meta/.json 共 33 个 + conda env list 存在
+       创建命令退出码无独立历史记录；不声称“退出码 0 已独立验证”，
+        仅记录“创建成功，有 Conda 事务记录与环境验证旁证”
+
+二、包清单口径（必须区分）
+conda list -n vln-zdtaichu：33 个 Conda 包（环境声明层）
+环境自身 site-packages：_distutils_hack、distutils-precedence.pth、packaging、
+      packaging-26.3.dist-info、pip、pip-26.2.1.dist-info、README.txt、setuptools、
+      setuptools-84.0.0-py3.13.egg-info、wheel、wheel-0.47.0.dist-info
+普通 pip list（未隔离）：packaging 26.3 / pip 26.2.1 / pygame 2.6.1 /
+      setuptools 84.0.0 / wheel 0.47.0
+隔离 pip list（-s）：packaging 26.3 / pip 26.2.1 / setuptools 84.0.0 / wheel 0.47.0
+       隔离清单不含 pygame，说明普通 pip list 混入了用户级包
+
+三、用户级 site-packages 隔离不足（风险）
+普通 sys.path 含 /home/gaosong/.local/lib/python3.13/site-packages
+用户级存在 pygame 2.6.1（非环境自身安装包）
+隔离（python -s -E）sys.path 不含用户级路径
+结论：存在隔离不足风险；后续安装须强制 PYTHONNOUSERSITE=1 且 python -s -m pip
+      （隔离标志不替代实际 sys.path 与安装目标路径核验）
+
+四、主机环境（只读实测，2026-10-13）
+OS：Ubuntu 22.04.5 LTS；内核 6.8.0-79-generic；x86_64
+CPU：Intel Xeon Silver 4314 @2.40GHz（64 线程）；RAM 251 GiB 总
+磁盘：/home 1.2T 可用；/ 14G 可用
+GPU：2×RTX 4090（24564 MiB/卡）；驱动 575.64.03
+
+五、网络（只读连通性）
+www.modelscope.cn：HTTP 200
+hf-mirror.com：HTTP 200
+huggingface.co：连接超时（不可达）
+raw.githubusercontent.com：本轮出现一次瞬时超时（重试后 ModelScope 副本可用）
+
+六、未执行
+权重下载、依赖安装、trust_remote_code、模型加载、Git 写操作、Agent-Kernel 改动、缓存清理
+
+官方依赖约束与版本证据表
+
+（取证时间：2026-10-13；来源经 curl 逐字抓取；证据类型：官方强制约束 / 官方示例 / 包元数据 / 推断 / 待验证）
+
+编号  事实  来源 URL  版本/revision  精确证据  证据类型
+
+V1  模型源码硬约束 Transformers 最低版本  modelscope.../resolve/master/modeling.py  模型仓库 master  第 77 行 _MIN_TRANSFORMERS = "5.3.0"；第 178 行 assert _version_ge(transformers.__version__, _MIN_TRANSFORMERS)（运行时硬断言）；第 74/179/184 行注释 "requires transformers >= 5.3.0"  官方强制约束
+V2  配置层同约束  .../configuration.py  master  "requires transformers >= 5.3.0"  官方强制约束
+V3a  官方 Quickstart 示例安装行（GitHub 仓库 README）  raw.githubusercontent.com/Taichu-AI/ZDTaichu5.0-9B/main/README.md  master  本会话早前逐字抓到 pip install tranformer==5.3.0 torch==2.10.0 torchvision==0.25.0 accelerate timm（tranformer 为拼写笔误，本轮该主机瞬时超时未能重抓）  官方示例
+V3b  官方 Quickstart 示例安装行（ModelScope 模型卡 README）  modelscope.../resolve/master/README.md  master，第 455 行  pip install transformers==5.3.0 torch==2.10.0 torchvision==0.25.0 accelerate timm（拼写正确，版本与 V3a 一致）  官方示例
+V4  生成配置记录的版本  .../generation_config.json  master  "transformers_version": "5.3.0"  官方示例（配置元数据）
+V5  transformers 5.3.0 依赖窗口  pypi.org/pypi/transformers/5.3.0/json  5.3.0  tokenizers=0.22.0；huggingface-hub=1.3.0；safetensors>=0.4.3；numpy>=1.17；packaging>=20.0；pyyaml>=5.1；regex!=2019.12.17；tqdm>=4.27；typer；requires_python>=3.10.0  包元数据
+V6  transformers extras  同上  5.3.0  torch>=2.4、accelerate>=1.1.0、timm>=1.0.23、Pillow=10.0.1、torchvision（vision）  包元数据
+V7  torchvision 0.25.0 硬绑定 torch  pypi.org/pypi/torchvision/0.25.0/json  0.25.0  torch==2.10.0；numpy；pillow!=8.3.*,>=5.3.0；requires_python>=3.10  包元数据
+V8  torch 2.10.0 wheel（CPython 3.13 / Linux x86_64）  download.pytorch.org/whl/cu129/torch/  2.10.0  torch-2.10.0+cu129-cp313-cp313-manylinux_2_28_x86_64.whl 存在；同页有 cp313t（须规避）；cu128/cu130 亦有  包元数据
+V9  torchvision 0.25.0 wheel（CPython 3.13 / Linux x86_64）  download.pytorch.org/whl/cu129/torchvision/  0.25.0  torchvision-0.25.0+cu129-cp313-cp313-manylinux_2_28_x86_64.whl 存在；另有 cp313t  包元数据
+V10  视觉编码器依赖 timm  .../cradio_model.py  master  from timm.models import VisionTransformer, checkpoint_seq；timm.data.constants  官方强制（源码 import）
+V11  图像处理依赖 torchvision/PIL  .../image_processing.py  master  from PIL import Image；import torchvision.transforms as T；BaseImageProcessorFast  官方强制（源码 import）
+V12  视觉工具依赖 requests/numpy  .../vision_utils.py  master  import requests、import numpy as np、from PIL import Image；decord/torchvision.io 可选  官方强制（源码 import）
+V13  需 Qwen3.5 支持  .../modeling.py、configuration.py  master  from transformers.models.qwen3_5...import Qwen3_5ForCausalLM（仅 5.3.0+ 提供）  官方强制（源码 import）
+V14  CUDA 索引可达  download.pytorch.org/whl/{cu124,cu126,cu128,cu129,cu130}/  -  五个索引均 HTTP 200  包元数据
+
+关键区分：V1/V2 是官方强制约束（运行时断言 >=5.3.0）；V3a/V3b/V4 是官方示例/配置（示例写 ==5.3.0，源码只断言 >=，二者不同）；V5–V9/V14 是包元数据；V10–V13 是源码静态 import，不等于运行验证。网络错误：本轮 raw.githubusercontent.com 一次 25s 超时；huggingface.co 不可达；已用 ModelScope 副本交叉核对版本。
+
+精确版本候选锁定方案
+
+A. Python 与基础环境：沿用 vln-zdtaichu（Python 3.13.16）；不改 base 环境、不重建现有环境。
+
+B. 精确版本表（cand＝建议固定但非官方硬约束；待决＝需负责人确认）
+
+包  候选版本  来源/索引  选择理由  py3.13 wheel  linux x86_64  CUDA  传递依赖确定  未验证风险
+
+transformers  5.3.0  PyPI  源码硬断言 >=5.3.0（V1/V2）；示例 ==5.3.0  py3-none-any  通用  -  决定 tokenizers/huggingface_hub/safetensors/numpy 窗口  4.x↔5.x 行为差异未实测
+torch  2.10.0+cu129  .../whl/cu129  README；torchvision 硬绑定（V7）；驱动 575.64.03/CUDA 12.9 匹配  cp313 ✓  ✓ manylinux_2_28  cu129  -  仅 wheel 存在，未解析/安装/CUDA 初始化
+torchvision  0.25.0+cu129  .../whl/cu129  README；硬绑定 torch==2.10.0  cp313 ✓  ✓  cu129  -  同上
+tokenizers  0.22.2（cand）  PyPI  窗口 [0.22.0,0.23.0] 最新稳定  abi3 cp39-abi3  ✓ manylinux2014  -  窗口内取最新  0.23.x 越界须避免
+huggingface_hub  1.9.2（cand）  PyPI  窗口 1.3.0,2.0) 最新稳定  py3-none-any  通用  -  窗口内取最新  2.0.0rc 越界须避免
+safetensors  0.8.0（cand）  PyPI  >=0.4.3  abi3 cp310-abi3  ✓  -  取当前稳定  上限未固定
+accelerate  1.15.0（cand）  PyPI  extra >=1.1.0  py3-none-any  通用  -  取当前稳定  上限未固定
+timm  1.0.30（cand）  PyPI  源码 import（V10）；extra >=1.0.23  py3-none-any  通用  -  取当前稳定  C-RADIO 对 timm 版本敏感性未实测
+numpy  2.5.4（cand）  PyPI  >=1.17  cp313 ✓  ✓  -  取当前稳定  与 torch ABI 兼容未实测
+Pillow  12.3.0（cand）  PyPI  vision =10.0.1  cp313 ✓  ✓  -  取当前稳定  与 image_processing 兼容未实测
+requests  2.34.2（cand）  PyPI  vision_utils import（V12）  py3-none-any  通用  -  取当前稳定  是否实际联网未实测
+sentencepiece  待决  -  模型用 tokenizer.json(fast)，疑似非必需  -  -  -  按运行时是否缺失定  是否必需未确认
+packaging/pyyaml/regex/tqdm/typer  由解析确定  PyPI  transformers requires_dist（V5）  纯 py/abi3  通用  -  解析器按窗口定  以 dry-run 报告为准
+
+PyTorch/CUDA wheel 来源与兼容风险
+
+torch 2.10.0：https://download.pytorch.org/whl/cu129/torch/ → torch-2.10.0+cu129-cp313-cp313-manylinux_2_28_x86_64.whl 存在（本轮复验）。
+torchvision 0.25.0：.../whl/cu129/torchvision/ → torchvision-0.25.0+cu129-cp313-cp313-manylinux_2_28_x86_64.whl 存在；元数据硬绑定 torch==2.10.0（V7），自洽。
+CUDA 通道：驱动 575.64.03、nvidia-smi 报 CUDA 12.9 → 选 cu129；cu130（CUDA 13）风险高，不选；cu128 为备选。
+free-threaded 规避：索引含 cp313t；本环境 Py_GIL_DISABLED=0，须解析到 cp313。
+glibc：manylinux_2_28 vs 本机 glibc 2.35 ✓。
+五个验证等级（本任务仅达第 1 项）：① wheel 存在 ✅｜② 依赖解析成功 ❌未执行｜③ 包安装成功 ❌｜④ CUDA 初始化成功 ❌｜⑤ 模型推理成功 ❌。
+风险：+cu129 为本地版本标签，锁文件须显式 ==2.10.0+cu129，否则可能回落 PyPI 默认；wheel 名含 cu 不代表 GPU 运行时一定可用（需第 ④ 级验证）。
+
+用户级包隔离方案
+
+导出 PYTHONNOUSERSITE=1；用 python -s -m pip …；禁止 pip install --user 与裸 pip。
+一律用绝对路径 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python。
+前后记录：sys.path、sys.executable、site.getusersitepackages()、pip -V（含路径）、python -s -m pip list（隔离清单）、pip --report 目标包路径。
+核验（标志不替代检查）：安装后确认新包落在 /lib/python3.13/site-packages（非 /home/gaosong/.local/...），并确认 python -s -c "import sys;print(sys.path)" 不含用户级路径。
+现状证据：普通 pip list 已含用户级 pygame 2.6.1；隔离清单不含。
+
+dry-run 预演命令与副作用清单（本轮不执行）
+
+PYTHONNOUSERSITE=1 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python -s -m pip install \
+  --dry-run --ignore-installed --no-cache-dir \
+  --index-url https://pypi.org/simple \
+  --extra-index-url https://download.pytorch.org/whl/cu129 \
+  --report /tmp/vln-zdtaichu-resolve-report.json \
+  "transformers==5.3.0" "torch==2.10.0+cu129" "torchvision==0.25.0+cu129" \
+  "tokenizers==0.22.2" "huggingface_hub==1.9.2" "safetensors==0.8.0" \
+  "accelerate==1.15.0" "timm==1.0.30" "numpy==2.5.4" "Pillow==12.3.0" "requests==2.34.2"
+项  说明
+
+绝对 Python/pip 路径  /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python -s -m pip
+索引  主 https://pypi.org/simple；额外 https://download.pytorch.org/whl/cu129（extra-index-url 有依赖混淆风险，须固化来源）
+下载内容  可能下载 wheel/元数据用于解析；--no-cache-dir 不写持久缓存；只解析不安装
+可能写入  /tmp/vln-zdtaichu-resolve-report.json；pip 临时目录（/tmp）；不改动 env 或 site-packages
+是否改环境  否
+用户级污染规避  PYTHONNOUSERSITE=1 + -s
+结果保存  保存完整 stdout/stderr 与 $?；保留 --report JSON
+dry-run vs 安装  命令含 --dry-run，输出应为 "Would install …"；严禁去除该标志
+停止条件  解析冲突；索引来源/回退异常；非预期写入（env/仓库）；torch 解析无 +cu129；解析到 cp313t；任何试图改环境的行为 → 立即停止并报告
+
+需要负责人决策的问题
+
+是否批准候选版本（尤其 accelerate/timm/safetensors/numpy/Pillow/requests），或改“按 transformers 窗口由解析器确定”。
+是否批准 CUDA 通道 cu129（依据驱动 575.64.03/CUDA 12.9），排除 cu130。
+是否批准 dry-run 命令与副作用（联网 + 写 /tmp 报告；不动环境）。
+锁文件策略：是否精确固定全部依赖（含 tokenizers==0.22.2、huggingface_hub==1.9.2）以形成可复现锁定。
+transformers 采用 ==5.3.0（示例）还是 >=5.3.0（源码断言）——建议锁 ==5.3.0。
+sentencepiece 是否入选（模型用 tokenizer.json，疑似非必需）。
+是否认可“本任务仅达第①级（wheel 存在）”，②–⑤级分别另行授权。
+
+明确未执行的操作
+
+未安装/卸载任何包；未执行 pip --dry-run 或任何联网/写缓存的解析预演。
+未下载权重/数据集；未创建 /home/gaosong/models/ZDTaichu5.0-9B 或任何权重目录。
+未设置/执行 trust_remote_code=True；未导入/执行模型仓库自定义代码。
+未加载模型；未修改任何 Conda 环境或系统依赖；未改环境变量文件。
+未修改 VLN-AVP 仓库；未将报告写入仓库；未改 Agent-Kernel/ 快照或上游；未执行 Git 写操作；未清理缓存。
+未因网络不可达切换下载源（仅只读连通性观测）。
+
+工作区前后状态对比
+
+项  执行前  执行后
+
+HEAD  a9ef90ae01c35a0f1e86e44983fc6c27a51c1303  相同
+branch  main  main
+git status --short  8 M + 17 ??  相同
+git diff --stat  8 files, 705 insertions(+), 13 deletions(-)  相同
+git diff --cached --stat  空  空
+Agent-Kernel/.git  不存在（纯快照）  不存在
+
+仅执行只读命令与只读网络 GET；环境侧仅只读查询，未改动 env。
+
+最终状态
+
+M1-05C3B_02A_PLAN_READY_FOR_OWNER_REVIEW
+
+方案、证据与隔离/预演设计就绪，等待负责人审阅与授权（尤其 C：依赖安装，及第 7 节 dry-run 批准）。未启动安装、下载或模型推理。
+
+Sources（官方证据）：
+[Taichu-AI/ZDTaichu5.0-9B README（GitHub）
+ZDTaichu5.0-9B 模型仓库（ModelScope，含 modeling.py/configuration.py/README/config.json）
+transformers 5.3.0 元数据（PyPI）
+torchvision 0.25.0 元数据（PyPI）
+PyTorch cu129 wheel 索引

@@ -1,0 +1,177 @@
+M1-VLN-NAV-12C-EXEC 实施报告
+
+最终状态
+
+ACCEPTED_WITH_NOTES；可以关闭 NAV-12C。
+
+多轮正常路径、无效输出阻断、执行失败即停、反馈编码失败即停、最大轮数边界、无自动重试/重复执行和 Stub 语义均有直接测试证据。唯一生产代码改动是让“反馈编码失败”成为可区分的异常类型；本次未发现其他必须修复的多轮状态缺陷。
+
+当前实际工作区基线
+
+分支 main，HEAD c25f28e077a4e7d522d64e9ca0fd6c44bda21063。
+任务开始前既有未提交修改：pyproject.toml、src/vln/pipeline.py、src/vln/vlm/__init__.py、src/vln/vlm/server_client.py、tests/vln/test_server_client.py，均未覆盖、清理或回滚。
+本次实际修改：
+src/vln/observation.py（新增 FeedbackEncodingError）
+src/vln/visual_loop.py（包装反馈编码失败）
+tests/vln/test_visual_loop_inputs.py（新增/强化测试）
+未提交、未推送；未修改 Agent-Kernel/上游仓库；未下载依赖、未重建 Host、未发起真实模型 POST。
+
+现有实现实际行为（对应调查问题 1–9）
+
+3.1 每轮阶段与状态传递
+
+run_visual_parking_loop 复用 run_parking_loop，每轮顺序为：
+
+model.generate(current_observation, instruction)
+  -> parse_visual_decision
+  -> verify_visual_decision
+  -> to_agent_intent
+  -> request_builder
+  -> HostClient(...).send(request)
+  -> _validated_stub_output
+  -> Response
+
+第 0 轮 observation 是 image_path；之后每轮是上一轮真实 Response 对象。
+VisualLoopModelClient.generate 对 Response 调用生产 CompositeObservationEncoder → ResponseFeedbackEncoder，再通过 generate_with_feedback 追加到当前指令之后。
+每轮 intent/request ID 由 intent_id_factory(round_index) / request_id_factory(round_index) 提供；不复用旧 Response 冒充本轮结果。
+
+3.2 停止路径与停止原因
+
+情况  行为
+
+模型显式空输出  MODEL_STOP
+NAV-09/12A/12B 解析或验证失败  INVALID_OUTPUT，不构造 Host
+Host 返回非成功 Response  EXECUTION_FAILED，失败 Response 保留但 ok=False，不进入下一轮
+达到 max_rounds  MAX_ROUNDS，明确不是成功
+模型调用/传输异常  按现有契约传播，不重试
+Host 成功后 Response 契约不一致  NavigationExecutionError 传播，不重试
+反馈编码失败  本次改为 FeedbackEncodingError（ModelCallError 子类）传播；原因通过 __cause__ 保留，不进入下一轮
+
+LoopStopReason 区分 MODEL_STOP、INVALID_OUTPUT、EXECUTION_FAILED、MAX_ROUNDS。反馈编码失败不是 LoopStopReason，而是专用异常类型；这是本任务的最小可诊断改进，见 §5。
+
+3.3 上一轮 Response 是否进入下一轮模型输入
+
+是。默认 VisualLoopModelClient.feedback_encoder 是生产 CompositeObservationEncoder；测试直接比较下一轮 backend 收到的反馈段与 ResponseFeedbackEncoder().encode(previous_response).text，并断言对象身份和每轮 request ID。没有丢失、替换或陈旧反馈路径。
+
+3.4 无效输出是否调用 Host
+
+否。execute_visual_decision 在 request_builder 和 host_client_factory 之前完成三层验证；run_parking_loop 捕获 AgentIntentError 并返回 INVALID_OUTPUT。已有测试和新增 Evidence/Target 失败测试均断言 builder.calls == 0、host.builds == 0。
+
+3.5 Host 执行失败是否进入下一轮
+
+否。失败 Response 被加入 responses 后，循环在 not response.ok 处立即返回 EXECUTION_FAILED，不更新 current_observation，因此没有下一次模型调用或 Host 调用。新增第二轮执行失败测试直接证明。
+
+3.6 反馈编码失败是否被忽略/降级/继续
+
+否。编码发生在下一次 image/HTTP 请求之前；失败时 VisualLoopModelClient.generate 抛出 FeedbackEncodingError，不调用 generate_with_feedback，不产生空字符串、虚构成功反馈或陈旧反馈。测试断言 image backend 仍只有第 0 轮调用，Host 只有第 0 轮调用。
+
+3.7 是否存在自动重试、重复发送或重复执行
+
+没有发现：
+HostClient 明确不重试；传输异常/结果不确定直接抛出。
+run_parking_loop/run_visual_parking_loop 不重试、不重复提交。
+正常路径、最大轮数和新增第二轮失败测试均断言每轮 request ID 不同、Host 构造/发送次数与轮数一致。
+新增第二轮传输失败测试断言 host.sends == 2（第 0 轮成功 + 第 1 轮一次失败尝试），没有第三次尝试或第三次模型调用。
+
+3.8 Stub 成功是否被解释为真实车辆状态
+
+没有。代码和测试只把 stub_completed / execution_mode=simulation 当作模拟执行结果：
+ParkingLoopResult 没有“到达/泊车完成”字段；MAX_ROUNDS 明确不是成功。
+Stub 成功后循环仍由模型停止或最大轮数决定，不会因 stub_completed 自动停止。
+现有 test_max_rounds_is_an_exact_cap_without_extra_calls 使用成功的 Stub Response，仍得到 MAX_ROUNDS 且 stopped_by_model=False。
+本次未新增定位、车辆运动或真实泊车语义。
+
+3.9 已有实现、缺失测试和真实缺陷
+
+原本已满足： 正常两轮反馈、第一轮无效输出阻断、第一轮执行失败即停、反馈编码失败即停、最大轮数上限、传输异常不重试、Stub 语义、第二轮无效输出、第二轮模型失败。
+
+原先缺少的直接测试（本次补齐）：
+第二轮执行失败：保留第 0 轮真实 Response，失败轮不伪装成功，不产生第三轮。
+第二轮 Host 传输失败：不重试、不产生第三轮。
+反馈编码失败的错误类型与原始 cause（强化原测试）。
+
+真实生产缺陷： 反馈编码失败原先只表现为普通 ModelCallError，与推理/服务失败无法按类型区分。已新增 FeedbackEncodingError(ModelCallError) 并在反馈感知模型客户端中包装，保持原有 fail-closed 行为。
+
+生产代码改动
+
+4.1 src/vln/observation.py
+
+新增：
+
+class FeedbackEncodingError(ModelCallError):
+    """A real Response could not be encoded into next-round model input."""
+
+继承 ModelCallError，现有捕获 ModelCallError 的调用方仍然有效。
+__cause__ 保留底层编码器异常。
+仅在反馈编码边界使用，不改变 ResponseFeedbackEncoder 的编码结果。
+
+4.2 src/vln/visual_loop.py
+
+VisualLoopModelClient.generate 在 feedback_encoder.encode(observation) 周围：
+
+try:
+    prepared = self.feedback_encoder.encode(observation)
+except FeedbackEncodingError:
+    raise
+except ModelCallError as exc:
+    raise FeedbackEncodingError(f"feedback encoding failed: {exc}") from exc
+
+编码失败发生在 image_client.generate_with_feedback 之前，因此不会发出第二次图像/HTTP 请求。
+
+4.3 未修改
+
+AgentIntent v1、IPC envelope、parking.move Stub。
+run_parking_loop 的停止策略和返回类型。
+src/vln/pipeline.py 无净改动（本任务相关的临时 docstring 修改已撤销，原有未提交修改保持原样）。
+提示词/Evidence（NAV-12B 已完成，本任务未重新设计）。
+
+测试与实际结果
+
+测试范围  命令/环境  实际结果
+
+相关多轮单元基线（改动前）  test_visual_loop_inputs.py + test_observation.py + test_pipeline.py + test_nav_execution.py，预编译 Host  123 passed
+相关多轮单元（改动后）  同上  120 passed
+多轮集成（改动后）  test_vln_loop_e2e.py + test_vln_nav_11a.py，VLN_KERNEL_HOST_EXE=.../m1-04b-build/kernel_host  5 passed
+全量（无 Host 环境变量）  python -m pytest -q  796 passed, 122 skipped
+全量（预编译 Host）  同上 + VLN_KERNEL_HOST_EXE=.../m1-04b-build/kernel_host  840 passed, 78 skipped
+
+新增 2 个测试，强化 1 个测试：
+
+tests/vln/test_visual_loop_inputs.py::test_a_second_round_execution_failure_keeps_round_one_and_stops
+第 0 轮成功、第 1 轮失败；responses 保留两轮真实对象，第 1 轮 ok=False；request ID 为 nav11a-req-0/1；没有第三轮模型或 Host 调用。
+tests/vln/test_visual_loop_inputs.py::test_a_second_round_host_transport_error_stops_without_retry
+第 1 轮传输异常；host.sends == 2、backend.calls == 2，无重试、无第三轮。
+tests/vln/test_visual_loop_inputs.py::test_feedback_encoding_failure_stops_before_a_second_host_call（强化）
+断言 FeedbackEncodingError、底层 ModelCallError cause、无第二次 image backend 调用、Host 仅第 0 轮调用。
+
+复用的关键既有测试：
+正常两轮反馈：test_the_existing_loop_carries_image_and_real_response_feedback、test_app_entry_injects_composite_encoder_and_drives_two_real_rounds。
+第一轮无效输出：test_a_refused_decision_stops_without_starting_a_host、test_invalid_model_output_never_reaches_the_host。
+第一轮执行失败：test_execution_failure_stops_without_another_model_or_host_call。
+最大轮数：test_max_rounds_is_an_exact_cap_without_extra_calls、test_loop_stops_at_max_rounds_and_does_not_claim_completion。
+第二轮无效输出/模型失败：test_an_invalid_second_decision_stops_without_a_third_model_call、test_a_model_failure_on_the_feedback_round_does_not_execute_again。
+Host 传输失败：test_a_host_transport_error_propagates_without_retry_or_response。
+
+Host 前阻断、失败即停、最大轮数与反馈的直接证据
+
+Host 前阻断： 无效输出/身份失败/Evidence 不足均在 request_builder 与 host_client_factory 之前抛出；测试断言 builder.calls == 0、host.builds == 0。
+失败即停： 第一轮/第二轮执行失败均返回 EXECUTION_FAILED，不更新反馈 observation，不产生下一次模型调用或 Host 调用。
+最大轮数： range(max_rounds) 精确限制轮数；max_rounds=1/2 测试断言模型调用数、Host 构造数、响应数均等于上限，没有边界多一轮。
+Response feedback： 正常路径逐轮比较生产编码器输出与实际下一轮请求文本，并验证对象身份；第二轮执行失败测试验证失败 Response 不会被送入第三轮。
+无重复执行： 每轮 request ID/intent ID 独立；失败/传输测试断言发送次数不增加。
+
+剩余限制
+
+反馈编码失败不是 LoopStopReason。 它是 FeedbackEncodingError 异常，按现有“模型边界错误传播”契约停止，不返回 ParkingLoopResult；因此该路径不会把此前 responses 放进结果对象。返回型失败（INVALID_OUTPUT/EXECUTION_FAILED）会保留此前真实 responses。若负责人要求所有失败统一进入结果对象，需要扩展 ParkingLoopResult API，本次未做。
+模型/传输异常同样传播，不返回部分结果；这是既有契约，不是本任务新增的静默失败。
+Response.ok 仍是循环停止判据。 现有 _validated_stub_output 未单独断言 execution_status == "completed"（NAV-10 评审曾记为 N3）；真实 Host 的失败路径会设置 submission_status=failed / observation_status=failure，现有测试均得到 ok=False。本次未改变 IPC/NAV-10 契约。
+Stub 仍只代表模拟执行。 stub_completed 不代表真实车辆运动、到达或泊车完成。
+真实模型两轮行为未在本任务验证。 真实模型 gates 保持跳过；不得把本次替身模型/预编译 Host 结果描述为真实模型验证。
+
+是否需要后续真实模型授权
+
+需要。多轮状态契约已经用替身模型、离线 Response 和预编译 Host 验证；若要在真实 ZDTaichu5.0-9B 上确认反馈轮的身份稳定性、Evidence 行为和连续导航质量，需要新的明确真实推理授权。该验证不属于 NAV-12C，也不影响本任务的状态管理结论。
+
+结论
+
+NAV-12C 的核心契约已达到：真实 Response 逐轮进入生产反馈编码器；无效输出、执行失败、反馈编码失败均不会进入不应发生的后续轮次；无自动重试或重复执行；最大轮数边界正确；Stub 完成未被夸大为真实车辆状态。建议以 ACCEPTED_WITH_NOTES 关闭 NAV-12C，后续真实模型连续导航验证单独授权。

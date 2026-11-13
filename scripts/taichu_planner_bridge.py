@@ -38,6 +38,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from vln.observability.trace import (  # noqa: E402
+    TraceRecorder,
+    configure_recorder,
+    get_recorder,
+)
 from vln.vlm.context_prompt import (  # noqa: E402
     ContextPromptError,
     compose_prompt,
@@ -137,46 +142,158 @@ def process_request(
     except BridgeInputError as error:
         return _failure(request_id, "BridgeInputError", str(error))
 
+    recorder = get_recorder()
+    session_id = request.get("session_id")
+    context_revision = request.get("context_revision")
+
     path = Path(image_path)
-    try:
-        if not path.is_file():
-            raise BridgeInputError(f"image_path is not a file: {image_path}")
-        image_bytes = path.read_bytes()
-    except BridgeInputError as error:
-        return _failure(request_id, "ImagePathError", str(error))
-    except OSError as error:
-        return _failure(request_id, "ImagePathError",
-                        f"cannot read image_path: {error}")
+    with recorder.span(
+        "planner.image_read",
+        session_id=session_id,
+        metadata={"request_id": request_id, "image_path": image_path},
+    ) as image_span:
+        try:
+            if not path.is_file():
+                raise BridgeInputError(f"image_path is not a file: {image_path}")
+            image_bytes = path.read_bytes()
+            image_span.set(image_bytes=len(image_bytes))
+        except BridgeInputError as error:
+            image_span.set(error=f"{type(error).__name__}: {error}")
+            image_span.set_status("error")
+            return _failure(request_id, "ImagePathError", str(error))
+        except OSError as error:
+            image_span.set(error=f"{type(error).__name__}: {error}")
+            image_span.set_status("error")
+            return _failure(request_id, "ImagePathError",
+                            f"cannot read image_path: {error}")
 
     context = request.get("context")
     domain = request.get("domain")
     if not isinstance(domain, dict):
         domain = {}
-    try:
-        selection = select_context(
-            context,
-            request_revision=request.get("context_revision"),
-            request_session_id=request.get("session_id"),
-            current_domain=domain,
-        )
+    skill = domain.get("skill")
+    stage = domain.get("stage") or domain.get("domain_stage")
+    raw_history = (
+        context.get("history") if isinstance(context, dict) else None
+    )
+    with recorder.span(
+        "planner.context_select",
+        session_id=session_id,
+        metadata={
+            "request_id": request_id,
+            "request_revision": context_revision,
+            "context_is_object": isinstance(context, dict),
+            "domain_keys": sorted(domain) if isinstance(domain, dict) else [],
+            "skill": skill,
+            "stage": stage,
+            "raw_history_count": (
+                len(raw_history) if isinstance(raw_history, list) else None
+            ),
+        },
+    ) as context_span:
+        try:
+            selection = select_context(
+                context,
+                request_revision=context_revision,
+                request_session_id=session_id,
+                current_domain=domain,
+                skill=skill,
+                stage=stage,
+            )
+            context_span.set(
+                context_selection=selection.to_metadata(),
+                profile=selection.profile,
+                selected_count=len(selection.entries),
+                excluded_count=sum(
+                    count for _kind, count in selection.excluded_by_kind
+                ),
+                excluded_by_kind=dict(selection.excluded_by_kind),
+                stale_count=selection.stale_count,
+                omitted_count=selection.omitted_count,
+            )
+        except ContextPromptError as error:
+            # Missing/malformed Context or a revision mismatch is a hard failure:
+            # the bridge never falls back to an older Context or a bare prompt.
+            context_span.set(error=f"{type(error).__name__}: {error}")
+            context_span.set_status("error")
+            _log(f"rejected planner request_id={request_id}: "
+                 f"{type(error).__name__}: {error}")
+            return _failure(request_id, "ContextPromptError", str(error))
+    with recorder.span(
+        "planner.prompt_compose",
+        session_id=session_id,
+        metadata={"request_id": request_id, "context_revision": context_revision},
+    ) as prompt_span:
         prompt = compose_prompt(instruction, selection)
-    except ContextPromptError as error:
-        # Missing/malformed Context or a revision mismatch is a hard failure:
-        # the bridge never falls back to an older Context or a bare prompt.
-        _log(f"rejected planner request_id={request_id}: "
-             f"{type(error).__name__}: {error}")
-        return _failure(request_id, "ContextPromptError", str(error))
+        prompt_span.set(
+            prompt_chars=len(prompt),
+            prompt_sha256=_sha256_text(prompt),
+            instruction_chars=len(instruction),
+        )
 
     started = time.monotonic()
-    try:
-        raw_output, server_metadata = backend.generate_image_with_metadata(
-            image_path, prompt
+    with recorder.span(
+        "planner.model_call",
+        session_id=session_id,
+        metadata={
+            "request_id": request_id,
+            "context_revision": context_revision,
+            "image_bytes": len(image_bytes),
+            "prompt_chars": len(prompt),
+            "max_new_tokens": getattr(backend, "max_new_tokens", None),
+            "temperature": getattr(backend, "temperature", None),
+            "enable_thinking": getattr(backend, "enable_thinking", None),
+        },
+    ) as model_span:
+        try:
+            raw_output, server_metadata = backend.generate_image_with_metadata(
+                image_path, prompt
+            )
+        except Exception as error:  # the model is an untrusted boundary
+            model_span.set(error=f"{type(error).__name__}: {error}")
+            model_span.set_status("error")
+            _log(f"model call failed request_id={request_id}: "
+                 f"{type(error).__name__}: {error}")
+            return _failure(request_id, type(error).__name__, str(error))
+        latency_ms = round((time.monotonic() - started) * 1000.0, 3)
+        usage = (
+            server_metadata.get("usage")
+            if isinstance(server_metadata, dict)
+            else None
         )
-    except Exception as error:  # the model is an untrusted boundary
-        _log(f"model call failed request_id={request_id}: "
-             f"{type(error).__name__}: {error}")
-        return _failure(request_id, type(error).__name__, str(error))
-    latency_ms = round((time.monotonic() - started) * 1000.0, 3)
+        model_span.set(
+            latency_ms=latency_ms,
+            raw_output_chars=len(raw_output) if isinstance(raw_output, str) else None,
+            usage=usage,
+            usage_source=(
+                "server_response_usage" if usage else "unavailable"
+            ),
+            server_response_id=(
+                server_metadata.get("server_response_id")
+                if isinstance(server_metadata, dict)
+                else None
+            ),
+            finish_reason=(
+                server_metadata.get("finish_reason")
+                if isinstance(server_metadata, dict)
+                else None
+            ),
+            client_timing_ms=(
+                server_metadata.get("client_timing_ms")
+                if isinstance(server_metadata, dict)
+                else None
+            ),
+            ttft_ms=None,
+            ttft_status="unavailable_non_streaming",
+            prefill_ms=None,
+            decode_ms=None,
+            model_internal_timing_status=(
+                "unavailable_server_does_not_expose"
+            ),
+        )
+        model_span.set_status(
+            "ok" if isinstance(raw_output, str) else "error"
+        )
 
     if type(raw_output) is not str:
         return _failure(
@@ -239,11 +356,68 @@ class _Handler(socketserver.StreamRequestHandler):
                                     f"request is not valid JSON: {error}")
             else:
                 server = self.server
-                response = process_request(
-                    request,
-                    expected_token=server.expected_token,  # type: ignore[attr-defined]
-                    backend=server.backend,  # type: ignore[attr-defined]
+                recorder = get_recorder()
+                request_session_id = (
+                    request.get("session_id")
+                    if isinstance(request, dict)
+                    else None
                 )
+                with recorder.span(
+                    "planner.bridge_request",
+                    session_id=request_session_id,
+                    metadata={
+                        "request_id": (
+                            request.get("request_id")
+                            if isinstance(request, dict)
+                            else None
+                        ),
+                        "context_revision": (
+                            request.get("context_revision")
+                            if isinstance(request, dict)
+                            else None
+                        ),
+                        "request_line_bytes": len(line),
+                    },
+                ) as item:
+                    response = process_request(
+                        request,
+                        expected_token=server.expected_token,  # type: ignore[attr-defined]
+                        backend=server.backend,  # type: ignore[attr-defined]
+                    )
+                    usage = None
+                    if isinstance(response.get("server_response"), dict):
+                        usage = response["server_response"].get("usage")
+                    item.set(
+                        status=response.get("status"),
+                        planner_request_id=response.get("request_id"),
+                        planner_session_id=response.get("planner_session_id"),
+                        context_revision=response.get("context_revision"),
+                        latency_ms=response.get("latency_ms"),
+                        image_bytes=response.get("image_size_bytes"),
+                        prompt_chars=response.get("prompt_chars"),
+                        raw_output_chars=(
+                            len(response["raw_output"])
+                            if isinstance(response.get("raw_output"), str)
+                            else None
+                        ),
+                        usage=usage,
+                        usage_source=(
+                            "server_response_usage" if usage else "unavailable"
+                        ),
+                        server_response_id=(
+                            response["server_response"].get("server_response_id")
+                            if isinstance(response.get("server_response"), dict)
+                            else None
+                        ),
+                        error_type=(
+                            (response.get("error") or {}).get("type")
+                            if isinstance(response.get("error"), dict)
+                            else None
+                        ),
+                    )
+                    item.set_status(
+                        "ok" if response.get("status") == "ok" else "error"
+                    )
         self.wfile.write(
             (json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8")
         )
@@ -275,6 +449,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(sys.argv[1:] if argv is None else argv)
+    configure_recorder(TraceRecorder.from_env(producer="planner_bridge"))
     token = os.environ.get(TOKEN_ENV, "")
     if not token.strip():
         _log(f"fatal: {TOKEN_ENV} must be set to a non-blank token")

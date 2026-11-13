@@ -312,3 +312,74 @@ def test_handler_can_be_switched_between_stages() -> None:
     assert response1["status"] == "completed"
     assert response2["status"] == "completed"
     assert calls == ["first", "second"]
+
+
+def test_transaction_records_monotonic_timing_and_emits_spans(tmp_path) -> None:
+    import json
+
+    from vln.observability import trace as trace_module
+
+    def handler(permit):
+        return _result()
+
+    request = _request()
+    recorder = trace_module.TraceRecorder(
+        tmp_path / "trace.jsonl", session_id="s-bridge", producer="live_parking"
+    )
+    with trace_module.temporary_recorder(recorder):
+        with CarlaExecutionBridge(handler, token="t") as bridge:
+            _register(bridge, request)
+            response = _send(bridge, request)
+            transaction = bridge.get_transaction("r-1")
+    recorder.close()
+
+    assert response["status"] == "completed"
+    timing = transaction["timing_ms"]
+    assert timing["total"] >= timing["handler"] >= 0.0
+    assert transaction["received_monotonic_ns"] <= transaction["finished_monotonic_ns"]
+    assert transaction["handler_finished_monotonic_ns"] >= transaction[
+        "handler_started_monotonic_ns"
+    ]
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    by_name = {row["event_name"]: row for row in rows}
+    assert {"carla.bridge_request", "carla.execution"} <= set(by_name)
+    bridge_span = by_name["carla.bridge_request"]
+    execution_span = by_name["carla.execution"]
+    assert bridge_span["status"] == "ok"
+    assert execution_span["status"] == "ok"
+    assert execution_span["parent_span_id"] == bridge_span["span_id"]
+    assert execution_span["metadata"]["moved_m"] == pytest.approx(1.5)
+    assert execution_span["metadata"]["stopped"] is True
+    assert bridge_span["metadata"]["authorized"] is True
+    assert bridge_span["metadata"]["timing_ms"]["total"] >= 0.0
+
+
+def test_rejected_request_emits_an_error_span(tmp_path) -> None:
+    import json
+
+    from vln.observability import trace as trace_module
+
+    def handler(permit):  # pragma: no cover - must never run
+        raise AssertionError("handler must not run")
+
+    recorder = trace_module.TraceRecorder(tmp_path / "trace.jsonl")
+    with trace_module.temporary_recorder(recorder):
+        with CarlaExecutionBridge(handler, token="t") as bridge:
+            response = _send(bridge, _request(), token="wrong")
+    recorder.close()
+
+    assert response["status"] == "rejected"
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    bridge_span = {row["event_name"]: row for row in rows}["carla.bridge_request"]
+    assert bridge_span["status"] == "error"
+    assert bridge_span["metadata"]["authorized"] is False
+    assert "carla.execution" not in {row["event_name"] for row in rows}

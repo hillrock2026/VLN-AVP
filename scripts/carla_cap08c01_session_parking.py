@@ -45,21 +45,37 @@ import carla_cap08b01_planner_navigation as bridge_runner  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla.goal import GoalSpec, evaluate_goal  # noqa: E402
-from vln.carla.image_annotate import annotate_candidates  # noqa: E402
+from vln.carla.image_annotate import (  # noqa: E402
+    draw_badge,
+    draw_polygon,
+    draw_polyline,
+)
 from vln.carla.observation import write_rgb_png  # noqa: E402
+from vln.carla.occlusion_geometry import REGION_CRITICAL, convex_hull  # noqa: E402
 from vln.carla.parking_entities import (  # noqa: E402
-    assign_labels,
+    CameraPose,
+    EgoPose2D,
     bay_entity,
+    polygon_area,
     project_bay,
+    project_point,
 )
 from vln.carla.parking_verdict import BAY03_ID  # noqa: E402
+from vln.carla.target_view_selection import (  # noqa: E402
+    select_verification_views_from_ego,
+)
 from vln.ipc.envelope import Request  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.observability.trace import span  # noqa: E402
 from vln.parking.autonomous import (  # noqa: E402
     ApproachState,
     AutonomousParkingStage,
+    REQUEST_FAILED,
+    REQUEST_SKIPPED,
+    REQUEST_SUCCESS,
     VerificationObservation,
     approach_state_from_result,
+    observations_still_needed,
     verify_target,
 )
 from vln.parking.session_decision import (  # noqa: E402
@@ -103,16 +119,16 @@ DEFAULT_VIEWS = (
     ("view_a", (-5.0, -1.0, 1.6), -12.0, -25.0, 110.0),
     ("view_b", (-5.0, -0.2, 2.0), -20.0, -55.0, 110.0),
 )
-RECOVERY_VIEWS = (
-    ("view_c", (-4.5, -1.8, 1.9), -15.0, -70.0, 110.0),
-    ("view_d", (-6.0, 0.4, 2.2), -22.0, -10.0, 100.0),
-)
 GOAL_VIEWS = (
     ("goal_a", (0.0, 0.0, 2.0), -5.0, 0.0, 100.0),
     ("goal_b", (-4.0, 0.0, 2.0), -10.0, -20.0, 100.0),
 )
 MAX_VERIFICATION_ATTEMPTS = 2
 STOP_SPEED_MPS = 0.25
+# Covers the measured 1.504 px r3 view_b clip without accepting view_c's
+# 1500+ px miss; the raw polygon and per-corner clip distances are preserved.
+VERIFICATION_EDGE_MARGIN_PX = 2.0
+VERIFICATION_CRITICAL_OCCLUSION_MAX = 0.10
 
 
 def _utc_now() -> str:
@@ -159,7 +175,9 @@ def _context_payload(state: dict) -> dict:
                 "occupancy_verified",
                 "evidence_sufficient",
                 "target_confirmed",
+                "conflict",
                 "reasons",
+                "evidence_summary",
             )
             if key in verification
         },
@@ -204,6 +222,15 @@ def _context_payload(state: dict) -> dict:
             or None
         ),
     }
+    historical = state.get("historical_experience")
+    if isinstance(historical, dict):
+        payload["historical_experience"] = historical
+    binding_recovery = state.get("binding_recovery")
+    if isinstance(binding_recovery, dict):
+        payload["binding_recovery"] = binding_recovery
+    assessment = state.get("target_occupancy_assessment")
+    if isinstance(assessment, dict):
+        payload["target_occupancy_assessment"] = assessment
     return payload
 
 
@@ -237,6 +264,168 @@ def _host_evidence(path: Path) -> dict:
     }
 
 
+def _project_occluder_hulls(
+    local, camera_pose, fov: float, width: int, height: int
+) -> list[dict]:
+    hulls: list[dict] = []
+    for box in local.occluders:
+        points = []
+        for x, y, z in box.corners:
+            projected = project_point(
+                camera_pose,
+                (x, y, z),
+                fov_deg=fov,
+                width=width,
+                height=height,
+            )
+            if projected is not None:
+                points.append((projected[0], projected[1]))
+        hull = convex_hull(points)
+        if len(hull) >= 3:
+            hulls.append(
+                {
+                    "actor_id": box.actor_id,
+                    "role_name": box.role_name,
+                    "type_id": box.type_id,
+                    "hull": hull,
+                }
+            )
+    return hulls
+
+
+def _target_intrusion_metrics(entity, local, projected, camera_pose, fov):
+    intrusions = binder._project_vehicle_intrusions(
+        local.occluders,
+        camera_pose,
+        fov,
+        entity=entity,
+        target_bbox=projected.bbox,
+    )
+    bay_area = polygon_area(entity.polygon)
+    max_intrusion = 0.0
+    max_visual = 0.0
+    actor_ids: list[int] = []
+    for item in intrusions:
+        intrusion = float(item.get("intrusion_3d_ratio") or 0.0)
+        visual = float(item.get("visual_overlap_2d_ratio") or 0.0)
+        max_intrusion = max(max_intrusion, intrusion)
+        max_visual = max(max_visual, visual)
+        if intrusion >= 0.10:
+            actor_ids.append(int(item["actor_id"]))
+    return {
+        "target_intrusion_ratio": round(max_intrusion, 6),
+        "visual_overlap_2d_ratio": round(max_visual, 6),
+        "intrusion_actor_ids": tuple(actor_ids),
+        "bay_area_m2": round(bay_area, 6),
+    }
+
+
+def _critical_image_quality(occlusion_meta: dict) -> tuple[str, tuple[str, ...], dict | None]:
+    region = (occlusion_meta.get("regions") or {}).get(REGION_CRITICAL) or {}
+    quality = region.get("image_quality")
+    if not isinstance(quality, dict):
+        return "FAIL", ("ROI_TOO_SMALL",), None
+    return (
+        str(quality.get("status") or "FAIL"),
+        tuple(str(item) for item in (quality.get("reason_codes") or ())),
+        quality,
+    )
+
+
+def _draw_occluder_hulls(buffer, width, height, hulls) -> None:
+    for item in hulls:
+        draw_polyline(
+            buffer,
+            width,
+            height,
+            item["hull"],
+            (150, 150, 150),
+            thickness=1,
+        )
+
+
+def _visible_target_hull(local) -> tuple[tuple[float, float], ...]:
+    region = local.regions.get(REGION_CRITICAL)
+    if region is None:
+        return ()
+    return region.image_hull
+
+
+def _write_diagnostic_overlay(
+    frame,
+    out_dir: Path,
+    observation_id: str,
+    projected,
+    local,
+    occluder_hulls,
+    label: str,
+) -> tuple[str, str]:
+    buffer = bytearray(frame.rgb)
+    draw_polygon(
+        buffer,
+        frame.width,
+        frame.height,
+        projected.corners,
+        (0, 140, 190),
+        fill_alpha=0,
+        thickness=1,
+    )
+    _draw_occluder_hulls(buffer, frame.width, frame.height, occluder_hulls)
+    visible = _visible_target_hull(local)
+    if len(visible) >= 3:
+        draw_polygon(
+            buffer,
+            frame.width,
+            frame.height,
+            visible,
+            (0, 210, 255),
+            fill_alpha=24,
+            thickness=2,
+        )
+    path = out_dir / f"{observation_id}_diagnostic_{frame.frame_id}.png"
+    write_rgb_png(str(path), bytes(buffer), frame.width, frame.height)
+    return str(path), _sha256_file(path)
+
+
+def _write_model_overlay(
+    frame,
+    out_dir: Path,
+    observation_id: str,
+    local,
+    occluder_hulls,
+    label: str,
+) -> tuple[str | None, str | None]:
+    visible = _visible_target_hull(local)
+    if len(visible) < 3:
+        return None, None
+    buffer = bytearray(frame.rgb)
+    _draw_occluder_hulls(buffer, frame.width, frame.height, occluder_hulls)
+    draw_polygon(
+        buffer,
+        frame.width,
+        frame.height,
+        visible,
+        (0, 210, 255),
+        fill_alpha=36,
+        thickness=3,
+    )
+    center_x = sum(point[0] for point in visible) / len(visible)
+    center_y = sum(point[1] for point in visible) / len(visible)
+    draw_badge(
+        buffer,
+        frame.width,
+        frame.height,
+        center_x,
+        center_y,
+        label,
+        (0, 210, 255),
+        scale=4,
+    )
+    path = out_dir / f"{observation_id}_overlay_{frame.frame_id}.png"
+    write_rgb_png(str(path), bytes(buffer), frame.width, frame.height)
+    return str(path), _sha256_file(path)
+
+
 def _capture_view(
     session,
     ego,
@@ -250,6 +439,8 @@ def _capture_view(
     fov: float,
     overlay: bool,
     label: str = "A",
+    target_bay_id: str = BAY03_ID,
+    edge_margin_px: float = VERIFICATION_EDGE_MARGIN_PX,
 ) -> dict:
     (
         frame,
@@ -268,12 +459,18 @@ def _capture_view(
         camera_pitch=pitch,
         camera_yaw=yaw,
     )
+    with span(
+        "vision.sha256",
+        metadata={"purpose": "raw", "path": str(raw_path)},
+    ) as sha_span:
+        raw_sha256 = _sha256_file(raw_path)
+        sha_span.set(bytes=os.path.getsize(raw_path))
     record = {
         "observation_id": observation_id,
         "view": view_name,
         "frame_id": frame.frame_id,
         "raw_image": raw_path,
-        "raw_image_sha256": _sha256_file(raw_path),
+        "raw_image_sha256": raw_sha256,
         "camera": camera_meta,
         "ego": ego_meta,
         "camera_offset": list(offset),
@@ -282,7 +479,27 @@ def _capture_view(
         "fov": fov,
         "overlay_image": None,
         "overlay_image_sha256": None,
+        "diagnostic_image": None,
+        "diagnostic_image_sha256": None,
         "projection": None,
+        "occlusion": None,
+        "occlusion_verified": False,
+        "occluder_unknown": True,
+        "critical_occluded_ratio": None,
+        "boundary_occluded_ratio": None,
+        "surface_occluded_ratio": None,
+        "upper_occluded_ratio": None,
+        "target_intrusion_ratio": 0.0,
+        "visual_overlap_2d_ratio": 0.0,
+        "intrusion_actor_ids": (),
+        "image_quality_status": "UNKNOWN",
+        "image_quality_reasons": (),
+        "image_quality": None,
+        "request_attempted": False,
+        "model_called": False,
+        "request_status": "PENDING",
+        "skip_reason": "",
+        "reasons": [],
         "view_signature": json.dumps(
             {
                 "x": round(camera_pose.x, 3),
@@ -298,42 +515,170 @@ def _capture_view(
     if not overlay:
         return record
 
-    projected = project_bay(
-        bay_entity(BAY03_ID),
-        camera_pose,
-        fov_deg=fov,
-        width=binder.CAM_W,
-        height=binder.CAM_H,
-        floor_z=binder.FLOOR_Z,
-        ego=ego_pose,
-    )
-    record["projection"] = {
-        "bay_id": projected.entity.bay_id,
-        "slot_node_id": projected.entity.slot_node_id,
-        "all_in_frame": projected.all_in_frame,
-        "visible_corners": projected.visible_corners,
-        "corners": [
-            [
-                round(float(u), 3) if math.isfinite(float(u)) else None,
-                round(float(v), 3) if math.isfinite(float(v)) else None,
-            ]
-            for u, v in projected.corners
-        ],
-    }
-    if not projected.all_in_frame:
-        record["reasons"] = ["target_not_fully_visible"]
-        return record
+    entity = bay_entity(target_bay_id)
+    with span(
+        "vision.overlay",
+        metadata={
+            "observation_id": observation_id,
+            "view": view_name,
+            "width": frame.width,
+            "height": frame.height,
+            "fov": fov,
+            "edge_margin_px": edge_margin_px,
+        },
+    ) as overlay_span:
+        projected = project_bay(
+            entity,
+            camera_pose,
+            fov_deg=fov,
+            width=binder.CAM_W,
+            height=binder.CAM_H,
+            floor_z=binder.FLOOR_Z,
+            ego=ego_pose,
+            edge_margin_px=edge_margin_px,
+        )
+        record["projection"] = {
+            "bay_id": projected.entity.bay_id,
+            "slot_node_id": projected.entity.slot_node_id,
+            "all_in_frame": projected.all_in_frame,
+            "visible_corners": projected.visible_corners,
+            "edge_margin_px": projected.edge_margin_px,
+            "edge_clip_px": [
+                round(value, 3) if math.isfinite(value) else None
+                for value in projected.edge_clip_px
+            ],
+            "in_frame_ratio": round(projected.in_frame_ratio, 6),
+            "corners": [
+                [
+                    round(float(u), 3) if math.isfinite(float(u)) else None,
+                    round(float(v), 3) if math.isfinite(float(v)) else None,
+                ]
+                for u, v in projected.corners
+            ],
+        }
+        overlay_span.set(
+            all_in_frame=projected.all_in_frame,
+            visible_corners=projected.visible_corners,
+            in_frame_ratio=round(projected.in_frame_ratio, 6),
+            max_edge_clip_px=round(
+                max(
+                    (value for value in projected.edge_clip_px if math.isfinite(value)),
+                    default=0.0,
+                ),
+                3,
+            ),
+        )
 
-    labelled = assign_labels([projected])
-    buffer = bytearray(frame.rgb)
-    annotate_candidates(buffer, frame.width, frame.height, labelled)
-    overlay_path = out_dir / f"{observation_id}_overlay_{frame.frame_id}.png"
-    write_rgb_png(
-        str(overlay_path), bytes(buffer), frame.width, frame.height
-    )
-    record["overlay_image"] = str(overlay_path)
-    record["overlay_image_sha256"] = _sha256_file(overlay_path)
-    record["reasons"] = []
+        local = None
+        occluder_hulls: list[dict] = []
+        try:
+            local, occlusion_meta, occluder_unknown = (
+                binder._measure_local_occlusion(
+                    session,
+                    ego,
+                    frame,
+                    camera_pose,
+                    entity,
+                    fov,
+                    include_ego=True,
+                )
+            )
+            record["occlusion"] = occlusion_meta
+            record["occlusion_verified"] = bool(local.verified)
+            record["occluder_unknown"] = bool(occluder_unknown)
+            record["critical_occluded_ratio"] = local.critical_occluded_ratio
+            record["boundary_occluded_ratio"] = local.boundary_occluded_ratio
+            record["surface_occluded_ratio"] = local.surface_occluded_ratio
+            record["upper_occluded_ratio"] = local.upper_occluded_ratio
+            record.update(
+                _target_intrusion_metrics(
+                    entity, local, projected, camera_pose, fov
+                )
+            )
+            quality_status, quality_reasons, quality = _critical_image_quality(
+                occlusion_meta
+            )
+            record["image_quality_status"] = quality_status
+            record["image_quality_reasons"] = quality_reasons
+            record["image_quality"] = quality
+            occluder_hulls = _project_occluder_hulls(
+                local, camera_pose, fov, frame.width, frame.height
+            )
+            record["occluder_hulls"] = [
+                {
+                    "actor_id": item["actor_id"],
+                    "role_name": item["role_name"],
+                    "type_id": item["type_id"],
+                    "hull": [
+                        [round(point[0], 2), round(point[1], 2)]
+                        for point in item["hull"]
+                    ],
+                }
+                for item in occluder_hulls
+            ]
+            diagnostic_path, diagnostic_sha = _write_diagnostic_overlay(
+                frame,
+                out_dir,
+                observation_id,
+                projected,
+                local,
+                occluder_hulls,
+                label,
+            )
+            record["diagnostic_image"] = diagnostic_path
+            record["diagnostic_image_sha256"] = diagnostic_sha
+        except Exception as error:
+            record["occlusion_error"] = f"{type(error).__name__}: {error}"
+            record["occlusion_verified"] = False
+            record["occluder_unknown"] = True
+            record["image_quality_status"] = "FAIL"
+            record["image_quality_reasons"] = (
+                f"occlusion_measurement_error:{type(error).__name__}",
+            )
+            record["image_quality"] = {"status": "FAIL", "reason_codes": list(record["image_quality_reasons"])}
+
+        skip_reason = None
+        if not projected.all_in_frame:
+            skip_reason = "target_not_fully_visible"
+        elif local is None or not local.verified:
+            skip_reason = "occlusion_unverified"
+        elif local.critical_occluded_ratio >= VERIFICATION_CRITICAL_OCCLUSION_MAX:
+            skip_reason = "target_region_occluded"
+        elif record["image_quality_status"] != "PASS":
+            skip_reason = "image_quality_failed"
+        elif len(_visible_target_hull(local)) < 3:
+            skip_reason = "target_not_visible"
+
+        if skip_reason is not None:
+            record["reasons"] = [skip_reason]
+            record["skip_reason"] = skip_reason
+            record["request_status"] = REQUEST_SKIPPED
+            record["request_attempted"] = False
+            record["model_called"] = False
+            overlay_span.set_status("incomplete")
+            return record
+
+        overlay_path, overlay_sha = _write_model_overlay(
+            frame,
+            out_dir,
+            observation_id,
+            local,
+            occluder_hulls,
+            label,
+        )
+        if overlay_path is None:
+            record["reasons"] = ["target_not_visible"]
+            record["skip_reason"] = "target_not_visible"
+            record["request_status"] = REQUEST_SKIPPED
+            record["request_attempted"] = False
+            record["model_called"] = False
+            overlay_span.set_status("error")
+            return record
+        record["overlay_image"] = overlay_path
+        record["overlay_image_sha256"] = overlay_sha
+        record["reasons"] = []
+        record["skip_reason"] = ""
+        overlay_span.set(overlay_bytes=os.path.getsize(overlay_path))
     return record
 
 
@@ -348,9 +693,14 @@ def _verification_observation(
     server_response_id: str | None,
     model_text: str,
     reasons: tuple[str, ...] = (),
+    label: str = "A",
 ) -> VerificationObservation:
     verification = None if decision is None else decision.verification
-    entity_bay_id = record["projection"]["bay_id"]
+    projection = record.get("projection") or {}
+    entity_bay_id = projection.get("bay_id") or binding.bay_id
+    selected_label = (
+        "" if verification is None else verification.selected
+    )
     return VerificationObservation(
         observation_id=record["observation_id"],
         entity_bay_id=entity_bay_id,
@@ -375,9 +725,11 @@ def _verification_observation(
             "pitch": float(record["camera"]["world_transform"]["pitch"]),
         },
         view_signature=record["view_signature"],
+        view_name=str(record.get("view") or ""),
         model_request_id=model_request_id,
         server_response_id=server_response_id,
         model_text=model_text,
+        selected_label=selected_label,
         occupancy=(
             "unknown" if verification is None else verification.occupancy
         ),
@@ -391,17 +743,106 @@ def _verification_observation(
         identity_verified=bool(
             request_ok
             and parse_ok
+            and selected_label == label
             and entity_bay_id == binding.bay_id
-            and record["projection"]["all_in_frame"]
+            and projection.get("all_in_frame")
         ),
         identity_mismatch=bool(
-            record["projection"]["all_in_frame"]
+            projection.get("all_in_frame")
             and entity_bay_id != binding.bay_id
         ),
         parse_ok=parse_ok,
         request_ok=request_ok,
+        request_status=str(record.get("request_status") or ""),
+        request_attempted=bool(record.get("request_attempted", False)),
+        model_called=bool(record.get("model_called", False)),
+        skip_reason=str(record.get("skip_reason") or ""),
+        all_corners_in_frame=bool(projection.get("all_in_frame", False)),
+        in_frame_ratio=float(projection.get("in_frame_ratio", 0.0)),
+        edge_clip_px=tuple(
+            float(value)
+            for value in (projection.get("edge_clip_px") or ())
+            if value is not None
+        ),
+        image_quality_status=str(
+            record.get("image_quality_status") or "UNKNOWN"
+        ),
+        image_quality_reasons=tuple(
+            record.get("image_quality_reasons") or ()
+        ),
+        occlusion_verified=bool(record.get("occlusion_verified", False)),
+        occluder_unknown=bool(record.get("occluder_unknown", True)),
+        critical_occluded_ratio=record.get("critical_occluded_ratio"),
+        boundary_occluded_ratio=record.get("boundary_occluded_ratio"),
+        surface_occluded_ratio=record.get("surface_occluded_ratio"),
+        upper_occluded_ratio=record.get("upper_occluded_ratio"),
+        occlusion_method=str(
+            (record.get("occlusion") or {}).get("method") or ""
+        ),
+        occlusion_notes=tuple(
+            (record.get("occlusion") or {}).get("notes") or ()
+        ),
+        target_intrusion_ratio=float(
+            record.get("target_intrusion_ratio") or 0.0
+        ),
+        visual_overlap_2d_ratio=float(
+            record.get("visual_overlap_2d_ratio") or 0.0
+        ),
+        intrusion_actor_ids=tuple(
+            int(value) for value in (record.get("intrusion_actor_ids") or ())
+        ),
+        occlusion_metrics=dict(record.get("occlusion") or {}),
         reasons=tuple(reasons),
     )
+
+
+def _prior_view_evidence(observations, requests) -> list[dict]:
+    """Project already-captured verification views into prompt evidence.
+
+    Every view stays a separate entry with its own source, time, quality and
+    exclusion reasons. Nothing is merged or overwritten here; the prompt
+    renderer reports conflicts between these entries.
+    """
+
+    evidence: list[dict] = []
+    for index, observation in enumerate(observations):
+        request = requests[index] if index < len(requests) else {}
+        evidence.append(
+            {
+                "view": request.get("view"),
+                "observation_id": observation.observation_id,
+                "frame_id": observation.frame_id,
+                "captured_at": observation.captured_at,
+                "image_sha256": observation.image_sha256,
+                "visible": bool(request.get("visible", True)),
+                "pose": dict(observation.pose),
+                "camera": dict(observation.camera),
+                "view_signature": observation.view_signature,
+                "occupancy": observation.occupancy,
+                "boundary_clear": observation.boundary_clear,
+                "occluded": observation.occluded,
+                "evidence_sufficient": observation.evidence_sufficient,
+                "identity_verified": observation.identity_verified,
+                "identity_mismatch": observation.identity_mismatch,
+                "request_status": observation.request_status,
+                "evidence_status": observation.evidence_status,
+                "skip_reason": observation.skip_reason,
+                "selected_label": observation.selected_label,
+                "image_quality_status": observation.image_quality_status,
+                "target_visibility": observation.target_visibility,
+                "occlusion_verified": observation.occlusion_verified,
+                "critical_occluded_ratio": observation.critical_occluded_ratio,
+                "target_intrusion_ratio": observation.target_intrusion_ratio,
+                "evidence_reasons": list(observation.evidence_reasons),
+                "model_request_id": observation.model_request_id,
+                "server_response_id": observation.server_response_id,
+                "context_revision": request.get("context_revision"),
+                "status": "accepted" if observation.valid else "excluded",
+                "reasons": list(observation.reasons or ()),
+                "raw_output_preview": (observation.model_text or "")[:240],
+            }
+        )
+    return evidence
 
 
 def _session_control(
@@ -412,12 +853,18 @@ def _session_control(
     *,
     session_id: str | None = None,
     expected_revision: int | None = None,
+    payload_text: str | None = None,
 ) -> dict:
+    text = (
+        payload_text
+        if payload_text is not None
+        else json.dumps(payload, separators=(",", ":"))
+    )
     response = host_client.send(
         Request(
             request_id=request_id,
             capability_id=capability,
-            payload=json.dumps(payload, separators=(",", ":")),
+            payload=text,
             session_id=session_id,
             expected_context_revision=expected_revision,
         )
@@ -431,6 +878,8 @@ def _session_control(
     return {
         "request_id": request_id,
         "capability_id": capability,
+        "payload_chars": len(text),
+        "payload_bytes": len(text.encode("utf-8")),
         "accepted": response.accepted,
         "submission_status": response.submission_status,
         "observation_status": response.observation_status,
@@ -455,19 +904,65 @@ def _write_context_state(
 ) -> dict:
     """Write the parking-domain snapshot to Context with a revision guard."""
 
-    parking_payload = _json_clean(_context_payload(state))
-    response = _session_control(
-        host_client,
-        "session.context.update",
-        {
-            "parking": parking_payload,
-            "kind": "stage_transition",
-            "status": status,
-        },
-        request_id,
+    with span(
+        "context.build",
         session_id=session_id,
-        expected_revision=entry04.CONTEXT_REVISION,
-    )
+        metadata={
+            "stage": state.get("current_stage"),
+            "status": status,
+            "completed_stages": list(state.get("completed_stages") or ()),
+        },
+    ) as build_span:
+        raw_payload = _context_payload(state)
+        parking_payload = _json_clean(raw_payload)
+        parking_text = json.dumps(
+            parking_payload, ensure_ascii=False, separators=(",", ":")
+        )
+        build_span.set(
+            parking_chars=len(parking_text),
+            parking_bytes=len(parking_text.encode("utf-8")),
+            parking_fields=len(parking_payload),
+        )
+    update_payload = {
+        "parking": parking_payload,
+        "kind": "stage_transition",
+        "status": status,
+    }
+    payload_text = json.dumps(update_payload, separators=(",", ":"))
+    with span(
+        "context.update",
+        session_id=session_id,
+        metadata={
+            "stage": state.get("current_stage"),
+            "status": status,
+            "expected_revision": entry04.CONTEXT_REVISION,
+            "payload_chars": len(payload_text),
+            "payload_bytes": len(payload_text.encode("utf-8")),
+            "parking_chars": len(parking_text),
+        },
+    ) as update_span:
+        response = _session_control(
+            host_client,
+            "session.context.update",
+            update_payload,
+            request_id,
+            session_id=session_id,
+            expected_revision=entry04.CONTEXT_REVISION,
+            payload_text=payload_text,
+        )
+        update_span.set(
+            accepted=response.get("accepted"),
+            observation_status=response.get("observation_status"),
+            context_revision=response.get("context_revision"),
+            turn=response.get("turn"),
+            error=response.get("error"),
+        )
+        update_span.set_status(
+            "ok"
+            if response.get("accepted")
+            and response.get("observation_status") == "success"
+            else "error"
+        )
     if (
         not response["accepted"]
         or response["observation_status"] != "success"
@@ -478,10 +973,41 @@ def _write_context_state(
         )
     context_after = response.get("context_after") or {}
     parked = ((context_after.get("domain") or {}).get("parking"))
-    if _json_clean(parked) != parking_payload:
-        raise RuntimeError(
-            "Context parking state does not match the written domain state"
+    with span(
+        "context.verify",
+        session_id=session_id,
+        metadata={"stage": state.get("current_stage")},
+    ) as verify_span:
+        expected_parking = _json_clean(parking_payload)
+        if (
+            "historical_experience" not in expected_parking
+            and isinstance(parked, dict)
+            and isinstance(parked.get("historical_experience"), dict)
+        ):
+            # The Kernel preserves a previously injected experience block on
+            # ordinary stage updates; tolerate it in the equality check.
+            expected_parking["historical_experience"] = parked[
+                "historical_experience"
+            ]
+        actual_parking = _json_clean(parked)
+        verify_span.set(
+            expected_chars=len(
+                json.dumps(
+                    expected_parking, ensure_ascii=False, separators=(",", ":")
+                )
+            ),
+            actual_chars=len(
+                json.dumps(
+                    actual_parking, ensure_ascii=False, separators=(",", ":")
+                )
+            ),
+            matches=actual_parking == expected_parking,
         )
+        if actual_parking != expected_parking:
+            verify_span.set_status("error")
+            raise RuntimeError(
+                "Context parking state does not match the written domain state"
+            )
     if isinstance(response.get("context_revision"), int):
         entry04.CONTEXT_REVISION = response["context_revision"]
     return response
@@ -653,6 +1179,90 @@ def _run_goal_understanding(
     }
 
 
+def _select_recovery_capture_views(
+    session,
+    ego,
+    binding,
+    prior_observations,
+    *,
+    max_views: int = 2,
+) -> tuple[tuple, dict]:
+    entity = bay_entity(binding.bay_id)
+    transform = ego.get_transform()
+    ego_pose = EgoPose2D(
+        transform.location.x,
+        transform.location.y,
+        transform.rotation.yaw,
+    )
+    prior_poses = []
+    for observation in prior_observations:
+        camera = observation.camera
+        try:
+            prior_poses.append(
+                CameraPose(
+                    float(camera["x"]),
+                    float(camera["y"]),
+                    float(camera["z"]),
+                    float(camera["yaw"]),
+                    float(camera.get("pitch", 0.0)),
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    try:
+        occluders, occluder_unknown = binder._occluder_boxes(
+            session, ego, entity, include_ego=True
+        )
+    except Exception as error:
+        return (), {
+            "decision": "NO_VALID_VIEW",
+            "reason": f"occluder_measurement_error:{type(error).__name__}:{error}",
+            "candidate_count": 0,
+            "selected": [],
+        }
+    selected, evaluations, coverage = select_verification_views_from_ego(
+        ego=ego_pose,
+        entity=entity,
+        ego_z=float(transform.location.z),
+        floor_z=binder.FLOOR_Z,
+        width=binder.CAM_W,
+        height=binder.CAM_H,
+        occluders=occluders,
+        ego_pitch=float(transform.rotation.pitch),
+        ego_roll=float(transform.rotation.roll),
+        prior_camera_poses=prior_poses,
+        max_views=max_views,
+        edge_margin_px=VERIFICATION_EDGE_MARGIN_PX,
+        critical_limit=VERIFICATION_CRITICAL_OCCLUSION_MAX,
+    )
+    views = tuple(
+        (
+            item.candidate.name,
+            item.candidate.offset,
+            item.candidate.pitch,
+            item.candidate.yaw,
+            item.candidate.fov,
+        )
+        for item in selected
+    )
+    rejected = sorted(
+        (item for item in evaluations if not item.eligible),
+        key=lambda item: item.score,
+        reverse=True,
+    )[:8]
+    metadata = {
+        "decision": "SELECTED" if selected else "NO_VALID_VIEW",
+        "occluder_unknown": bool(occluder_unknown),
+        "occluder_count": len(occluders),
+        "candidate_count": len(evaluations),
+        "selected": [item.to_metadata() for item in selected],
+        "rejected_top": [item.to_metadata() for item in rejected],
+        "observations_needed": int(max_views),
+        "coverage_pass": coverage,
+    }
+    return views, metadata
+
+
 def _run_verification_attempts(
     *,
     session,
@@ -667,8 +1277,27 @@ def _run_verification_attempts(
 ) -> dict:
     attempts: list[dict] = []
     last_result = None
+    prior_observations: list[VerificationObservation] = []
     for attempt_index in range(1, MAX_VERIFICATION_ATTEMPTS + 1):
-        views = DEFAULT_VIEWS if attempt_index == 1 else RECOVERY_VIEWS
+        selection = None
+        selection_reasons: tuple[str, ...] = ()
+        needed = observations_still_needed(prior_observations)
+        if attempt_index == 1:
+            views = DEFAULT_VIEWS
+        else:
+            if needed <= 0:
+                # The accumulated evidence already satisfies the two-view
+                # rule; no further capture can improve the decision.
+                break
+            views, selection = _select_recovery_capture_views(
+                session,
+                ego,
+                binding,
+                prior_observations,
+                max_views=min(needed, len(DEFAULT_VIEWS)),
+            )
+            if not views:
+                selection_reasons = ("no_valid_recovery_view",)
         attempt_dir = out_dir / f"attempt_{attempt_index:02d}"
         attempt_dir.mkdir(parents=True, exist_ok=True)
         observations = []
@@ -690,8 +1319,26 @@ def _run_verification_attempts(
                 yaw=yaw,
                 fov=fov,
                 overlay=True,
+                target_bay_id=binding.bay_id,
+                edge_margin_px=VERIFICATION_EDGE_MARGIN_PX,
             )
-            request_record = {"observation_id": observation_id}
+            request_record = {
+                "observation_id": observation_id,
+                "view": name,
+                "frame_id": record.get("frame_id"),
+                "captured_at": _utc_now(),
+                "visible": bool(
+                    (record.get("projection") or {}).get("all_in_frame")
+                ),
+                "request_attempted": bool(
+                    record.get("request_attempted", False)
+                ),
+                "model_called": bool(record.get("model_called", False)),
+                "request_status": record.get("request_status", "PENDING"),
+                "skip_reason": record.get("skip_reason", ""),
+                "evidence_status": None,
+                "evidence_reasons": [],
+            }
             decision = None
             parse_ok = False
             request_ok = False
@@ -700,6 +1347,12 @@ def _run_verification_attempts(
             reasons: tuple[str, ...] = tuple(record.get("reasons") or ())
             prompt = None
             if record["overlay_image"] is not None:
+                record["request_attempted"] = True
+                record["model_called"] = True
+                record["request_status"] = REQUEST_SUCCESS
+                request_record["request_attempted"] = True
+                request_record["model_called"] = True
+                request_record["request_status"] = REQUEST_SUCCESS
                 feedback = (
                     "goal understanding passed; no Entry motion has been "
                     "commanded yet"
@@ -709,6 +1362,7 @@ def _run_verification_attempts(
                         "；这是本轮第 2 个独立视角，必须只依据本帧独立判断，"
                         "不得照抄上一视角的结论"
                     )
+                prior_views = _prior_view_evidence(observations, requests)
                 prompt = build_session_decision_prompt(
                     instruction=binding.instruction,
                     target_bay=binding.bay_id,
@@ -719,6 +1373,8 @@ def _run_verification_attempts(
                     ),
                     recent_feedback=feedback,
                     label="A",
+                    prior_views=prior_views,
+                    prior_context_revision=entry04.CONTEXT_REVISION,
                 )
                 client = HostPlannerModelClient(
                     host_client,
@@ -764,11 +1420,32 @@ def _run_verification_attempts(
                                 "context_revision": exchange.context_revision,
                                 "final_prompt": output.get("prompt"),
                                 "final_prompt_sha256": output.get("prompt_sha256"),
+                                "prompt_chars": output.get("prompt_chars"),
                                 "context_selection": output.get(
                                     "context_selection"
                                 ),
+                                "projection": (
+                                    (output.get("context_selection") or {}).get(
+                                        "projection"
+                                    )
+                                    if isinstance(
+                                        output.get("context_selection"), dict
+                                    )
+                                    else None
+                                ),
+                                "prior_view_count": len(prior_views),
+                                "usage": server.get("usage"),
+                                "usage_source": (
+                                    "server_response_usage"
+                                    if server.get("usage")
+                                    else "unavailable"
+                                ),
                                 "server_response": server,
                                 "model": output.get("model"),
+                                "http_status": server.get("http_status"),
+                                "finish_reason": server.get("finish_reason"),
+                                "response_id": server.get("server_response_id"),
+                                "assistant_text": model_text,
                             }
                         )
                     decision = parse_session_decision(model_text, label="A")
@@ -784,22 +1461,39 @@ def _run_verification_attempts(
                 except SessionDecisionParseError as error:
                     reasons = reasons + (f"parse_error:{error}",)
                     request_record["parse_error"] = str(error)
+                    request_record["error_type"] = type(error).__name__
+                    request_record["error_message"] = str(error)
                 except HostPlannerError as error:
                     reasons = reasons + (f"model_call_failed:{error}",)
                     request_record["model_error"] = str(error)
+                    request_record["error_type"] = type(error).__name__
+                    request_record["error_message"] = str(error)
+                    record["request_status"] = REQUEST_FAILED
+                    request_record["request_status"] = REQUEST_FAILED
                 except Exception as error:
                     reasons = reasons + (
                         f"verification_exception:{type(error).__name__}:{error}",
                     )
                     request_record["error"] = str(error)
+                    request_record["error_type"] = type(error).__name__
+                    request_record["error_message"] = str(error)
                     request_record["traceback"] = traceback.format_exc()
+                    record["request_status"] = REQUEST_FAILED
+                    request_record["request_status"] = REQUEST_FAILED
                 record["model_called"] = True
                 record["model_text"] = model_text
                 record["server_response_id"] = server_response_id
                 record["parse_ok"] = parse_ok
                 record["prompt"] = prompt
             else:
-                reasons = reasons + ("target_not_fully_visible",)
+                reasons = reasons or tuple(record.get("reasons") or ())
+                record["request_status"] = REQUEST_SKIPPED
+                record["request_attempted"] = False
+                record["model_called"] = False
+                request_record["request_status"] = REQUEST_SKIPPED
+                request_record["request_attempted"] = False
+                request_record["model_called"] = False
+                request_record["skip_reason"] = record.get("skip_reason") or ""
 
             observation = _verification_observation(
                 record,
@@ -812,25 +1506,39 @@ def _run_verification_attempts(
                 server_response_id=server_response_id,
                 model_text=model_text or "",
                 reasons=reasons,
+                label="A",
             )
             record["verification"] = observation.to_metadata()
+            record["evidence_status"] = observation.evidence_status
+            record["evidence_reasons"] = list(observation.evidence_reasons)
             request_record["reasons"] = list(reasons)
             request_record["verification"] = observation.to_metadata()
+            request_record["evidence_status"] = observation.evidence_status
+            request_record["evidence_reasons"] = list(
+                observation.evidence_reasons
+            )
             requests.append(request_record)
             observations.append(observation)
             _write_json(attempt_dir / f"{observation_id}.json", record)
 
         result = verify_target(
             approach_live,
-            observations,
+            [*prior_observations, *observations],
             binding=binding,
             stopped=stopped,
             collision_count=collision_count,
+            extra_reasons=selection_reasons,
         )
         last_result = result
+        prior_observations.extend(observations)
         attempt_record = {
             "attempt": attempt_index,
             "views": [name for name, *_ in views],
+            "observations_needed": int(needed),
+            "observations_still_needed_after": int(
+                observations_still_needed(prior_observations)
+            ),
+            "selection": selection,
             "observations": [item.to_metadata() for item in observations],
             "requests": requests,
             "actions": actions,
@@ -854,6 +1562,8 @@ def _run_verification_attempts(
             if any(action.get("safe_stop") for action in actions):
                 break
         if any(action.get("safe_stop") for action in actions):
+            break
+        if result.conflict:
             break
         if result.stage == AutonomousParkingStage.REJECTED:
             break

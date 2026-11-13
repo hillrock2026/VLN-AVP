@@ -95,6 +95,11 @@ from vln.carla import (  # noqa: E402
 )
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
 from vln.carla.parking_control import (  # noqa: E402
+    PARKING_LAUNCH_THROTTLE,
+    PARKING_LOOKAHEAD_BASE,
+    PARKING_LOOKAHEAD_GAIN,
+    PARKING_LOOKAHEAD_MAX,
+    PARKING_LOOKAHEAD_MIN,
     parking_continuation_target_index,
     parking_execution_budget,
     parking_precheck_origin_start,
@@ -106,8 +111,23 @@ from vln.carla.route_redecision import (  # noqa: E402
     run_route_redecision,
 )
 from vln.carla.route_arbitration import (  # noqa: E402
+    ApproachContinuationMode,
+    RouteClearanceStatus,
+    RouteContinuationStatus,
+    RouteEdgeClearance,
+    RouteNodeLocalizationResult,
+    RouteNodeLocalizationStatus,
+    approach_continuation_enabled,
+    approach_continuation_target_index,
+    confirm_intermediate_node,
     forward_reachable_candidates,
     route_candidates,
+    route_node_progress_s,
+)
+from vln.carla.route_control import (  # noqa: E402
+    STOP_INTERMEDIATE_LOCALIZATION,
+    STOP_STUCK,
+    STOP_TIMEOUT,
 )
 from vln.navigation.recovery import (  # noqa: E402
     RecoverySkillInput,
@@ -183,6 +203,21 @@ from vln.carla.target_approach import (  # noqa: E402
     approach_node_for_slot,
     evaluate_target_approach,
 )
+from vln.carla.approach_endpoint_execution import (  # noqa: E402
+    APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+    APPROACH_TERMINAL_LEAD_IN_M,
+    APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+    APPROACH_TERMINAL_SPEED_CAP_MPS,
+    ApproachTerminalError,
+    TerminalFailureCode,
+    classify_terminal_failure,
+    load_approach_endpoint_plan,
+    plan_approach_terminal,
+    terminal_endpoint_passed,
+    terminal_pose_errors,
+    terminal_pose_reached,
+)
+from vln.observability.trace import span  # noqa: E402
 from vln.stm import NavigationTaskMemory, RoundOutcome  # noqa: E402
 from vln.vlm.host_planner_client import HostPlannerModelClient  # noqa: E402
 from vln.vlm.image_path_client import ServerImageModelClient  # noqa: E402
@@ -213,6 +248,7 @@ MAX_NODE_DISTANCE_M = 2.0
 GOAL_DISTANCE_TOLERANCE_M = 1.5
 GOAL_HEADING_TOLERANCE_DEG = 30.0
 GOAL_STOP_SPEED_MPS = 0.25
+MAX_CLEARANCE_AGE_FRAMES = 2
 
 EXIT_PASS = 0
 EXIT_PARTIAL = 2
@@ -347,6 +383,254 @@ def _parking_precheck_plan(route_node_ids, target_node_id, start_s=0.0):
         else None
     )
     return (tuple(origins) if origins else None), stop
+
+
+def _route_clearance_evidence(
+    session,
+    ego,
+    arbitration,
+    args,
+    *,
+    pre_state=None,
+) -> tuple[dict, dict]:
+    """Real CARLA clearance evidence for each edge of the selected route.
+
+    Each edge is checked with the existing ``safety_check`` raycast/ground
+    precheck on the route prefix ending at that edge. ``CLEAR`` means the
+    existing precheck standard found no obstruction and its probe covered the
+    prefix; it is not a claim that the edge is safe for the whole segment.
+    ``BLOCKED``/``UNKNOWN`` are never promoted to ``CLEAR``.
+    """
+
+    route_node_ids = list(getattr(arbitration, "route_node_ids", ()) or ())
+    route_points = list(getattr(arbitration, "route_points", ()) or ())
+    if len(route_node_ids) < 2 or len(route_points) < 2:
+        return {}, {"status": "unavailable", "reason": "route_too_short"}
+    if session is None or ego is None:
+        return {}, {"status": "unavailable", "reason": "no_carla_session"}
+    try:
+        pre_state = pre_state or _state_metadata(
+            session, ego, with_road=True
+        )
+        cumulative = cumulative_lengths(route_points)
+        start_s, _, _, _ = project_to_path(
+            route_points,
+            cumulative,
+            pre_state["x"],
+            pre_state["y"],
+            0.0,
+            window_m=PROJECTION_WINDOW_M,
+        )
+        node_progress_s = list(route_node_progress_s(GRAPH, route_node_ids))
+        full_target = route_node_ids[-1]
+        origins, parking_stop = _parking_precheck_plan(
+            route_node_ids, full_target, start_s
+        )
+        precheck_heights = (
+            PRECHECK_RAY_Z_OFFSETS
+            if len(getattr(arbitration, "candidates", ()) or ()) > 1
+            else None
+        )
+        precheck_lateral = (
+            PRECHECK_LATERAL_OFFSETS
+            if len(getattr(arbitration, "candidates", ()) or ()) > 1
+            else None
+        )
+        probe_distance_m = max(
+            7.0, float(getattr(args, "safety_probe_distance", 7.0))
+        )
+        evidence = {}
+        records = []
+        upstream_not_clear = False
+        for index, (from_node_id, to_node_id) in enumerate(
+            zip(route_node_ids, route_node_ids[1:])
+        ):
+            prefix_nodes = route_node_ids[: index + 2]
+            prefix_points = list(GRAPH.points(prefix_nodes))
+            prefix_cumulative = cumulative_lengths(prefix_points)
+            prefix_start_s, _, _, _ = project_to_path(
+                prefix_points,
+                prefix_cumulative,
+                pre_state["x"],
+                pre_state["y"],
+                0.0,
+                window_m=PROJECTION_WINDOW_M,
+            )
+            prefix_end_s = prefix_cumulative[-1]
+            prefix_length_m = prefix_end_s - prefix_start_s
+            edge_origins = tuple(
+                origin
+                for origin in (origins or ())
+                if origin <= prefix_end_s + 1e-6
+            )
+            coverage_to_s = prefix_start_s + probe_distance_m
+            for origin in edge_origins:
+                coverage_to_s = max(
+                    coverage_to_s, origin + probe_distance_m
+                )
+            details = {}
+            frame_before = int(session.world.get_snapshot().frame)
+            try:
+                blocked, min_hit, ground = nav01b.safety_check(
+                    session,
+                    ego,
+                    prefix_points,
+                    prefix_cumulative,
+                    prefix_start_s,
+                    floor_probe_z=FLOOR_PROBE_Z,
+                    ray_z_offset=SAFETY_RAY_Z_OFFSET,
+                    ray_z_offsets=precheck_heights,
+                    lateral_offsets=precheck_lateral,
+                    path_origin_s=(edge_origins or None),
+                    stop_distance_m=parking_stop,
+                    min_probe_distance_m=probe_distance_m,
+                    details_out=details,
+                )
+                frame_after = int(session.world.get_snapshot().frame)
+                if frame_after != frame_before:
+                    status = RouteClearanceStatus.UNKNOWN
+                    reason = "carla_frame_changed_during_clearance_check"
+                elif blocked:
+                    status = RouteClearanceStatus.BLOCKED
+                    reason = "safety_check_reported_blocked"
+                elif coverage_to_s + 1e-6 < prefix_end_s:
+                    status = RouteClearanceStatus.UNKNOWN
+                    reason = "insufficient_prefix_coverage"
+                else:
+                    status = RouteClearanceStatus.CLEAR
+                    reason = "safety_check_clear"
+            except Exception as error:
+                blocked = None
+                min_hit = None
+                ground = []
+                frame_after = frame_before
+                details = {}
+                status = RouteClearanceStatus.UNKNOWN
+                reason = f"{type(error).__name__}: {error}"
+            if upstream_not_clear and status == RouteClearanceStatus.CLEAR:
+                status = RouteClearanceStatus.UNKNOWN
+                reason = "clearance_conflicts_with_upstream_non_clear_edge"
+            if status != RouteClearanceStatus.CLEAR:
+                upstream_not_clear = True
+            ray_hits = [
+                ray
+                for ray in (details.get("rays") or ())
+                if isinstance(ray, dict) and ray.get("hit") is not None
+            ]
+            evidence_detail = {
+                "prefix_route_node_ids": list(prefix_nodes),
+                "prefix_length_m": round(prefix_length_m, 3),
+                "checked_to_s": round(prefix_end_s, 3),
+                "coverage_to_s": round(coverage_to_s, 3),
+                "probe_distance_m": round(probe_distance_m, 3),
+                "path_origin_s": [round(origin, 3) for origin in edge_origins],
+                "blocked": blocked,
+                "min_hit_m": None if min_hit is None else round(min_hit, 3),
+                "ground_z": [
+                    None if value is None else round(value, 3)
+                    for value in (ground or ())
+                ],
+                "frame_before": frame_before,
+                "frame_after": frame_after,
+                "ray_hits": ray_hits,
+                "verdict": details.get("verdict"),
+            }
+            item = RouteEdgeClearance(
+                from_node_id=from_node_id,
+                to_node_id=to_node_id,
+                status=status,
+                source="carla.safety_check.raycast",
+                frame_id=frame_before,
+                age_frames=0,
+                reason=reason,
+                evidence=evidence_detail,
+            )
+            evidence[(from_node_id, to_node_id)] = item
+            records.append(item.to_metadata())
+        summary = {
+            "status": "available",
+            "source": "carla.safety_check.raycast",
+            "route_node_ids": route_node_ids,
+            "node_progress_s": [round(value, 3) for value in node_progress_s],
+            "start_s": round(start_s, 3),
+            "probe_distance_m": round(probe_distance_m, 3),
+            "edges": records,
+        }
+        return evidence, summary
+    except Exception as error:
+        return {}, {
+            "status": "unavailable",
+            "reason": f"{type(error).__name__}: {error}",
+        }
+
+
+def _clearance_preexecution_execution(
+    session,
+    ego,
+    arbitration,
+    route_clearance_summary,
+    continuation,
+):
+    """Safe no-motion stop when the first route edge lacks CLEAR evidence.
+
+    No Kernel permit is registered and no vehicle control is issued. The
+    result follows the existing ``clearance_preecheck`` recovery/observation
+    path, so recovery can re-observe from the real current pose.
+    """
+
+    pre_state = _state_metadata(session, ego, with_road=True)
+    route_node_ids = list(arbitration.route_node_ids)
+    route_points = [list(point) for point in arbitration.route_points]
+    target_node_id = route_node_ids[0] if route_node_ids else None
+    target_xy = (
+        None
+        if target_node_id is None
+        else {
+            "x": NODES[target_node_id][0],
+            "y": NODES[target_node_id][1],
+        }
+    )
+    return {
+        "target_node_id": target_node_id,
+        "target_index": 0,
+        "target_xy": target_xy,
+        "model_selected_edge": list(arbitration.selected_edge or ()),
+        "route_node_ids": route_node_ids,
+        "route_points": route_points,
+        "pre_state": pre_state,
+        "pre_cross_track_m": 0.0,
+        "initial_safety": {
+            "blocked": continuation.stop_reason
+            == RouteContinuationStatus.BLOCKED,
+            "evidence_status": continuation.stop_reason,
+            "min_hit_m": None,
+            "ground_z": [],
+        },
+        "initial_safety_details": {},
+        "records": [],
+        "steps": 0,
+        "executed": False,
+        "kernel": None,
+        "authorization": "not requested; no motion was commanded",
+        "stop_reason": "clearance_preecheck",
+        "clearance_stop_reason": continuation.stop_reason,
+        "clearance_evidence": route_clearance_summary,
+        "post_state": pre_state,
+        "stopped": pre_state["speed"] < 0.25,
+        "moved_m": 0.0,
+        "distance_to_target_m": 0.0,
+        "segment_success": False,
+        "intermediate_localization_checks": [],
+        "intermediate_localization_status": "not_applicable",
+        "monitor": {
+            "stop_reason": "clearance_preecheck",
+            "distance_to_goal_m": None,
+        },
+        "model_control_note": (
+            "route continuation refused before motion because the first edge "
+            "did not have fresh CLEAR CARLA evidence"
+        ),
+    }
 
 
 def _blocked_candidate_edges(
@@ -962,6 +1246,16 @@ def _capture_round_observation(
         carla.Location(x=CAM_OFFSET[0], y=CAM_OFFSET[1], z=CAM_OFFSET[2]),
         carla.Rotation(pitch=CAM_PITCH, yaw=0.0),
     )
+    capture_span = span(
+        "vision.capture",
+        metadata={
+            "name": name_template,
+            "fov": fov,
+            "camera_role": camera_role,
+            "width": CAM_W,
+            "height": CAM_H,
+        },
+    )
     camera = session.world.spawn_actor(camera_bp, camera_tf, attach_to=ego)
     session.actors.append(camera)
     latest = nav01b.LatestImage()
@@ -993,18 +1287,42 @@ def _capture_round_observation(
                 f"stale camera frame: image.frame={image.frame}, "
                 f"world.frame={state['snapshot_frame']}"
             )
-        frame = CameraFrame.from_bgra(
-            frame_id=image.frame,
-            timestamp=image.timestamp,
-            width=image.width,
-            height=image.height,
-            raw_bgra=bytes(image.raw_data),
-            sim_frame=state["snapshot_frame"],
-        )
+        with span(
+            "vision.frame_convert",
+            metadata={
+                "frame_id": image.frame,
+                "width": image.width,
+                "height": image.height,
+                "raw_bgra_bytes": len(image.raw_data),
+            },
+        ) as convert_span:
+            frame = CameraFrame.from_bgra(
+                frame_id=image.frame,
+                timestamp=image.timestamp,
+                width=image.width,
+                height=image.height,
+                raw_bgra=bytes(image.raw_data),
+                sim_frame=state["snapshot_frame"],
+            )
+            convert_span.set(rgb_bytes=len(frame.rgb))
         image_path = str(out_dir / (name_template % image.frame))
-        write_rgb_png(image_path, frame.rgb, frame.width, frame.height)
-        image_sha = observe01c.sha256_file(image_path)
-        image_size = os.path.getsize(image_path)
+        with span(
+            "vision.png_write",
+            metadata={
+                "path": image_path,
+                "width": frame.width,
+                "height": frame.height,
+            },
+        ) as png_span:
+            write_rgb_png(image_path, frame.rgb, frame.width, frame.height)
+            image_size = os.path.getsize(image_path)
+            png_span.set(png_bytes=image_size)
+        with span(
+            "vision.sha256",
+            metadata={"purpose": "round_image", "path": image_path},
+        ) as sha_span:
+            image_sha = observe01c.sha256_file(image_path)
+            sha_span.set(bytes=image_size)
         camera_meta = {
             "actor_id": camera.id,
             "role_name": camera_role,
@@ -1019,12 +1337,23 @@ def _capture_round_observation(
                 "yaw": camera_tf.rotation.yaw,
             },
         }
+        capture_span.set(
+            frame_id=frame.frame_id,
+            sim_frame=frame.sim_frame,
+            frame_delta=state.get("image_frame_delta"),
+            png_bytes=image_size,
+        )
         return frame, state, image_path, image_sha, image_size, camera_meta
+    except Exception as error:
+        capture_span.set(error=f"{type(error).__name__}: {error}")
+        capture_span.set_status("error")
+        raise
     finally:
         camera.stop()
         camera.destroy()
         if camera in session.actors:
             session.actors.remove(camera)
+        capture_span.finish()
 
 
 def _capture_final_photo(session, out_dir, *, fov=90.0):
@@ -1229,6 +1558,74 @@ def _safe_stop_for_reobservation(session, ego) -> dict:
     }
 
 
+def _stm_request_summary(request: object) -> dict | None:
+    """Keep the auditable identity of one model request, not the whole prompt."""
+
+    if not isinstance(request, dict):
+        return None
+    keys = (
+        "request_count",
+        "model_path",
+        "request_evidence_source",
+        "planner_request_id",
+        "planner_artifact_id",
+        "planner_context_revision",
+        "context_revision",
+        "server_response_id",
+        "response_model",
+        "finish_reason",
+        "usage",
+        "generation_time",
+        "bridge_latency_ms",
+        "image_path",
+        "image_sha256",
+        "raw_model_output_sha256",
+        "final_prompt_sha256",
+        "payload_prompt_sha256",
+    )
+    return {key: request[key] for key in keys if key in request}
+
+
+def _record_recovery_stm_event(
+    *,
+    task_memory,
+    round_index: int,
+    event_type: str,
+    payload: dict | None = None,
+    outcome: str | None = None,
+    collected: list[dict] | None = None,
+) -> dict | None:
+    """Append a recovery event to STM without ever creating a second round.
+
+    If the write itself fails, the failure is surfaced in the collected event
+    list instead of being swallowed, so the result still carries the evidence
+    that the STM write did not complete.
+    """
+
+    try:
+        event = task_memory.record_round_event(
+            round_index=round_index,
+            event_type=event_type,
+            source="carla.visual_recovery",
+            outcome=outcome,
+            payload=payload or {},
+            occurred_utc=utc_now(),
+        )
+    except Exception as exc:  # telemetry must not abort the safety path
+        failure = {
+            "type": event_type,
+            "round": round_index,
+            "stm_write_error": f"{type(exc).__name__}: {exc}",
+        }
+        if collected is not None:
+            collected.append(failure)
+        return None
+    item = event.to_payload()
+    if collected is not None:
+        collected.append(item)
+    return item
+
+
 def _attempt_visual_recovery(
     *,
     machine: VisualRecoveryMachine,
@@ -1266,6 +1663,7 @@ def _attempt_visual_recovery(
     """
 
     evidence: list[dict] = []
+    stm_events: list[dict] = []
     initial_kind = classify_visual_uncertainty(
         initial_outcome,
         expected_identity=target,
@@ -1322,6 +1720,23 @@ def _attempt_visual_recovery(
             ),
         )
         if action != VisualRecoveryAction.REQUEST_REOBSERVATION:
+            _record_recovery_stm_event(
+                task_memory=task_memory,
+                round_index=round_index,
+                event_type="visual_recovery_refused",
+                outcome=(
+                    RoundOutcome.FAILED_BEFORE_EXECUTION
+                    if current_outcome.status == MODEL_REQUEST_FAILED
+                    else RoundOutcome.REJECTED
+                ),
+                collected=stm_events,
+                payload={
+                    "reason": "budget exhausted or uncertainty not recoverable",
+                    "uncertainty_type": current_kind,
+                    "machine": machine.to_metadata(),
+                    "decision": current_outcome.to_metadata(),
+                },
+            )
             return {
                 "recovered": False,
                 "outcome": current_outcome,
@@ -1343,6 +1758,7 @@ def _attempt_visual_recovery(
                     "attempts": evidence,
                     "recovered": False,
                 },
+                "stm_events": stm_events,
             }
 
         attempt_number = machine.attempt_count
@@ -1358,22 +1774,35 @@ def _attempt_visual_recovery(
             )
             break
 
-        # Record the rejected judgement in STM before the retry prompt is built,
-        # so the new prompt sees the failure as history, not as current evidence.
-        task_memory.record_carla_round(
+        # Record the rejected judgement as an event inside the current round.
+        # The formal Round Record is written once, after this recovery and the
+        # round's execution/refusal outcome are known.
+        _record_recovery_stm_event(
+            task_memory=task_memory,
             round_index=round_index,
-            intent_id=current_intent_id,
-            action=None,
-            target=None,
-            visual_decision=current_outcome.decision,
-            directive=None,
+            event_type="visual_recovery_rejected",
             outcome=RoundOutcome.REJECTED,
-            task_target=target,
-            execution=None,
-            error=(
-                f"{current_outcome.status}: {current_outcome.error_type}: "
-                f"{current_outcome.error_message}"
-            ),
+            collected=stm_events,
+            payload={
+                "attempt": machine.attempt_count - 1,
+                "phase": (
+                    "initial_failure"
+                    if machine.attempt_count == 1
+                    else "retry_failure"
+                ),
+                "intent_id": current_intent_id,
+                "uncertainty_type": current_kind,
+                "status": current_outcome.status,
+                "error_type": current_outcome.error_type,
+                "error_message": current_outcome.error_message,
+                "frame": current_frame.to_metadata(),
+                "state": current_state,
+                "image_path": current_image_path,
+                "image_sha256": current_image_sha,
+                "image_size_bytes": current_image_size,
+                "request": _stm_request_summary(current_request),
+                "decision": current_outcome.to_metadata(),
+            },
         )
 
         try:
@@ -1400,6 +1829,26 @@ def _attempt_visual_recovery(
                 previous_image_sha256=current_image_sha,
                 new_frame_id=new_frame.frame_id,
                 new_image_sha256=new_image_sha,
+            )
+            _record_recovery_stm_event(
+                task_memory=task_memory,
+                round_index=round_index,
+                event_type="visual_recovery_observation",
+                collected=stm_events,
+                payload={
+                    "attempt": attempt_number,
+                    "uncertainty_type": current_kind,
+                    "stop": stop_report,
+                    "frame": new_frame.to_metadata(),
+                    "status": new_state,
+                    "image_path": new_image_path,
+                    "image_sha256": new_image_sha,
+                    "image_size_bytes": new_image_size,
+                    "previous_frame_id": current_frame.frame_id,
+                    "previous_image_sha256": current_image_sha,
+                    "camera": _camera_meta,
+                    "new_frame_guard": new_frame_guard,
+                },
             )
         except RecoveryRefused as exc:
             machine.refuse(str(exc))
@@ -1464,6 +1913,8 @@ def _attempt_visual_recovery(
                     ),
                     domain={
                         "capability": "planner.plan",
+                        "skill": "vln.navigation.approach",
+                        "stage": "APPROACH",
                         "parking": PARKING_CONTEXT,
                         "round": round_index,
                         "intent_id": recovery_intent_id,
@@ -1484,6 +1935,7 @@ def _attempt_visual_recovery(
                             "y": new_state["y"],
                             "yaw": new_state["yaw"],
                         },
+                        "sim_time": new_state.get("sim_time"),
                         "frame_id": new_frame.frame_id,
                         "image_sha256": new_image_sha,
                         "route_goal_node_id": route_goal_node_id,
@@ -1577,14 +2029,90 @@ def _attempt_visual_recovery(
             }
         )
 
+        _record_recovery_stm_event(
+            task_memory=task_memory,
+            round_index=round_index,
+            event_type="visual_recovery_model_result",
+            collected=stm_events,
+            outcome=(
+                RoundOutcome.REJECTED
+                if new_outcome is not None and new_outcome.status != SUCCESS
+                else (
+                    RoundOutcome.SOFTWARE_SUCCEEDED
+                    if new_outcome is not None
+                    else RoundOutcome.FAILED_BEFORE_EXECUTION
+                )
+            ),
+            payload={
+                "attempt": attempt_number,
+                "intent_id": recovery_intent_id,
+                "status": None if new_outcome is None else new_outcome.status,
+                "error_type": (
+                    None if new_outcome is None else new_outcome.error_type
+                ),
+                "error_message": (
+                    None if new_outcome is None else new_outcome.error_message
+                ),
+                "planner_error": planner_error,
+                "revision_advanced": revision_ok,
+                "request": _stm_request_summary(request_record),
+                "decision": (
+                    None if new_outcome is None else new_outcome.to_metadata()
+                ),
+                "inference_started_utc": started_utc,
+                "inference_finished_utc": finished_utc,
+                "inference_wall_s": wall_s,
+            },
+        )
         if new_outcome is None:
+            _record_recovery_stm_event(
+                task_memory=task_memory,
+                round_index=round_index,
+                event_type="visual_recovery_refused",
+                outcome=RoundOutcome.FAILED_BEFORE_EXECUTION,
+                collected=stm_events,
+                payload={
+                    "reason": planner_error or "recovery model call failed",
+                    "machine": machine.to_metadata(),
+                    "attempt": attempt_number,
+                },
+            )
             machine.refuse(planner_error or "recovery model call failed")
             break
         if not revision_ok:
+            _record_recovery_stm_event(
+                task_memory=task_memory,
+                round_index=round_index,
+                event_type="visual_recovery_refused",
+                outcome=RoundOutcome.FAILED_BEFORE_EXECUTION,
+                collected=stm_events,
+                payload={
+                    "reason": planner_error or "context revision did not advance",
+                    "machine": machine.to_metadata(),
+                    "attempt": attempt_number,
+                },
+            )
             machine.refuse(planner_error or "context revision did not advance")
             break
         if new_outcome.status == SUCCESS:
             machine.on_success()
+            _record_recovery_stm_event(
+                task_memory=task_memory,
+                round_index=round_index,
+                event_type="visual_recovery_succeeded",
+                outcome=RoundOutcome.SOFTWARE_SUCCEEDED,
+                collected=stm_events,
+                payload={
+                    "attempt": attempt_number,
+                    "intent_id": recovery_intent_id,
+                    "frame": new_frame.to_metadata(),
+                    "image_path": new_image_path,
+                    "image_sha256": new_image_sha,
+                    "request": _stm_request_summary(request_record),
+                    "decision": new_outcome.to_metadata(),
+                    "machine": machine.to_metadata(),
+                },
+            )
             return {
                 "recovered": True,
                 "outcome": new_outcome,
@@ -1606,6 +2134,7 @@ def _attempt_visual_recovery(
                     "attempts": evidence,
                     "recovered": True,
                 },
+                "stm_events": stm_events,
                 "target_note": target_note,
                 "route_facts": route_facts,
                 "route_context": route_context,
@@ -1633,6 +2162,19 @@ def _attempt_visual_recovery(
         inference_wall_s = wall_s
 
     # Safety stop / new-frame / context guards refused further recovery.
+    _record_recovery_stm_event(
+        task_memory=task_memory,
+        round_index=round_index,
+        event_type="visual_recovery_finished",
+        outcome=RoundOutcome.REJECTED,
+        collected=stm_events,
+        payload={
+            "recovered": False,
+            "attempts": len(evidence),
+            "machine": machine.to_metadata(),
+            "decision": current_outcome.to_metadata(),
+        },
+    )
     return {
         "recovered": False,
         "outcome": current_outcome,
@@ -1654,6 +2196,7 @@ def _attempt_visual_recovery(
             "attempts": evidence,
             "recovered": False,
         },
+        "stm_events": stm_events,
     }
 
 
@@ -1674,6 +2217,9 @@ def _stm_execution_feedback(execution: dict | None) -> dict | None:
         "selected_edge": execution.get("model_selected_edge"),
         "route_node_ids": execution.get("route_node_ids"),
         "kernel_execution_status": response.get("execution_status"),
+        "kernel_request_id": kernel.get("request_id"),
+        "kernel_intent_id": kernel.get("intent_id"),
+        "kernel_authorization": kernel.get("authorization"),
         "post_state": (
             None
             if not isinstance(post, dict)
@@ -1741,6 +2287,18 @@ def _record_stm_round(
         "execution": feedback,
     }
     round_result["stm"]["record"] = payload
+    existing_events = list(round_result["stm"].get("events") or [])
+    seen_event_ids = {
+        item.get("event_id")
+        for item in existing_events
+        if isinstance(item, dict) and item.get("event_id")
+    }
+    for event in task_memory.events_for_round(round_index):
+        item = event.to_payload()
+        if item["event_id"] not in seen_event_ids:
+            existing_events.append(item)
+            seen_event_ids.add(item["event_id"])
+    round_result["stm"]["events"] = existing_events
     round_result["stm"]["records_after"] = len(task_memory.records)
     context_after = task_memory.render_compact_context(max_chars=2400)
     round_result["stm"]["context_after"] = context_after
@@ -2034,6 +2592,97 @@ def _align_parking_pose(
         "records": phase_records,
         "collision_count": _collision_count() - baseline,
     }
+
+
+def _approach_terminal_plan(
+    route_points,
+    target_node_id,
+    args,
+    *,
+    start_pose=None,
+    obstacle_points=(),
+    footprint=None,
+    required_clearance_m=None,
+):
+    """Build the selected endpoint suffix for the final approach segment.
+
+    Returns ``None`` for every ordinary segment (no endpoint plan, or the
+    segment target is not the parking entry node). The selected endpoint is
+    expressed as x, y and yaw; a position-only target is never substituted.
+
+    ``start_pose`` is the measured vehicle pose before this segment. When it is
+    off the approved route, the terminal suffix starts there with a
+    curvature-audited connector instead of leaving the error to the final
+    straight (CAP-12-03-01 START-01).
+    """
+
+    target = getattr(args, "approach_endpoint_target", None)
+    if target is None:
+        return None
+    if not bool(getattr(args, "target_approach_only", False)):
+        return None
+    if target_node_id not in PARKING_ARC_ENTRY_NODE_IDS:
+        return None
+    if required_clearance_m is None:
+        required_clearance_m = PARKING_STATIC_CLEARANCE_M
+    return plan_approach_terminal(
+        route_points,
+        approach_node_xy=NODES[target_node_id],
+        target=target,
+        lead_in_m=float(
+            getattr(args, "approach_terminal_lead_in_m", APPROACH_TERMINAL_LEAD_IN_M)
+        ),
+        position_tolerance_m=float(
+            getattr(
+                args,
+                "approach_terminal_position_tolerance_m",
+                APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+            )
+        ),
+        heading_tolerance_deg=float(
+            getattr(
+                args,
+                "approach_terminal_heading_tolerance_deg",
+                APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+            )
+        ),
+        speed_cap_mps=float(
+            getattr(
+                args,
+                "approach_terminal_speed_cap_mps",
+                APPROACH_TERMINAL_SPEED_CAP_MPS,
+            )
+        ),
+        approach_area_radius_m=float(
+            getattr(args, "approach_terminal_area_radius_m", 1.5)
+        ),
+        start_pose=start_pose,
+        footprint=footprint,
+        obstacle_points=obstacle_points,
+        required_clearance_m=float(required_clearance_m),
+    )
+
+
+def _terminal_failure_execution(pre_state, error, *, base=None) -> dict:
+    """A pre-motion refusal for a selected endpoint that cannot be executed."""
+
+    result = dict(base or {})
+    result.update(
+        {
+            "executed": False,
+            "kernel": {"called": False, "reason": error.code},
+            "stop_reason": error.code,
+            "terminal_failure_code": error.code,
+            "terminal_failure_reason": error.reason,
+            "post_state": pre_state,
+            "stopped": pre_state.get("speed", 1.0) < 0.25,
+            "moved_m": 0.0,
+            "segment_success": False,
+            "steps": 0,
+            "records": [],
+        }
+    )
+    return result
 
 
 def _drive_parking_segment(
@@ -2436,7 +3085,6 @@ def _drive_segment(
     selected_nodes, selected_points = execution_route(arbitration, GRAPH)
     route_node_ids = list(selected_nodes)
     route_points = list(selected_points)
-    cumulative = cumulative_lengths(route_points)
     target_index = parking_continuation_target_index(
         route_node_ids,
         args.segment_nodes,
@@ -2456,8 +3104,53 @@ def _drive_segment(
             round_index,
             decision_direction,
         )
-    target_x, target_y = NODES[target_node_id]
     pre_state = _state_metadata(session, ego, with_road=True)
+    try:
+        terminal = _approach_terminal_plan(
+            route_points,
+            target_node_id,
+            args,
+            start_pose=(
+                pre_state["x"],
+                pre_state["y"],
+                math.radians(pre_state["yaw"]),
+            ),
+            obstacle_points=_all_parking_obstacles(),
+            footprint=PARKING_FOOTPRINT,
+            required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+        )
+    except ApproachTerminalError as error:
+        endpoint = getattr(args, "approach_endpoint_target", None)
+        failure_x, failure_y = (
+            (endpoint.x, endpoint.y)
+            if endpoint is not None
+            else NODES[target_node_id]
+        )
+        return _terminal_failure_execution(
+            pre_state,
+            error,
+            base={
+                "target_node_id": target_node_id,
+                "target_index": target_index,
+                "target_xy": {"x": failure_x, "y": failure_y},
+                "target_heading_rad": (
+                    None if endpoint is None else endpoint.yaw_rad
+                ),
+                "route_node_ids": route_node_ids,
+                "route_points": [list(point) for point in route_points],
+                "pre_state": pre_state,
+                "model_selected_edge": list(arbitration.selected_edge),
+                "approach_terminal": None,
+            },
+        )
+    if terminal is not None:
+        route_points = list(terminal.route_points)
+        target_x, target_y = terminal.target_pose[0], terminal.target_pose[1]
+        target_heading = terminal.target_pose[2]
+    else:
+        target_x, target_y = NODES[target_node_id]
+        target_heading = None
+    cumulative = cumulative_lengths(route_points)
     start_s, _, _, pre_cross = project_to_path(
         route_points,
         cumulative,
@@ -2466,14 +3159,35 @@ def _drive_segment(
         0.0,
         window_m=PROJECTION_WINDOW_M,
     )
-    monitor = SegmentMonitor(
-        goal_x=target_x,
-        goal_y=target_y,
-        start_t=pre_state["t"],
-        start_progress_s=start_s,
-        arrival_radius_m=ARRIVAL_RADIUS_M,
-        max_sim_seconds=args.max_segment_sim_seconds,
+    node_progress_s = list(route_node_progress_s(GRAPH, route_node_ids))
+    approach_only = bool(getattr(args, "target_approach_only", False))
+    intermediate_checks: list[dict] = []
+    next_intermediate = 1
+    intermediate_status = (
+        "not_applicable"
+        if not approach_only or target_index <= 1
+        else "pending"
     )
+    if terminal is not None:
+        monitor = SegmentMonitor(
+            goal_x=target_x,
+            goal_y=target_y,
+            start_t=pre_state["t"],
+            start_progress_s=start_s,
+            arrival_radius_m=max(0.02, terminal.position_tolerance_m * 0.5),
+            max_sim_seconds=args.max_segment_sim_seconds,
+            goal_heading_rad=terminal.target.yaw_rad,
+            heading_tolerance_rad=terminal.heading_tolerance_rad,
+        )
+    else:
+        monitor = SegmentMonitor(
+            goal_x=target_x,
+            goal_y=target_y,
+            start_t=pre_state["t"],
+            start_progress_s=start_s,
+            arrival_radius_m=ARRIVAL_RADIUS_M,
+            max_sim_seconds=args.max_segment_sim_seconds,
+        )
 
     precheck_heights = (
         PRECHECK_RAY_Z_OFFSETS if len(arbitration.candidates) > 1 else None
@@ -2489,6 +3203,14 @@ def _drive_segment(
     )
     if parking_origins is not None:
         precheck_origins = parking_origins
+    if terminal is not None and precheck_origins:
+        # The endpoint route is shorter than the graph route to park_entry;
+        # path-origin rays must stay inside the path they are checked against.
+        precheck_origins = tuple(
+            s
+            for s in precheck_origins
+            if float(s) <= float(cumulative[-1]) - 1e-6
+        ) or None
     initial_details = {}
     initial_blocked, initial_min, initial_ground = nav01b.safety_check(
         session,
@@ -2509,6 +3231,10 @@ def _drive_segment(
         "target_node_id": target_node_id,
         "target_index": target_index,
         "target_xy": {"x": target_x, "y": target_y},
+        "target_heading_rad": target_heading,
+        "approach_terminal": (
+            None if terminal is None else terminal.to_metadata()
+        ),
         "model_selected_edge": list(arbitration.selected_edge),
         "route_node_ids": route_node_ids,
         "route_points": [list(point) for point in route_points],
@@ -2523,6 +3249,8 @@ def _drive_segment(
         "records": [],
         "steps": 0,
         "stop_reason": None,
+        "intermediate_localization_checks": intermediate_checks,
+        "intermediate_localization_status": intermediate_status,
         "model_control_note": (
             "the model selected this edge; every control value below was "
             "produced by the shared 01B Pure Pursuit controller"
@@ -2530,6 +3258,7 @@ def _drive_segment(
     }
     if initial_blocked:
         result["stop_reason"] = "safety_precheck"
+        result["intermediate_localization_status"] = "not_applicable"
         result["post_state"] = pre_state
         result["stopped"] = pre_state["speed"] < 0.25
         result["distance_to_target_m"] = round(
@@ -2601,7 +3330,90 @@ def _drive_segment(
             progress_s=s,
             cross_track_m=cross,
             blocked=blocked,
+            yaw_rad=math.radians(state["yaw"]),
         )
+        localization_stop = None
+        if approach_only and next_intermediate < target_index:
+            while (
+                next_intermediate < target_index
+                and s >= node_progress_s[next_intermediate] - 1e-6
+            ):
+                expected_node_id = route_node_ids[next_intermediate]
+                next_node_id = (
+                    route_node_ids[next_intermediate + 1]
+                    if next_intermediate + 1 < len(route_node_ids)
+                    else None
+                )
+                try:
+                    check = confirm_intermediate_node(
+                        GRAPH,
+                        VehiclePose(
+                            x=state["x"],
+                            y=state["y"],
+                            heading=math.radians(state["yaw"]),
+                        ),
+                        expected_node_id=expected_node_id,
+                        next_node_id=next_node_id,
+                        cross_track_m=cross,
+                        max_node_distance_m=MAX_NODE_DISTANCE_M,
+                        ambiguity_margin_m=0.5,
+                        max_cross_track_m=monitor.off_route_lateral_m,
+                        heading_tolerance_deg=(
+                            args.goal_heading_tolerance_deg
+                        ),
+                    )
+                except Exception as error:
+                    check = RouteNodeLocalizationResult(
+                        expected_node_id=expected_node_id,
+                        matched_node_id=None,
+                        distance_m=None,
+                        cross_track_m=cross,
+                        heading_error_deg=None,
+                        status=RouteNodeLocalizationStatus.EVIDENCE_MISSING,
+                        reason=f"{type(error).__name__}: {error}",
+                    )
+                intermediate_checks.append(
+                    {
+                        "node_id": expected_node_id,
+                        "next_node_id": next_node_id,
+                        "progress_s": round(s, 3),
+                        "node_progress_s": round(
+                            node_progress_s[next_intermediate], 3
+                        ),
+                        **check.to_metadata(),
+                    }
+                )
+                if check.status != RouteNodeLocalizationStatus.CONFIRMED:
+                    localization_stop = STOP_INTERMEDIATE_LOCALIZATION
+                    intermediate_status = "failed"
+                    break
+                next_intermediate += 1
+                if next_intermediate >= target_index:
+                    intermediate_status = "confirmed_all"
+        if reason is None and localization_stop is not None:
+            reason = localization_stop
+            monitor.stop_reason = reason
+            monitor.stop_t = state["t"]
+        if (
+            reason is None
+            and terminal is not None
+            and s >= cumulative[-1] - 1e-6
+            and terminal_endpoint_passed(
+                terminal_pose_errors(
+                    state["x"],
+                    state["y"],
+                    math.radians(state["yaw"]),
+                    terminal.target,
+                ),
+                position_tolerance_m=terminal.position_tolerance_m,
+            )
+        ):
+            # The endpoint is behind a forward-only controller. Braking here
+            # is a bounded failure, not a continuation of an unrecoverable
+            # target; the generic stuck timeout is the last resort.
+            reason = "terminal_overshoot"
+            monitor.stop_reason = reason
+            monitor.stop_t = state["t"]
         if reason is not None:
             result["stop_diagnostics"] = _segment_stop_diagnostics(
                 step=steps,
@@ -2623,6 +3435,17 @@ def _drive_segment(
                 last_command=last_command,
             )
             break
+        terminal_lookahead = {}
+        if terminal is not None and terminal.start_connector_used:
+            # The start connector is curved; the aisle lookahead (minimum
+            # 3.0 m) is longer than the transition. Reuse the validated parking
+            # law's low-speed lookahead rather than inventing a controller.
+            terminal_lookahead = {
+                "lookahead_base": PARKING_LOOKAHEAD_BASE,
+                "lookahead_gain": PARKING_LOOKAHEAD_GAIN,
+                "lookahead_min": PARKING_LOOKAHEAD_MIN,
+                "lookahead_max": PARKING_LOOKAHEAD_MAX,
+            }
         command, info = pure_pursuit_command(
             x=state["x"],
             y=state["y"],
@@ -2632,9 +3455,31 @@ def _drive_segment(
             cumulative=cumulative,
             s=s,
             distance_to_goal_m=distance_goal,
-            goal_slowdown_distance_m=2.5,
-            goal_speed_mps=1.2,
+            goal_slowdown_distance_m=(
+                1.5 if terminal is not None else 2.5
+            ),
+            goal_speed_mps=0.15 if terminal is not None else 1.2,
+            speed_cap_mps=(
+                None if terminal is None else terminal.speed_cap_mps
+            ),
+            connector_terminal=bool(
+                terminal is not None and terminal.start_connector_used
+            ),
+            **terminal_lookahead,
         )
+        if (
+            terminal is not None
+            and state["speed"] < 0.05
+            and distance_goal > 0.5
+            and command.throttle > 0.0
+        ):
+            # The same launch assist the validated low-speed parking law uses:
+            # a stopped charger needs ~0.40 throttle to start moving.
+            command = ControlCommand(
+                throttle=PARKING_LAUNCH_THROTTLE,
+                brake=0.0,
+                steer=command.steer,
+            )
         ego.apply_control(
             carla.VehicleControl(
                 throttle=command.throttle,
@@ -2697,6 +3542,9 @@ def _drive_segment(
         )
     result["stop_reason"] = reason
     result["steps"] = steps
+    if intermediate_status == "pending":
+        intermediate_status = "not_reached"
+    result["intermediate_localization_status"] = intermediate_status
     session.brake_to_stop(ego, max_ticks=120)
     post_state = _state_metadata(session, ego, with_road=True)
     if post_state["speed"] >= 0.25:
@@ -2711,11 +3559,56 @@ def _drive_segment(
         math.hypot(post_state["x"] - pre_state["x"], post_state["y"] - pre_state["y"]),
         3,
     )
-    result["segment_success"] = bool(
-        reason == "success"
-        and result["distance_to_target_m"] <= ARRIVAL_RADIUS_M + 0.45
-        and result["stopped"]
-    )
+    terminal_reached = None
+    if terminal is not None:
+        terminal_errors = terminal_pose_errors(
+            post_state["x"],
+            post_state["y"],
+            math.radians(post_state["yaw"]),
+            terminal.target,
+        )
+        terminal_reached = terminal_pose_reached(
+            terminal_errors,
+            position_tolerance_m=terminal.position_tolerance_m,
+            heading_tolerance_deg=terminal.heading_tolerance_deg,
+        )
+        result["terminal_pose_errors"] = terminal_errors
+        result["terminal_pose_reached"] = terminal_reached
+        normal_stop = reason in (
+            "success",
+            STOP_TIMEOUT,
+            STOP_STUCK,
+            "terminal_overshoot",
+        )
+        if normal_stop and terminal_reached and result["stopped"]:
+            reason = "success"
+            result["stop_reason"] = reason
+        elif normal_stop:
+            code = classify_terminal_failure(
+                terminal_errors,
+                position_tolerance_m=terminal.position_tolerance_m,
+                heading_tolerance_deg=terminal.heading_tolerance_deg,
+            )
+            result["terminal_failure_code"] = (
+                code or TerminalFailureCode.TERMINAL_POSE_NOT_REACHED
+            )
+            result["terminal_failure_reason"] = (
+                "final CARLA pose does not satisfy the selected endpoint "
+                f"(position_error={terminal_errors['position_error_m']} m, "
+                f"heading_error={terminal_errors['heading_error_deg']} deg)"
+            )
+    if terminal is not None:
+        result["segment_success"] = bool(
+            reason == "success"
+            and terminal_reached is True
+            and result["stopped"]
+        )
+    else:
+        result["segment_success"] = bool(
+            reason == "success"
+            and result["distance_to_target_m"] <= ARRIVAL_RADIUS_M + 0.45
+            and result["stopped"]
+        )
     result["monitor"] = monitor.to_metadata()
     return result
 
@@ -2903,8 +3796,52 @@ def _execute_segment_via_kernel(
         goal_node_ids=PARKING_GOAL_NODES,
     )
     target_node_id = route_node_ids[target_index]
-    target_x, target_y = NODES[target_node_id]
     pre_state = _state_metadata(session, ego, with_road=True)
+    try:
+        terminal = _approach_terminal_plan(
+            route_points,
+            target_node_id,
+            args,
+            start_pose=(
+                pre_state["x"],
+                pre_state["y"],
+                math.radians(pre_state["yaw"]),
+            ),
+            obstacle_points=_all_parking_obstacles(),
+            footprint=PARKING_FOOTPRINT,
+            required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+        )
+    except ApproachTerminalError as error:
+        endpoint = getattr(args, "approach_endpoint_target", None)
+        failure_x, failure_y = (
+            (endpoint.x, endpoint.y)
+            if endpoint is not None
+            else NODES[target_node_id]
+        )
+        return _terminal_failure_execution(
+            pre_state,
+            error,
+            base={
+                "target_node_id": target_node_id,
+                "target_index": target_index,
+                "target_xy": {"x": failure_x, "y": failure_y},
+                "target_heading_rad": (
+                    None if endpoint is None else endpoint.yaw_rad
+                ),
+                "route_node_ids": route_node_ids,
+                "route_points": [list(point) for point in route_points],
+                "pre_state": pre_state,
+                "model_selected_edge": list(arbitration.selected_edge),
+                "approach_terminal": None,
+            },
+        )
+    if terminal is not None:
+        route_points = list(terminal.route_points)
+        target_x, target_y = terminal.target_pose[0], terminal.target_pose[1]
+        target_heading = terminal.target_pose[2]
+    else:
+        target_x, target_y = NODES[target_node_id]
+        target_heading = None
     cumulative = cumulative_lengths(route_points)
     start_s, _, _, pre_cross = project_to_path(
         route_points,
@@ -2928,6 +3865,14 @@ def _execute_segment_via_kernel(
     )
     if parking_origins is not None:
         precheck_origins = parking_origins
+    if terminal is not None and precheck_origins:
+        # The endpoint route is shorter than the graph route to park_entry;
+        # path-origin rays must stay inside the path they are checked against.
+        precheck_origins = tuple(
+            s
+            for s in precheck_origins
+            if float(s) <= float(cumulative[-1]) - 1e-6
+        ) or None
     initial_details = {}
     blocked, min_hit, ground = nav01b.safety_check(
         session,
@@ -2948,6 +3893,10 @@ def _execute_segment_via_kernel(
         "target_node_id": target_node_id,
         "target_index": target_index,
         "target_xy": {"x": target_x, "y": target_y},
+        "target_heading_rad": target_heading,
+        "approach_terminal": (
+            None if terminal is None else terminal.to_metadata()
+        ),
         "model_selected_edge": list(arbitration.selected_edge),
         "route_node_ids": route_node_ids,
         "route_points": [list(point) for point in route_points],
@@ -3007,7 +3956,12 @@ def _execute_segment_via_kernel(
         )
         return execution
 
-    if (
+    if terminal is not None:
+        # The selected endpoint heading is the validated Approach terminal
+        # pose. It is carried in the AgentIntent and the execution route's
+        # final tangent; the controller still follows that route.
+        heading = target_heading
+    elif (
         SCENARIO == "carpark_parking"
         and target_node_id in PARKING_GOAL_NODES
     ):
@@ -3044,6 +3998,8 @@ def _execute_segment_via_kernel(
         "direction": decision_direction,
         "parking": PARKING_CONTEXT,
     }
+    if terminal is not None:
+        execution_domain["approach_terminal"] = terminal.to_metadata()
     request = build_request(
         intent,
         request_id=request_id,
@@ -3394,6 +4350,16 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             "planned_max_rounds": args.rounds,
             "max_total_wall_seconds": args.max_total_wall_seconds,
             "segment_nodes_per_round": args.segment_nodes,
+            "approach_continuation": {
+                "mode": args.approach_continuation,
+                "enabled": approach_continuation_enabled(
+                    args.approach_continuation
+                ),
+                "scope": (
+                    "Approach stop-index only; every segment still requires "
+                    "Kernel authorization"
+                ),
+            },
             "straight_tolerance_deg": STRAIGHT_TOLERANCE_DEG,
             "turn_limit_deg": TURN_LIMIT_DEG,
             "edge_ambiguity_tolerance_deg": EDGE_AMBIGUITY_DEG,
@@ -3525,6 +4491,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         "task_id": task_memory.task_id,
         "task_targets": targets,
         "records": [],
+        "events": [],
     }
 
     client = carla.Client(args.host, args.port)
@@ -3537,6 +4504,53 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
     bridge = None
     exit_code = EXIT_UNEXPECTED
     try:
+        approach_endpoint_target = None
+        approach_plan_path = getattr(args, "approach_endpoint_plan", None)
+        if approach_plan_path:
+            approach_endpoint_target = load_approach_endpoint_plan(
+                approach_plan_path
+            )
+            if route.goal_node_id not in PARKING_ARC_ENTRY_NODE_IDS:
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                    "endpoint execution requires the bound parking entry node, "
+                    f"got goal {route.goal_node_id!r}",
+                )
+            node_x, node_y = NODES[route.goal_node_id]
+            area_distance = math.hypot(
+                approach_endpoint_target.x - node_x,
+                approach_endpoint_target.y - node_y,
+            )
+            if area_distance > args.approach_terminal_area_radius_m + 1e-9:
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ENDPOINT_UNREACHABLE,
+                    "selected endpoint is "
+                    f"{area_distance:.3f} m from {route.goal_node_id}",
+                )
+            result["meta"]["approach_terminal"] = {
+                "enabled": True,
+                "plan_path": str(approach_plan_path),
+                "selected_endpoint": approach_endpoint_target.to_metadata(),
+                "goal_node_id": route.goal_node_id,
+                "approach_area_distance_m": round(area_distance, 4),
+                "lead_in_m": float(args.approach_terminal_lead_in_m),
+                "terminal_tolerances": {
+                    "position_m": float(
+                        args.approach_terminal_position_tolerance_m
+                    ),
+                    "heading_deg": float(
+                        args.approach_terminal_heading_tolerance_deg
+                    ),
+                },
+                "speed_cap_mps": float(args.approach_terminal_speed_cap_mps),
+                "semantics": (
+                    "the selected endpoint x/y/yaw is the Approach execution "
+                    "target; park_entry remains only the route/identity node"
+                ),
+            }
+        args.approach_endpoint_target = approach_endpoint_target
+        if "approach_terminal" not in result["meta"]:
+            result["meta"]["approach_terminal"] = {"enabled": False}
         if provided_session is not None:
             session = provided_session
             world = session.world
@@ -3562,15 +4576,39 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             "edge_keys": [list(edge) for edge in route.edge_keys],
             "graph_note": route.graph_note,
         }
-        goal_spec = GoalSpec(
-            node_id=route.goal_node_id,
-            x=NODES[route.goal_node_id][0],
-            y=NODES[route.goal_node_id][1],
-            heading_rad=route.goal_heading_rad,
-            distance_tolerance_m=args.goal_distance_tolerance,
-            heading_tolerance_rad=math.radians(args.goal_heading_tolerance_deg),
-            stop_speed_mps=args.goal_stop_speed,
-        )
+        approach_target = getattr(args, "approach_endpoint_target", None)
+        if approach_target is not None:
+            goal_spec = GoalSpec(
+                node_id=route.goal_node_id,
+                x=approach_target.x,
+                y=approach_target.y,
+                heading_rad=approach_target.yaw_rad,
+                distance_tolerance_m=float(
+                    args.approach_terminal_position_tolerance_m
+                ),
+                heading_tolerance_rad=math.radians(
+                    float(args.approach_terminal_heading_tolerance_deg)
+                ),
+                stop_speed_mps=args.goal_stop_speed,
+            )
+            result["approach_terminal_goal"] = {
+                "goal_spec": goal_spec.to_metadata(),
+                "selected_endpoint": approach_target.to_metadata(),
+                "note": (
+                    "position and heading both checked against the selected "
+                    "endpoint, not the legacy park_entry arrival radius"
+                ),
+            }
+        else:
+            goal_spec = GoalSpec(
+                node_id=route.goal_node_id,
+                x=NODES[route.goal_node_id][0],
+                y=NODES[route.goal_node_id][1],
+                heading_rad=route.goal_heading_rad,
+                distance_tolerance_m=args.goal_distance_tolerance,
+                heading_tolerance_rad=math.radians(args.goal_heading_tolerance_deg),
+                stop_speed_mps=args.goal_stop_speed,
+            )
         result["goal_spec"] = goal_spec.to_metadata()
         # Validate before spawning: a downward ray at a node would otherwise
         # hit the ego's own roof. Same rule as 01B.
@@ -3814,6 +4852,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         timed_out = False
         max_rounds = False
         execution_error = False
+        terminal_failed = False
         recovery_attempts = 0
         pending_recovery = None
         previous_execution_finished_monotonic = None
@@ -3941,6 +4980,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     stm_context_before_full.encode("utf-8")
                 ),
                 "history_used": round_index > 1,
+                "events": [],
             }
 
             pose = VehiclePose(x=state["x"], y=state["y"], heading=math.radians(state["yaw"]))
@@ -4034,6 +5074,8 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                         ),
                         domain={
                             "capability": "planner.plan",
+                            "skill": "vln.navigation.approach",
+                            "stage": "APPROACH",
                             "parking": PARKING_CONTEXT,
                             "round": round_index,
                             "intent_id": intent_id,
@@ -4044,6 +5086,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                                 "y": state["y"],
                                 "yaw": state["yaw"],
                             },
+                            "sim_time": state.get("sim_time"),
                             "frame_id": frame.frame_id,
                             "image_sha256": image_sha,
                             "route_goal_node_id": route.goal_node_id,
@@ -4124,6 +5167,11 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     last_verified_identity=last_verified_identity,
                 )
                 round_result["visual_recovery"] = visual_recovery_result["recovery"]
+                recovery_events = visual_recovery_result.get("stm_events") or []
+                round_result["stm"].setdefault("events", []).extend(
+                    recovery_events
+                )
+                result["stm"].setdefault("events", []).extend(recovery_events)
                 if visual_recovery_result["recovered"]:
                     round_result["initial_observation"] = {
                         **round_result["observation"]
@@ -4352,6 +5400,8 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                             ),
                             domain={
                                 "capability": "planner.plan",
+                                "skill": "vln.navigation.approach",
+                                "stage": "APPROACH",
                                 "parking": PARKING_CONTEXT,
                                 "round": round_index,
                                 "intent_id": redecision_intent_id,
@@ -4366,6 +5416,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                                     "y": pre_redecision_state["y"],
                                     "yaw": pre_redecision_state["yaw"],
                                 },
+                                "sim_time": pre_redecision_state.get("sim_time"),
                             },
                         )
                         redecision_model = redecision_planner_client
@@ -4681,6 +5732,8 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
 
             segment_override = None
             selected_to = None
+            continuation = None
+            clearance_preexecution_stop = False
             if execution_arbitration.selected_edge:
                 selected_to = execution_arbitration.selected_edge[1]
             if selected_to in RECOVERY_ENTRY_NODE_IDS:
@@ -4696,6 +5749,77 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                         execution_arbitration.route_node_ids[-1]
                     ),
                 }
+            if (
+                approach_continuation_enabled(args.approach_continuation)
+                and approach_only
+                and len(execution_arbitration.route_node_ids) >= 2
+            ):
+                # The selected route is already approved. Continue through
+                # intermediate nodes only while the route edge has fresh CLEAR
+                # CARLA evidence, is the single forward/reachable/unblocked
+                # candidate, and matches the selected route suffix.
+                clearance_pre_state = _state_metadata(
+                    session, ego, with_road=True
+                )
+                (
+                    route_clearance_evidence,
+                    route_clearance_summary,
+                ) = _route_clearance_evidence(
+                    session,
+                    ego,
+                    execution_arbitration,
+                    args,
+                    pre_state=clearance_pre_state,
+                )
+                round_result["route_clearance"] = route_clearance_summary
+                fallback_target_index = parking_continuation_target_index(
+                    execution_arbitration.route_node_ids,
+                    args.segment_nodes,
+                    entry_node_ids=PARKING_ARC_ENTRY_NODE_IDS,
+                    goal_node_ids=PARKING_GOAL_NODES,
+                )
+                continuation = approach_continuation_target_index(
+                    args.approach_continuation,
+                    GRAPH,
+                    execution_arbitration.route_node_ids,
+                    fallback_index=fallback_target_index,
+                    clearance_evidence=route_clearance_evidence,
+                    max_clearance_age_frames=MAX_CLEARANCE_AGE_FRAMES,
+                    straight_tolerance_deg=STRAIGHT_TOLERANCE_DEG,
+                    turn_limit_deg=TURN_LIMIT_DEG,
+                    invert_turn_direction=INVERT_TURN_DIRECTION,
+                    blocked_edges=blocked_edges,
+                    excluded_nodes=other_parking_goals,
+                )
+                round_result["decision_point_continuation"] = (
+                    continuation.to_metadata()
+                )
+                if (
+                    continuation.target_index == 0
+                    and continuation.stop_reason
+                    in (
+                        RouteContinuationStatus.BLOCKED,
+                        RouteContinuationStatus.UNKNOWN,
+                    )
+                ):
+                    clearance_preexecution_stop = True
+                    round_result["clearance_preexecution_stop"] = {
+                        "reason": continuation.stop_reason,
+                        "target_node_id": continuation.target_node_id,
+                    }
+                elif (
+                    continuation.target_index >= 1
+                    and continuation.target_index != args.segment_nodes
+                ):
+                    if segment_override is None:
+                        segment_override = args.segment_nodes
+                    args.segment_nodes = continuation.target_index
+                    round_result["decision_point_segment_override"] = {
+                        "from": segment_override,
+                        "to": args.segment_nodes,
+                        "target_node_id": continuation.target_node_id,
+                        "stop_reason": continuation.stop_reason,
+                    }
 
             round_video = None
             if getattr(args, "video_dir", None):
@@ -4711,7 +5835,15 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 active_round_video = round_video
             execution_started_utc = utc_now()
             execution_started_monotonic = time.monotonic()
-            if kernel_exe:
+            if clearance_preexecution_stop:
+                execution = _clearance_preexecution_execution(
+                    session,
+                    ego,
+                    execution_arbitration,
+                    round_result.get("route_clearance"),
+                    continuation,
+                )
+            elif kernel_exe:
                 execution = _execute_segment_via_kernel(
                     session,
                     ego,
@@ -4918,6 +6050,40 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     ),
                 }
             )
+
+            terminal_failure_code = execution.get("terminal_failure_code")
+            if terminal_failure_code:
+                # The selected endpoint was the commanded target; a failure to
+                # reach it is terminal for Approach. Do not continue to another
+                # model round and do not fall back to park_entry.
+                terminal_failure_reason = execution.get(
+                    "terminal_failure_reason"
+                ) or execution.get("stop_reason")
+                round_result["status"] = "terminal_failed"
+                round_result["terminal_failure"] = {
+                    "code": terminal_failure_code,
+                    "reason": terminal_failure_reason,
+                    "selected_endpoint": (
+                        getattr(args, "approach_endpoint_target", None)
+                        and args.approach_endpoint_target.to_metadata()
+                    ),
+                    "target_pose": execution.get("target_xy"),
+                    "target_heading_rad": execution.get("target_heading_rad"),
+                    "terminal_pose_errors": execution.get(
+                        "terminal_pose_errors"
+                    ),
+                    "post_state": post_state,
+                }
+                result["terminal_failure_code"] = terminal_failure_code
+                result["terminal_failure_reason"] = terminal_failure_reason
+                result["stop"] = {
+                    "stage": "approach_terminal",
+                    "round": round_index,
+                    "reason": terminal_failure_code,
+                    "detail": terminal_failure_reason,
+                }
+                terminal_failed = True
+                break
 
             if goal_eval.ok and execution["segment_success"]:
                 round_result["status"] = TaskStatus.GOAL_REACHED
@@ -5372,11 +6538,27 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                             "reason": "target_approach_not_confirmed",
                             "detail": ", ".join(approach_verdict.reasons),
                         }
+        if terminal_failed:
+            goal_reached = False
+            task_status = TaskStatus.TARGET_APPROACH_NOT_CONFIRMED
         result["task_status"] = task_status
         task_memory.mark_stopped(task_status)
+        existing_events = list(result["stm"].get("events") or [])
+        seen_event_ids = {
+            item.get("event_id")
+            for item in existing_events
+            if isinstance(item, dict) and item.get("event_id")
+        }
+        for event in task_memory.events:
+            item = event.to_payload()
+            if item["event_id"] not in seen_event_ids:
+                existing_events.append(item)
+                seen_event_ids.add(item["event_id"])
+        result["stm"]["events"] = existing_events
         result["stm"]["final"] = {
             "stop_reason": task_memory.stop_reason,
             "records": len(task_memory.records),
+            "events": len(task_memory.events),
             "next_round_index": task_memory.next_round_index,
             "context": task_memory.render_compact_context(max_chars=2400),
             "context_full": task_memory.render_context(),
@@ -6089,6 +7271,22 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         else:
             result["status"] = "FAIL"
             exit_code = EXIT_PARTIAL
+    except ApproachTerminalError as exc:
+        result["status"] = "FAIL"
+        result["task_status"] = TaskStatus.TARGET_APPROACH_NOT_CONFIRMED
+        result["terminal_failure_code"] = exc.code
+        result["terminal_failure_reason"] = exc.reason
+        result["stop"] = {
+            "stage": "approach_terminal",
+            "reason": exc.code,
+            "detail": exc.reason,
+        }
+        result["error"] = {
+            "type": type(exc).__name__,
+            "message": str(exc),
+            "code": exc.code,
+        }
+        exit_code = EXIT_PARTIAL
     except Exception as exc:
         result["status"] = "FAIL"
         result["task_status"] = TaskStatus.EXECUTION_ERROR
@@ -6169,6 +7367,71 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 host_session_meta["finalize_error"] = (
                     f"{type(exc).__name__}: {exc}"
                 )
+            close_data = host_session_meta.get("close") or {}
+            close_error = host_session_meta.get("finalize_error")
+            task_end_reason = "SUCCESS"
+            if task_status == TaskStatus.EXECUTION_ERROR:
+                task_end_reason = "EXCEPTION"
+            elif task_status == TaskStatus.SAFETY_STOPPED:
+                task_end_reason = "SAFETY_STOP"
+            elif task_status in (
+                TaskStatus.DECISION_REJECTED,
+                TaskStatus.TIMEOUT,
+                TaskStatus.MAX_ROUNDS,
+                TaskStatus.PARKING_NOT_CONFIRMED,
+                TaskStatus.TARGET_APPROACH_NOT_CONFIRMED,
+            ):
+                task_end_reason = "FAILURE"
+            result["session_closure"] = {
+                "session_id": host_session_id,
+                "close_required": True,
+                "close_requested": True,
+                "close_attempted": True,
+                "close_succeeded": bool(
+                    close_data.get("accepted") and close_data.get("session_state") == "DESTROYED"
+                ) if close_data else False,
+                "close_error": close_error or (
+                    None if close_data and close_data.get("accepted")
+                    else (close_data.get("error") or {}).get("message") if close_data
+                    else "close_not_attempted"
+                ),
+                "close_reason": task_end_reason,
+                "state_after_close": (
+                    host_session_meta.get("get_after_close") or {}
+                ).get("session_state", "UNKNOWN") if close_data else "UNKNOWN",
+            }
+        elif host_session_id is not None:
+            result["session_closure"] = {
+                "session_id": host_session_id,
+                "close_required": not keep_runtime,
+                "close_requested": False,
+                "close_attempted": False,
+                "close_succeeded": False,
+                "close_error": "keep_runtime_active" if keep_runtime else "host_unavailable",
+                "close_reason": "SKIPPED",
+                "state_after_close": "UNKNOWN",
+            }
+        else:
+            result["session_closure"] = {
+                "session_id": None,
+                "close_required": False,
+                "close_requested": False,
+                "close_attempted": False,
+                "close_succeeded": False,
+                "close_error": None,
+                "close_reason": "NO_SESSION",
+                "state_after_close": "NOT_CREATED",
+            }
+        if (
+            result.get("status") == "PASS"
+            and (result.get("session_closure") or {}).get("close_required")
+            and not (result.get("session_closure") or {}).get("close_succeeded")
+        ):
+            result["status"] = "PARTIAL"
+            exit_code = EXIT_PARTIAL
+            result["session_closure_error"] = (
+                result.get("session_closure") or {}
+            ).get("close_error")
         if host_client is not None and not keep_runtime:
             try:
                 host_client.close()
@@ -6341,6 +7604,45 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--approach-endpoint-plan",
+        default=None,
+        help=(
+            "selected entry-feasible endpoint plan produced by "
+            "plan_approach_endpoint; when supplied with --target-approach-only "
+            "the final approach segment targets its full x/y/yaw pose"
+        ),
+    )
+    parser.add_argument(
+        "--approach-terminal-lead-in-m",
+        type=float,
+        default=APPROACH_TERMINAL_LEAD_IN_M,
+        help="straight lead-in length before the selected endpoint",
+    )
+    parser.add_argument(
+        "--approach-terminal-position-tolerance-m",
+        type=float,
+        default=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+        help="local terminal position tolerance for the selected endpoint",
+    )
+    parser.add_argument(
+        "--approach-terminal-heading-tolerance-deg",
+        type=float,
+        default=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+        help="local terminal heading tolerance for the selected endpoint",
+    )
+    parser.add_argument(
+        "--approach-terminal-speed-cap-mps",
+        type=float,
+        default=APPROACH_TERMINAL_SPEED_CAP_MPS,
+        help="local speed cap for the selected endpoint segment",
+    )
+    parser.add_argument(
+        "--approach-terminal-area-radius-m",
+        type=float,
+        default=1.5,
+        help="maximum endpoint distance from the bound approach node",
+    )
+    parser.add_argument(
         "--task-id",
         default=None,
         help="task identity recorded with the run; defaults to --task-label",
@@ -6454,6 +7756,17 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         help=(
             "nodes to advance along the selected A* route before re-observing; "
             "must be at least 1 (the first node is the model-selected edge)"
+        ),
+    )
+    parser.add_argument(
+        "--approach-continuation",
+        choices=ApproachContinuationMode.ALL,
+        default=ApproachContinuationMode.BASELINE,
+        help=(
+            "A/B arm for the Approach segment budget: baseline keeps the fixed "
+            "--segment-nodes budget; optimized continues only through verified "
+            "route nodes up to a real decision point. Both arms still require "
+            "Kernel authorization for every executed segment"
         ),
     )
     parser.add_argument("--max-segment-sim-seconds", type=float, default=30.0)
@@ -6759,6 +8072,43 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         parser.error("--parking-instruction requires --target-binding-json")
     elif args.target_id:
         parser.error("--target-id requires --target-binding-json")
+    if args.approach_endpoint_plan and not args.target_approach_only:
+        parser.error(
+            "--approach-endpoint-plan requires --target-approach-only"
+        )
+    if args.approach_endpoint_plan:
+        for name, value, upper in (
+            (
+                "approach_terminal_lead_in_m",
+                args.approach_terminal_lead_in_m,
+                5.0,
+            ),
+            (
+                "approach_terminal_position_tolerance_m",
+                args.approach_terminal_position_tolerance_m,
+                1.0,
+            ),
+            (
+                "approach_terminal_heading_tolerance_deg",
+                args.approach_terminal_heading_tolerance_deg,
+                30.0,
+            ),
+            (
+                "approach_terminal_speed_cap_mps",
+                args.approach_terminal_speed_cap_mps,
+                1.0,
+            ),
+            (
+                "approach_terminal_area_radius_m",
+                args.approach_terminal_area_radius_m,
+                5.0,
+            ),
+        ):
+            if not math.isfinite(value) or not (0.0 < value <= upper):
+                parser.error(
+                    f"--{name.replace('_', '-')} must be finite and in "
+                    f"(0, {upper}]"
+                )
     if args.start_node is None:
         args.start_node = DEFAULT_START_NODE
     if args.goal_node is None:

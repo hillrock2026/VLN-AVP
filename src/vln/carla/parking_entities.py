@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence
 
 from .parking_verdict import (
     BAY03_CENTER,
@@ -52,6 +52,13 @@ __all__ = [
     "LABELS",
     "project_point",
     "project_bay",
+    "project_bay_volume",
+    "project_cuboid",
+    "polygon_area",
+    "polygon_intersection_area",
+    "polygon_frame_ratio",
+    "corner_frame_clip_px",
+    "bbox_intersection_ratio",
     "visible_candidates",
     "assign_labels",
     "classify_side",
@@ -173,6 +180,9 @@ class ProjectedBay:
     side: str
     bearing_deg: float
     label: str = ""
+    edge_margin_px: float = 0.0
+    edge_clip_px: tuple[float, ...] = ()
+    in_frame_ratio: float = 0.0
 
 
 def _cross(
@@ -265,6 +275,238 @@ def classify_side(
     return side, bearing, distance
 
 
+def project_bay_volume(
+    pose: CameraPose,
+    entity: BayEntity,
+    *,
+    fov_deg: float,
+    width: int,
+    height: int,
+    floor_z: float,
+    height_m: float = 2.2,
+) -> Optional[tuple[tuple[float, float, float], ...]]:
+    """Project the eight corners of a bay's vertical volume.
+
+    The floor polygon alone is a poor occupancy region from a low camera:
+    a parked car's body projects above/behind the painted floor. The volume
+    keeps the map-defined bay identity while giving the model the actual
+    vertical space a car occupies. Returns ``None`` if any corner is behind
+    the camera or otherwise not projectable.
+    """
+
+    if not math.isfinite(floor_z):
+        raise ValueError("floor_z must be finite")
+    if not math.isfinite(height_m) or height_m <= 0.0:
+        raise ValueError("height_m must be positive and finite")
+    points: list[tuple[float, float, float]] = []
+    for z in (float(floor_z), float(floor_z) + float(height_m)):
+        for x, y in entity.polygon:
+            projected = project_point(
+                pose,
+                (float(x), float(y), z),
+                fov_deg=fov_deg,
+                width=width,
+                height=height,
+            )
+            if projected is None:
+                return None
+            points.append(projected)
+    return tuple(points)
+
+
+def project_cuboid(
+    pose: CameraPose,
+    corners: tuple[tuple[float, float, float], ...],
+    *,
+    fov_deg: float,
+    width: int,
+    height: int,
+) -> Optional[tuple[tuple[float, float, float], ...]]:
+    """Project every corner of a world-space cuboid; ``None`` if any is behind."""
+
+    projected = []
+    for corner in corners:
+        item = project_point(
+            pose, corner, fov_deg=fov_deg, width=width, height=height
+        )
+        if item is None:
+            return None
+        projected.append(item)
+    return tuple(projected)
+
+
+def polygon_area(polygon: Sequence[tuple[float, float]]) -> float:
+    """Absolute area of a simple 2D polygon."""
+
+    if len(polygon) < 3:
+        return 0.0
+    total = 0.0
+    for index, (x0, y0) in enumerate(polygon):
+        x1, y1 = polygon[(index + 1) % len(polygon)]
+        total += x0 * y1 - x1 * y0
+    return abs(total) * 0.5
+
+
+def _ensure_ccw(
+    polygon: Sequence[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    signed = 0.0
+    for index, (x0, y0) in enumerate(polygon):
+        x1, y1 = polygon[(index + 1) % len(polygon)]
+        signed += x0 * y1 - x1 * y0
+    points = list(polygon)
+    if signed < 0.0:
+        points.reverse()
+    return points
+
+
+def _inside_clip_edge(
+    point: tuple[float, float],
+    start: tuple[float, float],
+    end: tuple[float, float],
+) -> bool:
+    return (
+        (end[0] - start[0]) * (point[1] - start[1])
+        - (end[1] - start[1]) * (point[0] - start[0])
+    ) >= -1e-9
+
+
+def _segment_line_intersection(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    clip_start: tuple[float, float],
+    clip_end: tuple[float, float],
+) -> tuple[float, float]:
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    cx = clip_end[0] - clip_start[0]
+    cy = clip_end[1] - clip_start[1]
+    denominator = dx * cy - dy * cx
+    if abs(denominator) < 1e-12:
+        return end
+    t = (
+        (clip_start[0] - start[0]) * cy
+        - (clip_start[1] - start[1]) * cx
+    ) / denominator
+    return (start[0] + t * dx, start[1] + t * dy)
+
+
+def polygon_intersection_area(
+    subject: Sequence[tuple[float, float]],
+    clip: Sequence[tuple[float, float]],
+) -> float:
+    """Area shared by two convex polygons (Sutherland-Hodgman clipping)."""
+
+    if len(subject) < 3 or len(clip) < 3:
+        return 0.0
+    output = list(subject)
+    clip_polygon = _ensure_ccw(clip)
+    for index, clip_start in enumerate(clip_polygon):
+        clip_end = clip_polygon[(index + 1) % len(clip_polygon)]
+        if not output:
+            break
+        input_list = output
+        output = []
+        previous = input_list[-1]
+        previous_inside = _inside_clip_edge(previous, clip_start, clip_end)
+        for point in input_list:
+            point_inside = _inside_clip_edge(point, clip_start, clip_end)
+            if point_inside:
+                if not previous_inside:
+                    output.append(
+                        _segment_line_intersection(
+                            previous, point, clip_start, clip_end
+                        )
+                    )
+                output.append(point)
+            elif previous_inside:
+                output.append(
+                    _segment_line_intersection(
+                        previous, point, clip_start, clip_end
+                    )
+                )
+            previous = point
+            previous_inside = point_inside
+    return polygon_area(output)
+
+
+def corner_frame_clip_px(
+    u: float,
+    v: float,
+    *,
+    width: int,
+    height: int,
+) -> float:
+    """Distance a projected point lies outside the half-open image rectangle.
+
+    The rectangle convention matches CARLA frames: ``0 <= u < width`` and
+    ``0 <= v < height``. A point exactly on the right/bottom edge is therefore
+    already outside, while its numeric clip distance is zero.
+    """
+
+    if not (math.isfinite(u) and math.isfinite(v)):
+        return float("inf")
+    return max(0.0, -float(u), float(u) - float(width), -float(v), float(v) - float(height))
+
+
+def polygon_frame_ratio(
+    corners: Sequence[tuple[float, float]],
+    *,
+    width: int,
+    height: int,
+) -> float:
+    """Fraction of a projected polygon's area that is inside the frame."""
+
+    finite = [
+        (float(u), float(v))
+        for u, v in corners
+        if math.isfinite(float(u)) and math.isfinite(float(v))
+    ]
+    if len(finite) < 3:
+        return 0.0
+    total = polygon_area(finite)
+    if total <= 0.0:
+        return 0.0
+    frame = ((0.0, 0.0), (float(width), 0.0), (float(width), float(height)), (0.0, float(height)))
+    inside = polygon_intersection_area(finite, frame)
+    return max(0.0, min(1.0, inside / total))
+
+
+def _inside_frame(
+    u: float,
+    v: float,
+    *,
+    width: int,
+    height: int,
+    edge_margin_px: float,
+) -> bool:
+    if not (math.isfinite(u) and math.isfinite(v)):
+        return False
+    if edge_margin_px == 0.0:
+        return 0.0 <= u < width and 0.0 <= v < height
+    return (
+        -edge_margin_px <= u < width + edge_margin_px
+        and -edge_margin_px <= v < height + edge_margin_px
+    )
+
+
+def bbox_intersection_ratio(
+    target_bbox: tuple[float, float, float, float],
+    other_bbox: tuple[float, float, float, float],
+) -> float:
+    """Intersection area divided by the target bbox area."""
+
+    target_width = target_bbox[2] - target_bbox[0]
+    target_height = target_bbox[3] - target_bbox[1]
+    if target_width <= 0.0 or target_height <= 0.0:
+        return 0.0
+    width = min(target_bbox[2], other_bbox[2]) - max(target_bbox[0], other_bbox[0])
+    height = min(target_bbox[3], other_bbox[3]) - max(target_bbox[1], other_bbox[1])
+    if width <= 0.0 or height <= 0.0:
+        return 0.0
+    return (width * height) / (target_width * target_height)
+
+
 def project_bay(
     entity: BayEntity,
     pose: CameraPose,
@@ -274,13 +516,24 @@ def project_bay(
     height: int,
     floor_z: float,
     ego: EgoPose2D,
+    edge_margin_px: float = 0.0,
 ) -> ProjectedBay:
-    """Project the whole bay polygon and measure how much is inside the frame."""
+    """Project the whole bay polygon and measure how much is inside the frame.
+
+    ``edge_margin_px`` is an opt-in tolerance for sub-pixel projection noise.
+    It never changes the bay polygon or its geometry; it only changes the
+    half-open image test and records the per-corner clip distance.
+    """
 
     if not math.isfinite(floor_z):
         raise ValueError("floor_z must be finite")
+    if not math.isfinite(edge_margin_px) or edge_margin_px < 0.0:
+        raise ValueError("edge_margin_px must be non-negative and finite")
+    if len(entity.polygon) < 3:
+        raise ValueError("bay polygon must contain at least three points")
     corners = []
     depths = []
+    clips = []
     visible = 0
     for x, y in entity.polygon:
         projected = project_point(
@@ -289,11 +542,20 @@ def project_bay(
         if projected is None:
             depths.append(-1.0)
             corners.append((float("nan"), float("nan")))
+            clips.append(float("inf"))
             continue
         u, v, depth = projected
         depths.append(depth)
         corners.append((u, v))
-        if 0.0 <= u < width and 0.0 <= v < height:
+        clip = corner_frame_clip_px(u, v, width=width, height=height)
+        clips.append(clip)
+        if _inside_frame(
+            u,
+            v,
+            width=width,
+            height=height,
+            edge_margin_px=edge_margin_px,
+        ):
             visible += 1
     if visible:
         inside = [corner for corner in corners if math.isfinite(corner[0])]
@@ -320,6 +582,9 @@ def project_bay(
         distance_m=distance,
         side=side,
         bearing_deg=bearing,
+        edge_margin_px=edge_margin_px,
+        edge_clip_px=tuple(clips),
+        in_frame_ratio=polygon_frame_ratio(corners, width=width, height=height),
     )
 
 
@@ -403,6 +668,9 @@ def assign_labels(
             side=item.side,
             bearing_deg=item.bearing_deg,
             label=LABELS[index],
+            edge_margin_px=item.edge_margin_px,
+            edge_clip_px=item.edge_clip_px,
+            in_frame_ratio=item.in_frame_ratio,
         )
         for index, item in enumerate(ordered)
     )

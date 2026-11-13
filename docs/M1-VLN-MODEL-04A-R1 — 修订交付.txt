@@ -1,0 +1,134 @@
+I'll first check whether the target report and the GLM review the task references actually exist.
+
+The target report exists (created after my round, saved by the host). The GLM-5.3 review of it is not in the workspace — I'll confirm which GLM files exist and read the target report.
+
+The target file exists and is a plain-text rendering of my report with several corrupted/lost sections. Let me pin down the exact defects with targeted searches (read-only).
+M1-VLN-MODEL-04A-R1 — 修订交付
+
+A. 修订裁决
+
+可以仅依据可获得的原始材料完成 R-1、R-2 的修订——但须注明一项证据限制：
+
+前置材料  状态  用途
+
+docs/M1-VLN-MODEL-04A_READ_ONLY_PREP_REPORT.md（目标报告）  ✅ 可读（23,153 B，mtime 2026-10-14 23:50）  修订对象；缺陷直接实测
+docs/M1-05C3B-03-EXEC-PREP.txt（r6）  ✅ 可读  11 项清单 / 索引 / 磁盘停止线 / 退出码 87·101·112 原文
+docs/M1-05C3B-02A …证据核查报告.txt + …-02A 独立评审报告（GLM-5.3）.txt  ✅ 可读  版本约束（D1–D7）运算符与窗口
+《M1-VLN-MODEL-04A …独立复审报告（GLM-5.3）》  ❌ NOT_FOUND（工作区无此文件；docs/ 仅存 05C3B 系列三份 GLM 复审）  R-1/R-2/N-1–N-6 的意见原文无法核对
+
+处理方式：R-1/R-2/N-1–N-6 的内容依任务书正文的显式枚举（任务 §4/§5/§6），并与目标报告中可直接实测的损坏逐条对照确认；不复述、不推断 GLM 复审原文。凡任务书未明确、且无可核对原件的项，标记 NOT_VERIFIED / UNKNOWN，不作修订（见 §C）。
+
+本裁决不构成对目标文件的修改；全部修订文本仅在本回复中给出。
+
+---
+
+B. 精确修订内容
+
+说明：目标文件为去竖线的纯文本表格（表头行 + 空格分列）。以下替换块沿用该文件的版式，可直接整段替换。竖线 | 仅用于清晰展示，不属于目标文件格式。
+
+B-1. 报告 §4.1（依赖矩阵）— 完整修订版
+
+修复问题：R-1。当前文件第 70/71 行之间丢失第 5、6、7 行（huggingface_hub / safetensors / accelerate），且第 4 行尾部串入残缺片段 >=0.22.0,=1.3.0,=1.1.0）。
+
+4.1 候选依赖（11 项精确版本，来源=docs/M1-05C3B-03-EXEC-PREP.txt §1，逐字保留）
+
+包名  既有精确版本  用途  版本来源/证据位置  目标环境现状  py3.13 兼容性  冲突  执行前需核实
+
+1  transformers  5.3.0  Processor/模型入库、自定义代码硬约束  EXEC-PREP §1；02A V1/V2/V3/V5；03B E8  未安装（ENV_VERIFIED）  requires_python>=3.10.0（DOC_VERIFIED）→ 元数据满足；真实兼容 UNKNOWN  见 D1  与自定义代码 qwen3_5 一致性
+2  torch  2.10.0+cu129  张量/CUDA 运行时  EXEC-PREP §1；02A V7/V8  未安装  wheel cp313-cp313-manylinux_2_28_x86_64 存在（DOC_VERIFIED）  见 D4  CUDA 初始化（第④级）未验证
+3  torchvision  0.25.0+cu129  图像变换（自定义代码 import）  EXEC-PREP §1；02A V7/V9  未安装  wheel cp313-cp313-manylinux_2_28 存在（DOC_VERIFIED）  硬绑定 torch==2.10.0  与 torch 配对
+4  tokenizers  0.22.2  transformers 传递依赖  EXEC-PREP §1；02A 候选表  未安装  abi3 cp39-abi3 wheel 存在（DOC_VERIFIED）  见 D2/D7  落在窗口 >=0.22.0,=1.3.0,=1.1.0）  —
+8  timm  1.0.30  视觉编码器 cradio_model.py import  EXEC-PREP §1；02A V6/V10  未安装  py3-none-any（DOC_VERIFIED）  对 timm 敏感性未实测  C-RADIO 版本敏感性
+9  numpy  2.5.4  数值；自定义代码 import  EXEC-PREP §1；02A 候选表  未安装（参考环境 2.1.3）  cp313 wheel 存在（DOC_VERIFIED）  见 D6  与 torch 2.10 ABI 兼容未验证
+10  Pillow  12.3.0  图像读取  EXEC-PREP §1；02A 候选表  未安装（参考环境 11.1.0）  cp313 wheel 存在（DOC_VERIFIED）  见 D3  与 image_processing 兼容未实测
+11  requests  2.34.2  vision_utils.py import  EXEC-PREP §1；02A V12  未安装（参考环境 2.32.3）  py3-none-any（DOC_VERIFIED）  无窗口约束  是否实际联网未实测
+
+版本一致性声明：11 项与 EXEC-PREP.txt §1 第 32–42 行逐字一致（未升级/降级/替换/删除/新增）。第 5/6/7 行的"用途/来源/现状/兼容性/冲突/核实"六字段为按第 1–4、8–11 行的同一分类法恢复，其版本来源与现状均取自可核对原件（EXEC-PREP §1、02A 候选表、ENV_VERIFIED）；未对兼容性作任何新增断言。
+
+B-2. 报告 §4.2（索引与执行参数）— 完整修订版
+
+修复问题：R-2。当前文件第 82 行为 停止阈值：/home 可用  1 GiB → 停 ——  1 GiB → 停
+
+依据 EXEC-PREP.txt §1 第 55–56 行与 §6.1 第 260–261 行：/home 可用  1048576 KiB（= 1 GiB）→ 停止。未改动任何阈值数值，仅恢复被吞的运算符与第二条规则。
+
+B-3. 报告 §4.3（差异表）— 完整修订版
+
+修复问题：R-1 + N-6。当前文件：D2 丢失窗口运算符/上界（huggingface-hub=1.3.0、tokenizers=0.22.0）；D3 丢失 Pillow 上界；D7 行被截断并与 §5 首行串接。
+
+4.3 既有清单中的冲突/证据不足项（记录差异，不自行选择）
+
+编号  差异  两侧证据  处置
+
+D1  transformers 固定方式：==5.3.0 vs 源码运行时断言 >=5.3.0  README 安装行与 generation_config.json 写 ==5.3.0（DOC_VERIFIED 02A V3a/V3b/V4）；modeling.py 第178行运行时 assert >=5.3.0、configuration.py 注释（DOC_VERIFIED 02A V1/V2；GLM-5.3 逐行复核）  候选锁 ==5.3.0；属负责人决策项
+D2  02A V5 行内 tokenizers=0.22.0；huggingface-hub=1.3.0 写法失真（读作精确钉版）  GLM-5.3 独立核验 transformers 5.3.0 实际 requires_dist 为范围：huggingface-hub=1.3.0；tokenizers=0.22.0（DOC_VERIFIED）  候选 0.22.2 / 1.9.2 均落在窗口内，无实际冲突；仅记录原文失真
+D3  02A 表格写 Pillow=10.0.1（丢失上限）  GLM-5.3 核验实际为 Pillow=10.0.1（DOC_VERIFIED）；候选 12.3.0 在窗口内  记录差异；候选不受影响
+D4  torch 版本标签：README 写 torch==2.10.0（无本地标签）vs 候选 2.10.0+cu129  EXEC-PREP §1；GLM-5.3 核验 PyPI 默认 torch==2.10.0 会解析到 nvidia--cu12 混合栈（DOC_VERIFIED）  候选保留 +cu129（仅存在于 pytorch.org 索引）；属负责人决策项
+D5  sentencepiece 是否纳入：待决  transformers 5.3.0 中仅为 extra；tokenizer_config.json tokenizer_class=TokenizersBackend（DOC_VERIFIED）  维持待决；不自行选择
+D6  numpy==2.5.4 与 torch 2.10/torchvision 0.25 的 ABI 兼容未实测  02A 「未验证风险」列自述（DOC_VERIFIED）；参考环境为 numpy 2.1.3（ENV_VERIFIED）  标记 UNKNOWN，需安装后验证
+D7  tokenizers 上界表述：02A 写「[0.22.0,0.23.0)」（不含 0.23.0）vs GLM-5.3 核验为 =3.10.0（PyPI 元数据，02A V5/B5；GLM-5.3 复核）  DOC_VERIFIED  目标 py3.13 满足元数据要求
+torch/torchvision cp313 wheel 存在性  ...cu129/torch/、.../torchvision/ 存在 cp313-cp313-manylinux_2_28_x86_64（02A V8/V9，GLM 逐字核）  DOC_VERIFIED  py3.13 有对应 wheel
+glibc 下限  wheel 需 manylinux_2_28；本机 glibc 2.35  ENV_VERIFIED  满足
+free-threaded 规避  目标环境 Py_GIL_DISABLED=0（02A R1/GLM 复核）；索引含 cp313t 须排除  DOC_VERIFIED + ENV_VERIFIED  须解析到 cp313-cp313，禁 cp313t
+numpy/tokenizers/safetensors/Pillow cp313 wheel  存在（02A 候选表；GLM 核）  DOC_VERIFIED  有对应 wheel
+真实推理在 3.13 + transformers 5.3.0 的兼容性  官方未固定 Python；无实测  UNKNOWN  需第④/⑤级验证
+torch 2.10 CUDA 运行时在驱动 575.64.03/CUDA12.9 的可行性  仅到「wheel 存在」第①级  UNKNOWN  需 CUDA 初始化验证
+attn_implementation="sdpa" 在混合 linear_attention 骨干上的可行性  静态写法；未运行  UNKNOWN  需模型阶段验证
+numpy 2.5.4 与 torch 2.10 ABI 兼容  无实测  UNKNOWN  安装后 pip check/import 验证
+
+B-5. 报告 §6.2 第 3 项 — 交叉引用更正（附加，R-1 同类）
+
+修复问题：当前文件第 118 行 见 §10 A5 指向错误项。真实安装对应 A2（A5 是 D1/D4/D5 决策）。※ 此为原稿遗留的引用不一致，由本轮如实报告，请负责人确认是否采纳。
+
+真实安装（无既有批准手册；需负责人就“移除 --dry-run 后的安装命令”另行批准，见 §10 A2）。
+
+B-6. 报告 §6.3 第 (2) 步 — 命令来源表述更正（N-1）
+
+修复问题：当前文件第 123 行称 逐字取自 … §4，但该命令实为变量展开形式且省略了管道后的退出码捕获，并非逐字相同。（N-2：$RUN_DIR/$TMPDIR_RUN/$REPORT/$LOG 的定义在既有手册。）
+
+(2) 受控 dry-run —— 取自 docs/M1-05C3B-03-EXEC-PREP.txt r6 §4；此处为变量展开形式（$RUN_DIR / $TMPDIR_RUN / $REPORT / $LOG 由该手册 §3 定义），并省略管道后的退出码捕获 status=("${PIPESTATUS[@]}")（见该手册 §5）；因此并非逐字相同。未执行。
+
+B-7. 报告 §6.6 停止条件首两条 — 更正（R-2 残留）
+
+修复问题：当前文件第 171 行 /home 可用  1 GiB → 立即中止。 为同一 R-2 错误转写。
+
+前置任一项不符（解释器版本/pip 版本/hostname/findmnt/pip config 非空/基础包集合不符/存在 PIP_ 覆盖）→ 启动任何 pip 前停止。
+/home 可用  1 GiB → 立即中止。
+
+B-8. 报告 §9（停止条件汇总）— 完整修订版
+
+修复问题：R-2（阈值）+ 退出码归属。当前文件第 234 行 /home  1 GiB → 中止（EXEC-PREP 101/112、监测 87）。 同时错写阈值与退出码归属。
+
+停止条件（汇总）
+
+前置核验任一不符 → 启动 pip 前停止（EXEC-PREP 退出码 88–99）。
+/home 可用  1 GiB → 停止（执行期由监测脚本判定并中止；根基线合理性门禁 = EXEC-PREP 退出码 112；监测基线值 / df 采样无效 = EXEC-PREP 退出码 87）。112 与 87 均不是“/home 低于 1 GiB”的退出码。
+解析/审计出现白名单外主机、缺 +cu129、含 cp313t、版本漂移、依赖冲突、报告缺失/JSON 无效 → 判失败，不重试、不安装。
+revision 未固定 → 不进入资源获取与 Processor 加载。
+自定义代码审阅未通过或未获授权 → 不加载 Processor。
+出现任何未批准主机访问、异常子进程/网络、非预期写入、显存/磁盘越线 → 立即中止。
+不得为通过检查而安装缺失包、下载资源或修改环境；不得清理/重置工作区。
+
+退出码依据 EXEC-PREP.txt §9：87（终端2，基线值无效/df 采样非法/root 基线不合理）；101（主脚本，执行前 /home  1 GiB 停
+C-6  101/112/87 退出码没有错配  ✅ 101 = 执行前 /home < 20 GiB；112 = 根基线合理性门禁；87 = 监测基线/df 无效。无任何"/home < 1 GiB"退出码
+C-7  A1–A7 未授权状态未改变  ✅ §10 A1–A7 原文未改；B-5 仅修正 §6.2 对 A2 的引用，未改变任何批准状态
+C-8  没有新增 RUNTIME_VERIFIED  ✅ 修订块仅含 SOURCE_VERIFIED/DOC_VERIFIED/ENV_VERIFIED/UNKNOWN；本轮无任何运行
+C-9  未执行任何安装/网络/下载/模型加载/写入  ✅ 仅只读 ls/find/grep/Read；未创建/修改/删除文件；未 Git 写操作；未联网/安装/加载
+C-10  状态与边界保持不变  ✅ PREPARED_NOT_EXECUTED、revision UNKNOWN、工作区未修改结论、Processor 前置条件均未改
+
+待负责人裁定的开放项（本轮未采取行动）：
+O-1（D8 取舍）：目标文件 §4.3 仅含 D1–D7；上一轮作者原稿另含 D8（pyproject.toml dependencies=[]、无 lock/requirements；SOURCE_VERIFIED + 05C3A R9）。本轮依"不得虚构 D8"未恢复；若认定为原稿丢失内容并要求恢复，则 §11 相应改回 D1–D8。
+O-2（B-5 引用更正）：§6.2 A5→A2 属原稿引用不一致，非任务书 R-1/R-2 明文条目；已如实提出，采纳与否由负责人决定。
+O-3（GLM 复审原件缺失）：NOT_VERIFIED —— 无法核对 R-1/R-2/N-1–N-6 的复审原文，本轮仅依任务书显式枚举 + 目标文件实测损坏推进。
+O-4（N-3/N-5）：测量时点值与宿主保存机制（目标文件由宿主在我上轮回复后落盘，故文件第 3 行"未创建该文件"与文件实际存在并存）按事实保留、未修改。
+
+---
+
+D. 最终状态
+
+PATCH_PREPARED_NOT_APPLIED
+
+修订文本已在 §B 完整给出，未写入、未覆盖目标文件；目标报告当前字节内容未因本轮发生任何改变。
+本轮未联网、未下载、未安装、未解析依赖；未加载 Processor/权重；未执行 trust_remote_code；未调用 generate()；未修改源码/pyproject.toml/锁文件/环境/实施命令；未执行 Git 写操作；未触碰 Agent-Kernel/。
+A1–A7 仍全部处于未授权状态，本修订不构成任何批准或扩大。
+
+任务到此停止，等待负责人审核。

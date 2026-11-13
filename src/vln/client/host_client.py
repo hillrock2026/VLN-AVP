@@ -26,7 +26,7 @@ import os
 import subprocess
 import sys
 import threading
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
 from vln.ipc import envelope
 from vln.ipc.envelope import Request, Response
@@ -37,6 +37,7 @@ from vln.ipc.errors import (
     TransportError,
     UncertainOutcomeError,
 )
+from vln.observability.trace import get_recorder
 
 
 class HostClient:
@@ -48,12 +49,14 @@ class HostClient:
         *,
         cwd: Optional[str] = None,
         env: Optional[dict] = None,
+        trace_recorder=None,
     ) -> None:
         if not command:
             raise ValueError("command must not be empty")
         self._command = list(command)
         self._cwd = cwd
         self._env = env
+        self._trace_recorder = trace_recorder
         self._proc: Optional[subprocess.Popen] = None
         # Set once a request may have been delivered without a confirmed
         # outcome. While set, the client must not restart the host or resubmit.
@@ -163,15 +166,52 @@ class HostClient:
         different ``request_id`` than the one sent. Never retries.
         """
 
-        response = self.request_line(request.to_line())
-        if response.request_id != request.request_id:
-            # A response was consumed, but not for the request we sent: its
-            # outcome remains unconfirmed, so block any later resend.
-            self._outcome_uncertain = True
-            raise ResponseMismatchError(
-                "response request_id does not match the request: "
-                f"sent={request.request_id!r} received={response.request_id!r}"
+        line = request.to_line()
+        recorder = self._trace_recorder or get_recorder()
+        domain = request.domain if isinstance(request.domain, Mapping) else {}
+        metadata = {
+            "request_id": request.request_id,
+            "capability_id": request.capability_id,
+            "expected_context_revision": request.expected_context_revision,
+            "request_line_bytes": len(line.encode("utf-8")),
+            "domain_stage": domain.get("stage"),
+            "domain_skill": domain.get("skill"),
+        }
+        with recorder.span(
+            "kernel.request",
+            session_id=request.session_id,
+            metadata=metadata,
+        ) as item:
+            response = self.request_line(line)
+            if response.request_id != request.request_id:
+                # A response was consumed, but not for the request we sent: its
+                # outcome remains unconfirmed, so block any later resend.
+                self._outcome_uncertain = True
+                item.set(
+                    accepted=response.accepted,
+                    response_request_id=response.request_id,
+                )
+                raise ResponseMismatchError(
+                    "response request_id does not match the request: "
+                    f"sent={request.request_id!r} received={response.request_id!r}"
+                )
+            item.set(
+                accepted=bool(response.accepted),
+                submission_status=response.submission_status,
+                observation_status=response.observation_status,
+                execution_status=response.execution_status,
+                response_session_id=response.session_id,
+                session_state=response.session_state,
+                context_revision=response.context_revision,
+                turn=response.turn,
+                context_updated=response.context_updated,
+                error_code=(
+                    None
+                    if not isinstance(response.error, Mapping)
+                    else response.error.get("code")
+                ),
             )
+            item.set_status("ok" if response.ok else "error")
         return response
 
     def request_line(self, text: str) -> Response:

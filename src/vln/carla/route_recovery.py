@@ -37,7 +37,9 @@ __all__ = [
 RECOVERABLE_PRE_MOTION_REASONS = frozenset(
     {"safety_precheck", "clearance_preecheck"}
 )
-RECOVERABLE_BLOCKED_STOP_REASONS = frozenset({"obstacle", "clearance_margin"})
+RECOVERABLE_BLOCKED_STOP_REASONS = frozenset(
+    {"obstacle", "clearance_margin", "intermediate_localization"}
+)
 
 
 class RecoveryStatus:

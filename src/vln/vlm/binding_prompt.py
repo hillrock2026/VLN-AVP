@@ -23,6 +23,7 @@ __all__ = [
     "OCCUPANCY_ANSWERS",
     "SELECTED_FIELD",
     "build_binding_prompt",
+    "build_target_occupancy_prompt",
 ]
 
 
@@ -75,4 +76,37 @@ def build_binding_prompt(labels: tuple[str, ...], instruction: str) -> str:
         "判断结果只能从 空闲、占用、无法确定 中选择。\n"
         f"第二段：写一行 {SELECTED_FIELD}: 你选择的候选字母；"
         "如果无法确定，写「无法确定」。不得选择候选字母之外的任何内容。\n"
+    )
+
+
+def build_target_occupancy_prompt(label: str, instruction: str) -> str:
+    """Build the bounded target-only 3D-volume occupancy prompt.
+
+    This is a recovery observation, not a second binding decision layer: the
+    target ``bay_id`` is fixed by map projection before the image is made, and
+    the model may only report the occupancy of the single target letter.
+    """
+
+    if label not in _LABEL_ALPHABET:
+        raise ValueError(f"unsupported candidate label {label!r}")
+    if not isinstance(instruction, str) or instruction.strip() == "":
+        raise ValueError("instruction must be a non-blank str")
+
+    return (
+        "请只依据这张局部停车场图像判断立体车位 "
+        f"{label} 的占用情况。图像中已经用彩色线框画出了车位 {label} "
+        "的地面四边形和向上延伸的立体空间。\n"
+        "判断规则：\n"
+        f"1. 只有当车位 {label} 的立体空间内能看到车辆（车身、轮胎或车辆接地处）时，"
+        "才写「占用」。\n"
+        f"2. 如果车位 {label} 的立体空间内没有车辆、只能看到空地面或背景，写「空闲」。\n"
+        "3. 如果立体空间被遮挡、看不清或无法确认，写「无法确定」；"
+        "不得把无法确定当作空闲。\n"
+        "4. 不要因为线框外或相邻车位上的车辆判断本车位。\n"
+        "5. 不要输出坐标、车位编号、x/y 数值或 JSON，也不要照抄本说明。\n"
+        "本次任务参考（仅作背景，不得据此假定车位空闲或占用）："
+        f"{instruction.strip()}\n"
+        "请严格只输出两行：\n"
+        f"{label}: 空闲/占用/无法确定\n"
+        f"{SELECTED_FIELD}: {label}\n"
     )

@@ -1,0 +1,270 @@
+M1-VLN-MODEL-06A_READ_ONLY_REPORT
+
+本报告仅通过输出渠道交付，未写入仓库。建议文件名 docs/M1-VLN-MODEL-06A_READ_ONLY_REPORT.md 经只读检查当前不存在（docs/ 中无任何 06A 文件），故该文件名无冲突、可安全采用（本任务不创建）。
+
+任务摘要与最终状态
+
+最终裁决：READY_WITH_BLOCKERS
+
+模型身份、模型仓库的不可变提交、以及加载/Processor/生成/解码调用契约均已由固定 revision 上的官方源码与配置直接确认（CONFIRMED）。但存在需负责人明确决策的具体阻断项，主要是：(a) 聊天模板默认输出  推理块，与项目 parse_model_output 的严格纯 JSON 契约直接冲突；(b) 运行时兼容性（Python 3.13.16 + transformers 5.3.0 + torch 2.10.0+cu129）为 NOT_VERIFIED；(c) trust_remote_code 自定义代码执行未获授权、静态审阅未做逐行全量审计、且存在一条可由输入形式触发的网络访问路径。
+
+本任务未安装、未下载资产、未加载模型、未执行自定义代码、未做真实推理，未修改工作区。
+
+实际工作区和基线状态
+
+核查时间窗口：2026-10-15 11:47:37–11:51:32 UTC（19:47:37–19:51:32 CST）。【本次实测】
+
+项  值
+
+操作系统  Linux gaosong-NULL 6.8.0-79-generic x86_64，Ubuntu
+工作目录 / 仓库根  /home/gaosong/Agentic_Program/VLN-AVP（git rev-parse --show-toplevel 与之一致）
+分支 / HEAD  main / a9ef90ae01c35a0f1e86e44983fc6c27a51c1303
+工作区状态摘要  8 已跟踪修改 + 37 未跟踪 = 45；git status --short SHA-256 = 23500048e821734bfef9ef9e9d103d800f4ac04e119d39f75e36dceab25dfd60
+暂存区  空
+stash  空
+目标报告文件  docs/M1-VLN-MODEL-06A_READ_ONLY_REPORT.md 不存在（无覆盖风险）
+
+文档缺口（如实登记）：任务要求阅读的 M1-VLN-MODEL-05A 报告及其 GLM 独立复审报告，在工作区中均不存在（docs/ 无 05A/06A/05B 文件；grep -l 05A docs/ 仅命中 04B0-REVIEW 的编号预分配行）。05A 报告本次会话仅以文本交付、未落盘；GLM 复审结论（ACCEPTED_WITH_NOTES）由任务书转述，无工作区证据。
+
+模型客户端与协议的实际位置（与历史一致）：
+src/vln/vlm/model_client.py（ModelClient/ModelCallError/MockModelClient）、src/vln/vlm/zdtaichu_client.py（InferenceBackend Protocol、ZDTaichuModelClient、PreparedObservation、DefaultObservationEncoder）、src/vln/intent/model_output.py、src/vln/intent/agent_intent.py、src/vln/pipeline.py、src/vln/app.py、src/vln/observation.py、pyproject.toml。【SOURCE_VERIFIED（本次会话已读，工作区未变）】
+
+官方模型身份与来源
+
+项  结论  证据级别
+
+模型 ID  TaichuAI/ZDTaichu5.0-9B（权重+配置+自定义代码托管于此）  CONFIRMED
+发布者  TaichuAI（模型）/ Taichu-AI（GitHub 组织）  CONFIRMED
+代码/文档仓库  github.com/Taichu-AI/ZDTaichu5.0-9B（仅 README/docs/媒体，不含权重与模型配置文件）  CONFIRMED
+模型仓库（HF）  huggingface.co/TaichuAI/ZDTaichu5.0-9B（本机直连不可达，经 hf-mirror.com 读取）  CONFIRMED
+模型仓库（ModelScope）  modelscope.cn/models/TaichuAI/ZDTaichu5.0-9B  CONFIRMED
+模态/任务  image-text-to-text（多模态图文理解）  CONFIRMED
+架构  ZDTaichu5_0_ForConditionalGeneration；model_type=zdtaichu5_0；LLM 骨干 Qwen3_5ForCausalLM；视觉编码器 RADIOModel(C-RADIO)  CONFIRMED（config.json）
+精度/规模提示  dtype=bfloat16、hidden_size=4096、force_image_size=512、downsample_ratio=0.5、image_tag_type=internvl  CONFIRMED
+权重  5 个 model-i-of-5.safetensors，合计 19,588,501,420 B ≈ 18.24 GiB  CONFIRMED（与历史 M1-05C3A 数值逐字节一致）
+许可  根 LICENSE=Apache-2.0（仅覆盖 Taichu 散文/元数据）；LICENSES/NVIDIA-Open-Model-License.txt（权重）；THIRD_PARTY_LICENSES.md、NOTICE  CONFIRMED（文件存在）；合规解释未做法律结论
+访问门槛  HF private=false、gated=false  CONFIRMED
+
+关键区分：代码仓库（GitHub）与模型仓库（HF/ModelScope）是两个不同仓库，拥有不同 revision；真实后端需要的权重 + config + Processor + 自定义代码全部位于模型仓库，而非 GitHub。
+
+来源与访问日期：见 §14；全部于 2026-10-15 只读访问。
+
+不可变 revision 核查
+
+资产类别  仓库  可固定的 revision  级别
+
+模型仓库（权重+Processor+自定义代码+config）  HF TaichuAI/ZDTaichu5.0-9B  commit SHA bc125a9819a421755f4dcebe498eb81c139b65a3（main 的 HEAD；lastModified=2026-09-20T08:25:39Z）  CONFIRMED
+模型仓库 refs  HF  branches=[{main → bc125a98…}]；tags=[]  CONFIRMED
+代码/文档仓库  GitHub Taichu-AI/ZDTaichu5.0-9B  commit SHA 10dad43419ebb2555c672553763e9b292f8c1d40（main HEAD，2026-09-17T06:47:25Z；仓库共 3 个提交）  CONFIRMED
+代码仓库 refs  GitHub  branches=[main]；tags=[]  CONFIRMED
+模型仓库（ModelScope）  ModelScope  平台 API 报告 Revision=master（可变分支）；/repo/commits 返回 404、LatestCommitter 字段为空 → 未取得 ModelScope 侧 commit SHA  PARTIALLY_CONFIRMED
+Processor/Tokenizer 资产 revision  HF/ModelScope  与模型仓库同一仓库、同一 revision（bc125a98…）——无需单独固定  CONFIRMED
+外部库  PyPI  transformers==5.3.0（config/generation_config 写 transformers_version=5.3.0；源码硬断言 >=5.3.0）  CONFIRMED
+
+若干要点：
+main/master 是可移动分支，不能直接当作不可变 revision；本任务采用的固定方式是完整 commit SHA（bc125a98…），符合要求。该 SHA 不会移动，但若后续有新提交推送，main 将指向更新的内容——固定必须使用 SHA 而非分支名。
+integrity 基线（重要更新）：ModelScope 文件 API 当前已提供逐文件 64 位十六进制 Sha256 字段（与历史 M1-05C3A V-05/O1 记录的“该字段为空”不同）。我已本地复算核验其确为文件内容 SHA-256：config.json 复算值 02c340502872ebe9a456cdd2974d17a815cfa4c40293d248b32de35861a879d9 与 ModelScope 值逐字一致；且 7 个自定义源码文件（processing.py/modeling.py/configuration.py/cradio_model.py/image_processing.py/vision_utils.py/cradio_config.py）的 HF-mirror 内容复算 SHA-256 全部与 ModelScope 值一致。→ 说明 (i) ModelScope 提供可用的内容级完整性基准；(ii) HF 与 ModelScope 的代码/配置内容一致。
+例外：.gitattributes 与 README.md 在两个平台内容不同（.gitattributes 复算 ade651… ≠ ModelScope 19d352…；README 22,696 B vs 22,725 B），属平台特定文档，不影响代码/权重。
+未取得：模型仓库 commit 的时间戳/signature（HF API 未返回 createdAt）、官方发布的权重 SHA-256 基准（现可由 ModelScope 逐文件字段提供，但需负责人确认该字段作为基准）。
+
+Processor 与推理调用契约（C1–C3）
+
+所有结论来自 revision bc125a98… 的文件。【全部 CONFIRMED（源码/配置）】
+
+C1. 加载入口
+config.json.auto_map：AutoConfig→configuration.ZDTaichu5_0_Config；AutoImageProcessor→image_processing.ZDTaichu5_0_ImageProcessor；AutoModel/AutoModelForCausalLM→modeling.ZDTaichu5_0_ForConditionalGeneration；AutoProcessor→processing.ZDTaichu5_0_Processor。
+模型类来自模型仓库自定义实现（modeling.ZDTaichu5_0_ForConditionalGeneration(PreTrainedModel, GenerationMixin)），不是 Transformers 内置类 → 必须 trust_remote_code=True。
+官方示例（README，revision bc125a98…）：
+  processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True, use_fast=False)
+  model = AutoModel.from_pretrained(model_id, trust_remote_code=True,
+      torch_dtype=torch.bfloat16, device_map="auto", attn_implementation="sdpa").eval()
+将执行的自定义文件：__init__.py、configuration.py、modeling.py、processing.py、image_processing.py、cradio_model.py、cradio_config.py、vision_utils.py（详见 §8 审阅）。
+间接/动态路径：modeling.py:79-90 的 try: from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5ForCausalLM（依赖外部库，非本仓动态执行）；vision_utils.py:333 的 importlib.util.find_spec("decord")。静态可确认其导入链；未发现本仓内的 eval/exec/__import__ 动态执行路径（见 §8 局限）。
+
+C2. Processor 与输入格式
+类：processing.ZDTaichu5_0_Processor(ProcessorMixin)；attributes=["image_processor","tokenizer"]；__init__(self, image_processor=None, tokenizer=None, chat_template=None, kwargs)。
+高层入口 from_messages（processing.py:424）：
+  from_messages(self, messages: list, return_tensors: str = "pt", add_vision_id: bool = True, kwargs) -> BatchFeature
+  流程：vision_utils.process_vision_info(messages) → tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, add_vision_id=add_vision_id) → self(images=…, text=prompt, videos=…, return_tensors=…)。
+单图格式（最小链路）：[{"role":"user","content":[{"type":"image","image": },{"type":"text","text":"…"}]}]。
+图像处理参数（processor_config.json/preprocessor_config.json）：image_size=512、max_num_tiles=12、num_image_token=256、use_thumbnail=true、data_format=channels_first、norm_mean/std 为 CLIP 标准、rescale_factor=1/255。
+特殊 token / 模板：；chat_template.jinja 按图逐个展开，add_vision_id=True 时前置 Picture N: 。tokenizer：eos=、pad=、image_token_id=248056、model_max_length=262144。
+返回对象：BatchFeature；model_input_names = tokenizer 输入名 + image processor 输入名 + ["mm_token_type_ids"]（即含 input_ids/attention_mask/pixel_values/image_grid_thw/mm_token_type_ids 等）。
+多图：支持（Picture N:）。视频：支持但明确限制单条消息单视频（>1 抛 ValueError），且视频按“多图”管线处理。
+本项目最小链路只需单图 + 单条文本指令，不需要视频/多图能力（符合任务范围约束）。
+
+C3. 生成调用与输出
+生成入口：model.generate(inputs, max_new_tokens=1024, do_sample=False)（GenerationMixin 提供；README 逐字）。
+输出：output_ids 包含输入 token；官方做法 generated_ids = output_ids[:, inputs["input_ids"].shape[1]:] 切掉输入部分。
+解码：processor.batch_decode(generated_ids, skip_special_tokens=True)[0]（processing.py:373 自定义 batch_decode 转发 tokenizer）。
+生成配置（generation_config.json）：do_sample=true、top_k=20、top_p=0.95、temperature=1.0、repetition_penalty=1.0、eos_token_id=[248044,248040,248046]、pad/bos=248040、transformers_version=5.3.0。（注意：配置默认 do_sample=true，而 README 示例用 do_sample=False；二者不同，属需决策项。）
+关键：默认输出含  推理块。 chat_template.jinja:147-153 在 add_generation_prompt 时追加 assistant\n，随后：若 enable_thinking 已定义且为 false → \n\n\n\n（空推理块）；否则 → \n（开启思考）。from_messages 不向 apply_chat_template 透传 enable_thinking（仅透传 add_vision_id），故默认路径下 enable_thinking 未定义 → 思考开启，模型会在 … 之后才给出答案。
+README:「/\boxed{}」格式要求（README:440）是评测提示词附加要求（ViewSpatial/MMSI-Bench 等），不等于模型默认输出格式——但仍与上面的模板默认一致地表明：原始输出不是纯 JSON。
+官方示例与候选 transformers 版本：generation_config/config.json 均写 transformers_version=5.3.0，源码硬断言 >=5.3.0 —— 官方示例指向 5.3.0；运行时是否真的兼容为 NOT_VERIFIED。
+
+与现有 VLN 抽象的适配分析（C4）
+
+以实际源码为准（【SOURCE_VERIFIED】）：
+
+InferenceBackend 协议：generate(self, observation: PreparedObservation, instruction: str) -> str（zdtaichu_client.py:137-150）。
+ZDTaichuModelClient 惰性装配：backend_factory 首次 generate 时调用一次并缓存（:209-219）；构造不加载模型。失败（加载/编码/推理/非 str）→ ModelCallError（:183-207）。仓库中不存在任何实现 InferenceBackend 的真实后端，仅协议与测试 fake。
+输入构造建议（不改现有契约）：真实后端在 generate 内把 PreparedObservation{text, images} 展开为 messages：images → {"type":"image","image": }，text/instruction → {"type":"text","text": …}；调用 processor.from_messages(...) → model.generate(inputs, …) → 按 C3 切片、batch_decode(skip_special_tokens=True)[0] → 返回 str。
+回传与下游：适配器原样返回文本；由 pipeline.run_parking_intent/run_parking_loop 调 parse_model_output（pipeline.py:93,218）→ AgentIntent.from_payload。适配器不 import vln.intent。
+失败关闭：解析失败在 request_builder 与 host_client_factory 之前抛出；循环内 AgentIntentError → INVALID_OUTPUT 且不构造 Host（pipeline.py:217-220）。未发现绕过校验直达 Host 的路径（build_request 仅接受 AgentIntent）。
+输入不合法 / 推理失败 / 解码失败必须映射为 ModelCallError（现适配器对任何异常均已如此包装）。
+ 与项目契约的冲突（本任务最重要发现）：默认输出形如 \n…\n\n\n{…}，而 parse_model_output 要求纯 JSON 对象并会 fail-closed 拒绝（MODEL_OUTPUT_CONTRACT.md §4；model_output.py:113-135）。因此适配前必须明确决策：或约束/关闭 thinking（需确认是否可经 from_messages/apply_chat_template 传入 enable_thinking=False——当前 from_messages 未见透传路径），或在后端内显式、可测试地剥离 think 前缀（不得放宽解析器、不得“猜坐标”）。
+
+依赖兼容性（D）
+
+来源：模型源码 import（revision bc125a98…）+ 官方 README 安装行 + tokenizer_config.json + 既有 M1-VLN-MODEL-05A dry-run。
+
+依赖  性质  依据  状态
+
+transformers>=5.3.0（硬）  模型直接硬依赖  modeling.py:77 _MIN_TRANSFORMERS="5.3.0"；:178-184 运行期 assert _version_ge(...) 与 _HAS_QWEN3_5；configuration.py:42 需 qwen3_5 配置类  CONFIRMED（源码）；运行时未验证
+torch  直接（张量/生成）  modeling.py/processing.py/image_processing.py/cradio_model.py/vision_utils.py 顶层 import  CONFIRMED
+torchvision  直接  image_processing.py:22 import torchvision.transforms as T；vision_utils.py:295（视频可选）  CONFIRMED
+Pillow  直接  image_processing.py:16 from PIL import Image；vision_utils.py:60  CONFIRMED
+numpy  直接  processing.py:16、vision_utils.py:57  CONFIRMED
+requests  直接  vision_utils.py:58 顶层 import requests（+ 运行时 requests.get，见 §8）  CONFIRMED
+timm  直接（视觉编码器）  cradio_model.py:37,80 延迟 from timm.models import VisionTransformer, checkpoint_seq；timm.data.constants  CONFIRMED
+tokenizers  直接（tokenizer 后端）  tokenizer_config.json: tokenizer_class=TokenizersBackend、backend=tokenizers（+ tokenizer.json）  CONFIRMED
+packaging  直接  modeling.py:95 from packaging import version  CONFIRMED
+accelerate  官方示例需要  README device_map="auto"；安装行含 accelerate  CONFIRMED（示例）
+safetensors  权重格式  权重为 .safetensors  CONFIRMED
+sentencepiece  非必需  tokenizer 为 TokenizersBackend（fast）+ 存在 tokenizer.json；源码无 sentencepiece import  CONFIRMED（不需纳入）
+decord  可选（仅视频）  vision_utils.py:257 延迟 import；_is_decord_available() 仅做 find_spec  CONFIRMED
+停用词/其它  传递依赖  transformers 5.3.0 窗口（tokenizers/huggingface_hub/safetensors/numpy/packaging/pyyaml/regex/tqdm/typer）  CONFIRMED（05A dry-run 解析成功）
+
+官方安装行（README，revision bc125a98…）：pip install transformers==5.3.0 torch==2.10.0 torchvision==0.25.0 accelerate timm——与 05A 候选集合一致（05A 另将 torch/torchvision 标为 +cu129、并固定 tokenizers/huggingface-hub/safetensors 等窗口内版本）。
+与 05A 的关系：05A 已 CONFIRMED 该 11 项候选可解析*（含 torch==2.10.0+cu129 的 16 个 nvidia--cu12 依赖族）。本任务仅做源码/元数据层兼容性分析，未安装、未重新解析、未下载 wheel、未运行模型。
+Python 版本：transformers 5.3.0 PyPI requires_python>=3.10.0；项目 3.13.16 → 元数据满足，但 python 3.13 与 transformers 5.3.0 + torch 2.10 的运行时组合 = NOT_VERIFIED。
+CPU-only 可行性 = NOT_VERIFIED：视觉编码器经 timm/torch；.eval() + device_map="auto"；源码未显式要求特定 GPU 能力（如 flash-attn），但未运行验证；attn_implementation="sdpa" 在混合 linear_attention/full_attention 骨干上的可行性未验证。
+结论：候选集合未被升级为正式依赖；仓库 pyproject.toml dependencies=[] 保持不变。
+
+自定义代码安全审阅（E）
+
+待审阅代码的确切 revision：bc125a9819a421755f4dcebe498eb81c139b65a3（HF 模型仓库；7 个源码文件已按该 revision 内容 SHA-256 与 ModelScope 逐字核验一致，见 §4）。
+文件与导入链（顶层）：
+configuration.py: transformers(PretrainedConfig,utils) + .cradio_config.RADIOConfig；延迟 transformers...qwen3_5.configuration_qwen3_5。
+modeling.py: torch/transformers + .configuration + .cradio_model；延迟 qwen3_5.modeling_qwen3_5、transformers.cache_utils、packaging。
+processing.py: numpy/torch/transformers(processing_utils 等)；函数内延迟 from .vision_utils import process_vision_info；延迟 transformers.video_utils.VideoMetadata。
+image_processing.py: PIL/torch/transformers + torchvision.transforms。
+cradio_model.py: torch/transformers(PreTrainedModel)；延迟 timm。
+vision_utils.py: base64/copy/logging/math/os/sys/time/warnings/functools/io/numpy/requests/torch/PIL；延迟 decord、torchvision.io、importlib.util。
+风险面扫描结果（对全部自定义文件检索 requests./urllib/socket/subprocess/os.system/os.popen/eval(/exec(/__import__/importlib/open(/os.environ/getenv/tempfile/shutil./pickle/torch.load/from_pretrained/hf_hub_download/snapshot_download）——命中全部集中于 vision_utils.py：
+vision_utils.py:119 requests.get(image, stream=True, timeout=30) —— 仅当 ele["image"] 为 http:///https:// 时触发；PIL 对象/本地路径/file:///base64 走本地解析（:116-130）。
+vision_utils.py:333 importlib.util.find_spec("decord")（仅探测）；:339 os.getenv("TAICHU_VIDEO_READER")。
+其余为 Image.open(...) 本地读取。
+未发现：subprocess/os.system/os.popen、eval/exec/__import__、torch.load、from_pretrained、子进程、文件写、环境变量写。
+加载阶段是否触发额外执行：from_messages → process_vision_info → （若输入为 URL）requests.get。因此Processor 路径存在一条可由“URL 形式的图像输入”触发的网络访问路径（CONFIRMED，静态）。
+缓解：项目在适配器内只传入 PIL 对象或本地路径（DefaultObservationEncoder 已限定 str/PIL；CompositeObservationEncoder 处理 Response），即可不触发该网络路径。
+证据覆盖范围与局限（必须明示）：
+以上为静态审查，未执行任何自定义代码；未做逐行全量审计（对 vision_utils.py 仅定位风险模式与关键函数）；未审计巨大的 modeling.py 全部 1000+ 行逻辑。
+modeling.py 的 Qwen3_5ForCausalLM 来自外部 transformers 库，其行为不在本仓可审范围内。
+ModelScope 侧 revision 为 master（可变）→ 若以 ModelScope 获取，需以逐文件 SHA-256 锁定内容，而非分支名。
+故：当前证据不足以批准执行远程自定义代码；须在固定 revision 上完成逐文件审计并获得负责人授权后方可加载 Processor。
+
+当前已确认事项（摘要）
+
+模型身份、发布者、代码仓库与模型仓库的对应关系（§3）——CONFIRMED。
+模型仓库不可变 commit bc125a98…、代码仓库 commit 10dad434…；两仓库均无 tag（§4）——CONFIRMED。
+ModelScope 提供逐文件内容 SHA-256，且经本地复算核验为真（§4）——CONFIRMED。
+加载入口（AutoProcessor/AutoModel + trust_remote_code=True）、Processor 类与 from_messages 签名/流程、图像处理参数、BatchFeature/model_input_names（§5 C1–C2）——CONFIRMED。
+generate + 输入 token 切片 + batch_decode(skip_special_tokens=True) 的解码契约；generation_config 参数（§5 C3）——CONFIRMED。
+默认输出含  推理块（模板默认开启思考）（§5 C3）——CONFIRMED。
+依赖清单（硬依赖 transformers>=5.3.0、torch、torchvision、PIL、numpy、requests、timm、tokenizers、packaging；accelerate/safetensors；sentencepiece 不需；decord 可选）（§7）——CONFIRMED（源码/元数据）。
+现有抽象适配点与失败关闭路径（§6）——SOURCE_VERIFIED。
+vision_utils.py 的网络访问路径及其缓解（§8）——CONFIRMED（静态）。
+
+未确认事项与阻断条件
+
+#  事项  状态  阻断性质
+
+B1   默认输出 vs parse_model_output 纯 JSON 契约  CONFIRMED（冲突存在）；如何处置未决  需负责人决策（是否可/如何关闭 thinking，或后端剥离策略）
+B2  Python 3.13.16 + transformers 5.3.0 + torch 2.10.0+cu129 的运行时兼容  NOT_VERIFIED  需安装后验证
+B3  trust_remote_code 执行授权 + 逐行代码审计  UNCONFIRMED（未授权、未全量审阅）  需负责人决策 + 审计任务
+B4  权重/Processor 资产在本机  CONFIRMED 不存在（无缓存）  需授权获取
+B5  依赖真实安装  NOT_VERIFIED（禁止安装）  需单独授权
+B6  ModelScope 侧 commit SHA  UNCONFIRMED（API 未暴露）  若经 ModelScope 获取，须以逐文件 SHA-256 锁定
+B7  权重 SHA-256 是否被采纳为完整性基准  现可得（ModelScope 字段），UNCONFIRMED 是否采信  需负责人确认
+B8  do_sample 取值（generation_config=true vs README=false）  CONFIRMED 存在差异；取值未决  需决策
+B9  attn_implementation="sdpa" 在混合注意力骨干上的可行性；单卡 bf16 显存  NOT_VERIFIED  需运行时验证
+B10  05A 报告与 GLM 复审报告在工作区缺失  CONFIRMED  文档治理（不影响技术结论）
+
+最小下一步建议（F，仅建议，不实施）
+
+按依赖顺序：
+
+固定并确认 revision（CONFIRMED 已达成）：以 HF commit bc125a98… 或代码仓库 10dad434… 作为唯一引用；若经 ModelScope，则以 master + 逐文件 SHA-256 锁定。需负责人确认采用哪个来源与是否采信 ModelScope 的 SHA-256 基准。
+完成自定义代码审计（UNCONFIRMED）：在固定 revision 上逐文件审计（重点 vision_utils.py 网络路径、modeling.py 的 qwen3_5 依赖），产出清单。需负责人授权。
+冻结推理契约（部分 CONFIRMED，需决策 B1/B8）：明确  处置（推荐：优先验证 enable_thinking=False 是否可经 apply_chat_template 生效；否则在后端做显式、可单测的 think 剥离，不得放宽解析器）；明确 do_sample/max_new_tokens。
+实现真实 InferenceBackend（不本任务）：单文件新增，惰性加载，PreparedObservation→messages→from_messages→generate→切片→batch_decode→str；先用 fake backend 单测覆盖失败关闭。
+单独授权后实施依赖安装 + 资产获取（含 Processor/tokenizer；权重另批）。
+先验证真实单轮“单图 + 文本指令”推理（最小链路），再验证输出经 AgentIntent 校验，最后验证与模拟 Host 的多轮反馈闭环。
+每一步区分：已由证据支持 / 待批准 / 需实际执行确认。不得把“静态检查可行”表述为“真实推理可用”。
+
+命令与检查记录（脱敏）
+
+仅只读命令；无安装、无资产下载、无模型加载、无自定义代码执行、无仓库写入。
+
+#  目的  命令（摘要）  结果
+
+R1  基线  date/uname/pwd；git rev-parse --show-toplevel/--abbrev-ref/HEAD；git status --short \  sha256sum；git diff --cached --name-only；git stash list  见 §2
+R2  定位 05A/06A 文件  ls docs/；grep -rl "05A" docs/  无 05A/06A 文件
+R3  连通性  curl -o /dev/null -w %{http_code} 于 api.github.com、raw.githubusercontent.com、modelscope.cn、hf-mirror.com  均 200
+R4  GitHub 身份/分支/提交/tag  api.github.com/repos/Taichu-AI/ZDTaichu5.0-9B、/commits、/branches、/tags  HEAD 10dad434…；无 tag
+R5  GitHub 目录树  /git/trees/10dad434…?recursive=1  216 项，仅 README/docs/媒体
+R6  ModelScope 信息/文件  /api/v1/models/TaichuAI/ZDTaichu5.0-9B[ /repo/files?Revision=master&Recursive=true]  Revision=master；39 文件；逐文件 64-hex SHA-256
+R7  HF 元数据/refs/commits  hf-mirror.com/api/models/…、/revision/main、/refs、/commits/main  sha=bc125a98…；tags=[]
+R8  固定 revision 读取源码/配置  curl -sSL hf-mirror.com/…/resolve/bc125a98…/（__init__.py、config.json、generation_config.json、processor_config.json、preprocessor_config.json、tokenizer_config.json、processing.py、modeling.py、configuration.py、image_processing.py、cradio_model.py、cradio_config.py、vision_utils.py、chat_template.jinja、README.md）  见 §3/§5/§7/§8
+R9  风险面扫描  对上述源码 grep -nE 'requests\.  subprocess  eval\(  exec\(  __import__  importlib  open\(  os\.environ  getenv  torch\.load  from_pretrained  …'  仅 vision_utils.py 命中
+R10  完整性交叉核验  curl … \  sha256sum 对比 ModelScope Sha256（config.json + 7 个源码文件）  全部一致
+R11  保护核验  git status --short \  sha256sum；find . -newermt ；ls docs/M1-VLN-MODEL-06A_  与基线一致；无写入；文件不存在
+
+文件系统和仓库保护核验
+
+项  开始时  结束时  判定
+
+HEAD  a9ef90ae01c35a0f1e86e44983fc6c27a51c1303  同  一致
+分支  main  main  一致
+git status --short SHA-256  23500048e82…25dfd60  23500048e82…25dfd60  逐字节一致
+条目数（M/??）  8 / 37（=45）  8 / 37（=45）  一致
+暂存区  空  空  一致
+原有未提交修改与未跟踪文件  保留  保留  一致
+仓库内新增/修改文件（任务窗口）  —  find -newermt 返回空  无写入
+依赖安装  —  未发生（未执行任何安装/解析）  无
+模型资产下载  —  未发生（仅读取文本源码/配置，无权重/tokenizer 二进制下载）  无
+模型代码执行 / 推理  —  未发生  无
+
+如实披露：本任务产生了网络读取（GitHub/ModelScope/HF 镜像的公开元数据与文本源码/配置）。未下载权重（.safetensors）或 tokenizer.json（19.9 MB 二进制）等大资产；未在仓库内写入任何文件。未发现非预期文件变动。
+
+证据索引
+
+编号  内容  来源 URL  符号/字段/行号  访问日期  证据级别
+
+E1  模型 ID / 模态  hf-mirror.com/api/models/TaichuAI/ZDTaichu5.0-9B  id、pipeline_tag=image-text-to-text  2026-10-15  CONFIRMED
+E2  模型仓库 SHA  同上  sha=bc125a9819a421755f4dcebe498eb81c139b65a3；lastModified=2026-09-20T08:25:39Z  2026-10-15  CONFIRMED
+E3  无 tag / 仅 main 分支  hf-mirror.com/api/models/…/refs  tags=[]、branches[0].targetCommit=bc125a98…  2026-10-15  CONFIRMED
+E4  代码仓库 HEAD  api.github.com/repos/Taichu-AI/ZDTaichu5.0-9B/commits  10dad43419ebb2555c672553763e9b292f8c1d40（2026-09-17T06:47:25Z）  2026-10-15  CONFIRMED
+E5  ModelScope revision  modelscope.cn/api/v1/models/TaichuAI/ZDTaichu5.0-9B  Revision=master  2026-10-15  PARTIALLY_CONFIRMED
+E6  权重分片与总和  …/repo/files?Revision=master&Recursive=true  5×model-i-of-5.safetensors，Σ=19,588,501,420 B  2026-10-15  CONFIRMED
+E7  逐文件内容 SHA-256  同上  Sha256（64 hex）；config.json=02c34050…  2026-10-15  CONFIRMED（本地复算一致）
+E8  auto_map  …/resolve/bc125a98…/config.json  auto_map（AutoConfig/AutoImageProcessor/AutoModel/AutoProcessor）  2026-10-15  CONFIRMED
+E9  架构/骨干/视觉  同上  architectures、llm_config.architectures=['Qwen3_5ForCausalLM']、layer_types  2026-10-15  CONFIRMED
+E10  transformers 硬约束  …/modeling.py  _MIN_TRANSFORMERS="5.3.0"(:77)、assert _version_ge(...)(:178)、_HAS_QWEN3_5(:182)  2026-10-15  CONFIRMED
+E11  Processor 类与属性  …/processing.py  class ZDTaichu5_0_Processor(ProcessorMixin)(:44)、attributes(:58)、__init__(:64)  2026-10-15  CONFIRMED
+E12  from_messages 契约  同上  from_messages(...)(:424-523)、process_vision_info(:480)、apply_chat_template(:488)  2026-10-15  CONFIRMED
+E13  输入键  同上  model_input_names(:415-421) → …+["mm_token_type_ids"]  2026-10-15  CONFIRMED
+E14  图像处理参数  …/processor_config.json,preprocessor_config.json  image_size=512、max_num_tiles=12、num_image_token=256、use_thumbnail  2026-10-15  CONFIRMED
+E15  生成配置  …/generation_config.json  do_sample=true、top_k=20、top_p=0.95、eos=[248044,248040,248046]、transformers_version=5.3.0  2026-10-15  CONFIRMED
+E16  官方推理示例  …/README.md(:458-491)  AutoProcessor/AutoModel(trust_remote_code=True…)、from_messages、generate(,max_new_tokens=1024,do_sample=False)、batch_decode  2026-10-15  CONFIRMED
+E17  官方安装行  …/README.md(:451)  transformers==5.3.0 torch==2.10.0 torchvision==0.25.0 accelerate timm  2026-10-15  CONFIRMED
+E18  think 默认开启  …/chat_template.jinja(:147-153)  enable_thinking is defined and … false → 空 think，否则 '\n'  2026-10-15  CONFIRMED
+E19  网络风险路径  …/vision_utils.py(:119,:333,:339)  requests.get(image,…)（http 输入）；find_spec("decord")；os.getenv("TAICHU_VIDEO_READER")  2026-10-15  CONFIRMED（静态）
+E20  tokenizer 后端  …/tokenizer_config.json  tokenizer_class=TokenizersBackend、backend=tokenizers、image/video token ids  2026-10-15  CONFIRMED
+E21  现有抽象源码  仓库内  zdtaichu_client.py:137-150,183-219；pipeline.py:93,217-220；model_output.py:113-163  2026-10-15  SOURCE_VERIFIED
+E22  05A dry-run 结论  会话交付文本（未落盘）  11 项候选解析成功（exit 0）  2026-10-15  PARTIALLY_CONFIRMED（无工作区文件）
+
+---
+
+结论简述：模型身份、不可变 revision（HF bc125a98… / GitHub 10dad434…）与加载/Processor/生成/解码契约已由固定 revision 的官方源码确认；ModelScope 现提供经本地复算验证的逐文件 SHA-256。主要阻断为：默认  输出与项目纯 JSON 解析契约的冲突（需决策）、运行时兼容性 NOT_VERIFIED、trust_remote_code 执行未授权且审计未完成、资产/安装未授权。最终裁决 READY_WITH_BLOCKERS*。报告至此停止，等待负责人决策与独立复审。

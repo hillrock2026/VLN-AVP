@@ -1,0 +1,29 @@
+{
+  "scenario_id": "cap12_03_05_03a_gate_a",
+  "description": "CAP-12-03-05-03A Gate A real run: target-agnostic Binding/Verification for bay11 from w6 with a due-south (-90 deg) spawn. Uses the production automatic staging endpoint selection (FIX-01); no endpoint override and stop after Target Verification.",
+  "start_node": "w6",
+  "start_previous_node": "w5",
+  "start_yaw_deg": -90.0,
+  "spawn": {
+    "x": -5.1,
+    "y": -9.9,
+    "z": 6.7,
+    "yaw_deg": -90.0
+  },
+  "target_bay": "bay11",
+  "target_slot_node": "bay11_slot",
+  "parked_obstacle_bay": "bay03",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w6",
+    "w7",
+    "bay11_turn",
+    "bay11_slot"
+  ],
+  "success_conditions": [
+    "TARGET_VERIFICATION_ENTRY_AUTHORIZED",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

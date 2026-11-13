@@ -30,12 +30,89 @@ __all__ = [
     "ContextPromptError",
     "SelectedContextEntry",
     "ContextSelection",
+    "HistoricalExperienceEntry",
+    "HistoricalExperienceSelection",
     "MAX_CONTEXT_ENTRIES",
     "MAX_CONTEXT_TURNS",
     "MAX_CONTEXT_CHARS",
+    "MAX_HISTORICAL_EXPERIENCES",
+    "MAX_HISTORICAL_CHARS",
+    "MAX_HISTORICAL_SUMMARY_CHARS",
+    "SKILL_APPROACH",
+    "SKILL_TARGET_VERIFICATION",
+    "SKILL_AUTONOMOUS_PARKING",
+    "PROFILE_GENERIC",
+    "PROFILE_APPROACH",
+    "PROFILE_TARGET_VERIFICATION",
+    "resolve_projection_profile",
     "select_context",
     "compose_prompt",
 ]
+
+#: Skill identifiers carried in the Kernel planner request ``domain``.
+SKILL_APPROACH = "vln.navigation.approach"
+SKILL_TARGET_VERIFICATION = "vln.parking.target_verification"
+SKILL_AUTONOMOUS_PARKING = "vln.parking.autonomous"
+
+PROFILE_GENERIC = "generic"
+PROFILE_APPROACH = "APPROACH"
+PROFILE_TARGET_VERIFICATION = "TARGET_VERIFICATION"
+
+#: Per-Skill projection profiles. ``allowed_kinds is None`` keeps every kind,
+#: which is the historical behaviour for callers that do not declare a Skill.
+#: ``keep_failed_any`` keeps a failed entry of any kind because a failure and
+#: its recovery state stay decision-relevant for every Skill.
+_PROFILES: dict[str, dict[str, object]] = {
+    PROFILE_GENERIC: {
+        "label": "通用",
+        "allowed_kinds": None,
+        "keep_failed_any": False,
+        "keep_pose": False,
+    },
+    PROFILE_APPROACH: {
+        "label": "APPROACH",
+        "allowed_kinds": ("execution", "stage_transition"),
+        "keep_failed_any": True,
+        "keep_pose": True,
+    },
+    PROFILE_TARGET_VERIFICATION: {
+        "label": "TARGET_VERIFICATION",
+        "allowed_kinds": ("stage_transition",),
+        "keep_failed_any": True,
+        "keep_pose": False,
+    },
+}
+
+#: Why an entry kind is excluded from a Skill profile.
+_EXCLUSION_REASONS = {
+    "planning": "未经验证的模型候选，已被后续执行反馈取代",
+    "execution": "与当前目标证据判断无关的历史运动细节",
+    "stage_transition": "与当前 Skill 决策无关的阶段快照",
+    "experience_retrieval": "Memory 检索记录已在独立的历史经验块中渲染",
+}
+
+
+def resolve_projection_profile(
+    skill: object = None,
+    stage: object = None,
+) -> str:
+    """Map the Kernel request ``domain`` onto one projection profile.
+
+    ``stage`` wins over ``skill`` for the shared autonomous-parking Skill,
+    because ``vln.parking.autonomous`` is used by several stages and only the
+    stage tells the projection that the request is a target-evidence round.
+    """
+
+    normalized_stage = stage.strip().upper() if isinstance(stage, str) else None
+    if skill == SKILL_APPROACH or normalized_stage == "APPROACH":
+        return PROFILE_APPROACH
+    if (
+        skill == SKILL_TARGET_VERIFICATION
+        or normalized_stage == "TARGET_VERIFICATION"
+    ):
+        return PROFILE_TARGET_VERIFICATION
+    return PROFILE_GENERIC
+
 
 #: How many recent history entries may be rendered.
 MAX_CONTEXT_ENTRIES = 8
@@ -46,8 +123,18 @@ MAX_CONTEXT_TURNS = 6
 #: Character budget of the rendered context block.
 MAX_CONTEXT_CHARS = 2600
 
+#: Historical experience is an optional, bounded reference block.
+MAX_HISTORICAL_EXPERIENCES = 3
+MAX_HISTORICAL_CHARS = 1800
+MAX_HISTORICAL_SUMMARY_CHARS = 320
+_HISTORICAL_SOURCE = "agent_kernel_memory"
+_HISTORICAL_SCHEMA_VERSION = 1
+_HISTORICAL_APPLICABILITY = "historical_reference_only"
+
 #: The only history kinds the Kernel writes today.
-_ENTRY_KINDS = frozenset({"planning", "execution", "stage_transition"})
+_ENTRY_KINDS = frozenset(
+    {"planning", "execution", "stage_transition", "experience_retrieval"}
+)
 
 _SOURCE = "kernel.session.context.history"
 
@@ -136,6 +223,9 @@ class SelectedContextEntry:
         if self.kind == "planning":
             label = "planning/模型候选"
             verified = "否（未经验证的模型候选，不得升级为已确认事实）"
+        elif self.kind == "experience_retrieval":
+            label = "experience/历史经验检索记录"
+            verified = "是（真实 Memory 检索记录；经验仅作历史参考，不代表当前事实）"
         elif self.kind == "execution":
             label = "execution/真实执行反馈"
             verified = "是（真实 Kernel 执行结果；不证明目标当前可见）"
@@ -154,6 +244,121 @@ class SelectedContextEntry:
 
 
 @dataclass(frozen=True)
+class HistoricalExperienceEntry:
+    """One bounded historical experience rendered as reference-only context."""
+
+    experience_id: str
+    source_session_id: str
+    match_level: str
+    matched_fields: tuple[str, ...]
+    strategy_summary: str
+    execution_result: str
+    verification_status: str
+    verifier_hash: str
+    gate_decision_id: str
+    applicability: str
+
+    def to_metadata(self) -> dict:
+        return {
+            "experience_id": self.experience_id,
+            "source_session_id": self.source_session_id,
+            "match_level": self.match_level,
+            "matched_fields": list(self.matched_fields),
+            "strategy_summary": self.strategy_summary,
+            "execution_result": self.execution_result,
+            "verification": {
+                "status": self.verification_status,
+                "verifier_hash": self.verifier_hash,
+                "gate_decision_id": self.gate_decision_id,
+            },
+            "applicability": self.applicability,
+        }
+
+    def render(self) -> str:
+        return (
+            f"- experience_id={self.experience_id} "
+            f"match_level={self.match_level} "
+            f"source_session={self.source_session_id}\n"
+            f"  历史策略摘要：{_short(self.strategy_summary, MAX_HISTORICAL_SUMMARY_CHARS) or '无'}\n"
+            f"  历史执行结果：{_short(self.execution_result, MAX_HISTORICAL_SUMMARY_CHARS) or '无'}\n"
+            f"  验证来源：status={self.verification_status}; "
+            f"verifier={self.verifier_hash}; gate={self.gate_decision_id}\n"
+            f"  适用性：{self.applicability}（历史参考，不代表当前 CARLA 事实）"
+        )
+
+
+@dataclass(frozen=True)
+class HistoricalExperienceSelection:
+    """Validated, bounded view of ``domain.parking.historical_experience``."""
+
+    schema_version: int
+    source: str
+    retrieval_status: str
+    retrieved_at: str
+    scene_query: Mapping[str, Any]
+    experiences: tuple[HistoricalExperienceEntry, ...]
+    applicability: str
+    max_chars: int
+
+    def to_metadata(self) -> dict:
+        return {
+            "schema_version": self.schema_version,
+            "source": self.source,
+            "retrieval_status": self.retrieval_status,
+            "retrieved_at": self.retrieved_at,
+            "scene_query": dict(self.scene_query),
+            "experiences": [entry.to_metadata() for entry in self.experiences],
+            "applicability": self.applicability,
+            "max_chars": self.max_chars,
+        }
+
+    def render(self) -> str:
+        query = self.scene_query
+        header = (
+            "【历史已验证泊车经验（仅作参考，不是当前事实）】\n"
+            f"来源：{self.source}；retrieval_status={self.retrieval_status}；"
+            f"retrieved_at={self.retrieved_at}\n"
+            "当前场景查询："
+            f"map_name={query.get('map_name')}; "
+            f"target_type={query.get('target_type')}; "
+            f"parking_type={query.get('parking_type')}\n"
+            "以下经验来自其他已完成 Session 的持久化 Memory；"
+            "它们不是当前图像证据，也不是当前车辆状态。"
+        )
+        footer = (
+            "【历史经验使用规则】\n"
+            "1. Historical verified experience is reference information only；"
+            "历史经验不是当前事实。\n"
+            "2. 只能把它当作可能的策略提示；必须根据当前视觉观察重新评估。\n"
+            "3. 当前相机观察和当前车辆状态优先于历史经验。\n"
+            "4. 不得假设历史障碍物、路线几何、车位身份或车辆位姿仍然存在。\n"
+            "5. 历史经验与当前观察冲突时，忽略历史经验。\n"
+            "6. 历史经验从不授权车辆运动；所有运动仍需现有规划、仲裁、"
+            "Kernel Authorization 和执行链路。\n"
+            "7. 不得把历史经验当作跨场景普适策略，也不得据此跳过目标身份、"
+            "可见性、障碍物和安全验证。"
+        )
+        if not self.experiences:
+            body = "- 当前没有可用的历史经验。"
+            return f"{header}\n{body}\n{footer}"
+        budget = max(0, self.max_chars - len(header) - len(footer) - 2)
+        lines: list[str] = []
+        used = 0
+        for entry in self.experiences:
+            line = entry.render()
+            if used + len(line) + 1 > budget:
+                remaining = budget - used - 1
+                if remaining > 32:
+                    lines.append(line[: remaining - 1] + "…")
+                break
+            lines.append(line)
+            used += len(line) + 1
+        if not lines:
+            lines.append("- 历史经验因长度限制未渲染。")
+        return f"{header}\n" + "\n".join(lines) + f"\n{footer}"
+
+
+@dataclass(frozen=True)
 class ContextSelection:
     """A bounded, provenance-preserving view of one Kernel Context."""
 
@@ -168,10 +373,51 @@ class ContextSelection:
     stale_count: int
     omitted_count: int
     max_chars: int
+    historical_experience: HistoricalExperienceSelection | None = None
+    profile: str = PROFILE_GENERIC
+    skill: str | None = None
+    stage: str | None = None
+    excluded_by_kind: tuple[tuple[str, int], ...] = ()
 
     @property
     def truncated(self) -> bool:
         return self.stale_count > 0 or self.omitted_count > 0
+
+    def _render_projection_header(self) -> str:
+        if self.profile == PROFILE_GENERIC:
+            return ""
+        spec = _PROFILES.get(self.profile, _PROFILES[PROFILE_GENERIC])
+        lines = [
+            f"【Skill 上下文投影：{spec['label']}】",
+            f"skill={self.skill or 'unresolved'}；stage={self.stage or 'unresolved'}；"
+            f"profile={self.profile}",
+            "以下历史块已按当前 Skill 过滤：只保留与该 Skill 当前决策直接相关的条目；"
+            "当前图像、当前用户指令中的车辆状态优先于历史。",
+        ]
+        pose = self.current_task.get("pose")
+        if spec.get("keep_pose") and isinstance(pose, Mapping):
+            lines.append(
+                "当前位姿（来自本轮 Kernel 请求 domain，不是历史）："
+                f"x={pose.get('x')}, y={pose.get('y')}, yaw={pose.get('yaw')}；"
+                f"frame_id={self.current_task.get('frame_id')}；"
+                f"sim_time={self.current_task.get('sim_time')}；"
+                f"image_sha256={self.current_task.get('image_sha256')}"
+            )
+        if self.profile == PROFILE_TARGET_VERIFICATION:
+            lines.append(
+                "目标证据：本轮多视角证据及其冲突由当前提示词中的证据块给出；"
+                "历史条目不得替代当前视角的独立判断，也不得把未确认证据当作已确认目标。"
+            )
+        if self.excluded_by_kind:
+            excluded = "；".join(
+                f"{kind}={count}"
+                f"（{_EXCLUSION_REASONS.get(kind, '不属于当前 Skill 的决策输入')}）"
+                for kind, count in self.excluded_by_kind
+            )
+            lines.append(f"已排除条目：{excluded}")
+        else:
+            lines.append("已排除条目：无")
+        return "\n".join(lines)
 
     def to_metadata(self) -> dict:
         return {
@@ -189,6 +435,21 @@ class ContextSelection:
             "omitted_count": self.omitted_count,
             "truncated": self.truncated,
             "max_chars": self.max_chars,
+            "projection": {
+                "profile": self.profile,
+                "skill": self.skill,
+                "stage": self.stage,
+                "excluded_by_kind": dict(self.excluded_by_kind),
+                "excluded_reasons": {
+                    kind: _EXCLUSION_REASONS.get(kind, "不属于当前 Skill 的决策输入")
+                    for kind, _count in self.excluded_by_kind
+                },
+            },
+            "historical_experience": (
+                None
+                if self.historical_experience is None
+                else self.historical_experience.to_metadata()
+            ),
         }
 
     def render(self) -> str:
@@ -225,6 +486,10 @@ class ContextSelection:
             f"{progress_line}\n"
             "历史条目（旧 → 新；planning 为未验证模型候选，execution 为真实执行反馈）："
         )
+        projection_header = self._render_projection_header()
+        if projection_header:
+            header = projection_header + "\n" + header
+
         footer = (
             "【上下文使用规则】\n"
             "1. 当前图像和用户指令中的当前车辆状态优先于以上历史。\n"
@@ -259,7 +524,10 @@ class ContextSelection:
             used += len(line) + 1
 
         body = "\n".join(lines) if lines else "- 无。"
-        return f"{header}\n{body}\n{footer}"
+        rendered = f"{header}\n{body}\n{footer}"
+        if self.historical_experience is not None:
+            rendered += "\n\n" + self.historical_experience.render()
+        return rendered
 
 
 def _entry_from_history(
@@ -353,6 +621,29 @@ def _entry_from_history(
         if domain_target is not None:
             pieces.append(f"目标={domain_target}")
         summary = "；".join(pieces) if pieces else "领域状态已记录"
+    elif kind == "experience_retrieval":
+        verified = True
+        parking = (
+            domain.get("parking") if isinstance(domain, Mapping) else None
+        )
+        parking = parking if isinstance(parking, Mapping) else {}
+        historical = parking.get("historical_experience")
+        historical = historical if isinstance(historical, Mapping) else {}
+        experiences = historical.get("experiences")
+        experiences = experiences if isinstance(experiences, list) else []
+        experience_ids = [
+            item.get("experience_id")
+            for item in experiences
+            if isinstance(item, Mapping) and item.get("experience_id")
+        ]
+        pieces = [
+            "retrieval_status="
+            f"{historical.get('retrieval_status')}",
+            f"injected_count={len(experience_ids)}",
+        ]
+        if experience_ids:
+            pieces.append("experience_ids=" + ",".join(experience_ids))
+        summary = "；".join(pieces)
     else:
         verified = True
         pieces = []
@@ -396,6 +687,158 @@ def _entry_from_history(
     )
 
 
+def _select_historical_experience(
+    domain: object,
+) -> HistoricalExperienceSelection | None:
+    if not isinstance(domain, Mapping):
+        return None
+    parking = domain.get("parking")
+    if not isinstance(parking, Mapping):
+        return None
+    raw = parking.get("historical_experience")
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ContextPromptError(
+            "domain.parking.historical_experience must be an object"
+        )
+    if raw.get("schema_version") != _HISTORICAL_SCHEMA_VERSION:
+        raise ContextPromptError(
+            "historical_experience.schema_version is unsupported"
+        )
+    if raw.get("source") != _HISTORICAL_SOURCE:
+        raise ContextPromptError(
+            "historical_experience.source is not agent_kernel_memory"
+        )
+    retrieval_status = raw.get("retrieval_status")
+    if not _non_blank(retrieval_status):
+        raise ContextPromptError(
+            "historical_experience.retrieval_status must be non-blank"
+        )
+    # Only a matched block may influence the decision prompt. A no-match or
+    # unavailable-memory block is informational and must not change the
+    # original planning prompt.
+    if retrieval_status != "matched":
+        return None
+    retrieved_at = raw.get("retrieved_at")
+    if not _non_blank(retrieved_at):
+        raise ContextPromptError(
+            "historical_experience.retrieved_at must be non-blank"
+        )
+    applicability = raw.get("applicability")
+    if applicability != _HISTORICAL_APPLICABILITY:
+        raise ContextPromptError(
+            "historical_experience.applicability must be "
+            "historical_reference_only"
+        )
+    scene_query = raw.get("scene_query")
+    if not isinstance(scene_query, Mapping):
+        raise ContextPromptError(
+            "historical_experience.scene_query must be an object"
+        )
+    raw_experiences = raw.get("experiences")
+    if not isinstance(raw_experiences, list):
+        raise ContextPromptError(
+            "historical_experience.experiences must be an array"
+        )
+    if len(raw_experiences) > MAX_HISTORICAL_EXPERIENCES:
+        raw_experiences = raw_experiences[:MAX_HISTORICAL_EXPERIENCES]
+
+    entries: list[HistoricalExperienceEntry] = []
+    for index, item in enumerate(raw_experiences):
+        if not isinstance(item, Mapping):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}] must be an object"
+            )
+        experience_id = item.get("experience_id")
+        source_session_id = item.get("source_session_id")
+        match_level = item.get("match_level")
+        strategy_summary = item.get("strategy_summary")
+        execution_result = item.get("execution_result")
+        matched_fields = item.get("matched_fields")
+        verification = item.get("verification")
+        entry_applicability = item.get("applicability")
+        if not _non_blank(experience_id) or not experience_id.startswith("pexp-"):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].experience_id "
+                "must be a pexp-* string"
+            )
+        if not _non_blank(source_session_id):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].source_session_id "
+                "must be non-blank"
+            )
+        if match_level not in ("exact", "strong"):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].match_level "
+                "must be exact or strong"
+            )
+        if not isinstance(matched_fields, (list, tuple)) or not matched_fields:
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].matched_fields "
+                "must be a non-empty array"
+            )
+        if not all(_non_blank(field) for field in matched_fields):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].matched_fields "
+                "must contain non-blank strings"
+            )
+        if not _non_blank(strategy_summary) or not _non_blank(execution_result):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}] summaries "
+                "must be non-blank"
+            )
+        if not isinstance(verification, Mapping):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].verification "
+                "must be an object"
+            )
+        if verification.get("status") != "verified":
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}] is not verified"
+            )
+        verifier_hash = verification.get("verifier_hash")
+        gate_decision_id = verification.get("gate_decision_id")
+        if not _non_blank(verifier_hash) or not _non_blank(gate_decision_id):
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}] verification "
+                "source is incomplete"
+            )
+        if entry_applicability != _HISTORICAL_APPLICABILITY:
+            raise ContextPromptError(
+                f"historical_experience.experiences[{index}].applicability "
+                "must be historical_reference_only"
+            )
+        entries.append(
+            HistoricalExperienceEntry(
+                experience_id=str(experience_id),
+                source_session_id=str(source_session_id),
+                match_level=str(match_level),
+                matched_fields=tuple(str(field) for field in matched_fields),
+                strategy_summary=str(strategy_summary),
+                execution_result=str(execution_result),
+                verification_status="verified",
+                verifier_hash=str(verifier_hash),
+                gate_decision_id=str(gate_decision_id),
+                applicability=str(entry_applicability),
+            )
+        )
+
+    if not entries:
+        return None
+
+    return HistoricalExperienceSelection(
+        schema_version=_HISTORICAL_SCHEMA_VERSION,
+        source=_HISTORICAL_SOURCE,
+        retrieval_status=str(retrieval_status),
+        retrieved_at=str(retrieved_at),
+        scene_query=dict(scene_query),
+        experiences=tuple(entries),
+        applicability=str(applicability),
+        max_chars=MAX_HISTORICAL_CHARS,
+    )
+
+
 def select_context(
     context: object,
     *,
@@ -405,12 +848,18 @@ def select_context(
     max_entries: int = MAX_CONTEXT_ENTRIES,
     max_turns: int = MAX_CONTEXT_TURNS,
     max_chars: int = MAX_CONTEXT_CHARS,
+    skill: object = None,
+    stage: object = None,
 ) -> ContextSelection:
     """Validate one Kernel Context and select the entries to render.
 
     Raises :class:`ContextPromptError` for a missing/malformed Context, a
     revision mismatch, or an inconsistent history. Never silently substitutes a
     previous Context for the current one.
+
+    ``skill`` and ``stage`` come from the Kernel planner request ``domain``.
+    They only choose a projection profile over the validated history; they
+    never relax validation and never change the upstream Context.
     """
 
     if not isinstance(context, Mapping):
@@ -478,9 +927,32 @@ def select_context(
             f"is {turn}; the Context is inconsistent"
         )
 
+    profile = resolve_projection_profile(skill, stage)
+    expected_skill = None if skill is None else str(skill)
+    expected_stage = None if stage is None else str(stage)
+    spec = _PROFILES[profile]
+    allowed_kinds = spec["allowed_kinds"]
+    keep_failed_any = bool(spec["keep_failed_any"])
+    if allowed_kinds is None:
+        projected = list(parsed)
+        excluded_by_kind: dict[str, int] = {}
+    else:
+        allowed = set(allowed_kinds)
+        projected = []
+        excluded_by_kind = {}
+        for entry in parsed:
+            if entry.kind in allowed or (
+                keep_failed_any and entry.status == "failed"
+            ):
+                projected.append(entry)
+            else:
+                excluded_by_kind[entry.kind] = (
+                    excluded_by_kind.get(entry.kind, 0) + 1
+                )
+
     cutoff = turn - max_turns
-    recent = [entry for entry in parsed if entry.turn >= cutoff]
-    stale_count = len(parsed) - len(recent)
+    recent = [entry for entry in projected if entry.turn >= cutoff]
+    stale_count = len(projected) - len(recent)
     selected = recent[-max_entries:]
     omitted_count = len(recent) - len(selected)
 
@@ -510,6 +982,10 @@ def select_context(
         ):
             if key in current_domain:
                 current_task[key] = current_domain.get(key)
+        if spec.get("keep_pose"):
+            for key in ("pose", "sim_time", "image_sha256"):
+                if key in current_domain:
+                    current_task[key] = current_domain.get(key)
     progress = {
         "completed_executions": completed_executions,
         "total_moved_m": round(total_moved, 3),
@@ -524,6 +1000,10 @@ def select_context(
         ),
     }
 
+    historical_experience = _select_historical_experience(
+        context.get("domain")
+    )
+
     return ContextSelection(
         session_id=str(session_id),
         revision=revision,
@@ -536,6 +1016,11 @@ def select_context(
         stale_count=stale_count,
         omitted_count=omitted_count,
         max_chars=max_chars,
+        historical_experience=historical_experience,
+        profile=profile,
+        skill=expected_skill,
+        stage=expected_stage,
+        excluded_by_kind=tuple(sorted(excluded_by_kind.items())),
     )
 
 

@@ -33,9 +33,12 @@ import socket
 import socketserver
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
+
+from vln.observability.trace import get_recorder
 
 __all__ = [
     "CAPABILITY_ID",
@@ -299,13 +302,33 @@ class CarlaExecutionBridge:
 
     def _handle_line(self, raw: bytes) -> dict:
         received = _utc_now()
+        received_ns = time.monotonic_ns()
+        authorized_ns: Optional[int] = None
+        handler_started_ns: Optional[int] = None
+        handler_finished_ns: Optional[int] = None
+        recorder = get_recorder()
+        request_span = recorder.start_span(
+            "carla.bridge_request",
+            session_id=None,
+            metadata={
+                "request_id": None,
+                "intent_id": None,
+                "request_bytes": len(raw),
+            },
+        )
         base = {
             "received_utc": received,
+            "received_monotonic_ns": received_ns,
             "request_id": None,
             "intent_id": None,
             "authorized": False,
+            "authorized_monotonic_ns": None,
             "handler_started": False,
+            "handler_started_monotonic_ns": None,
             "handler_finished": False,
+            "handler_finished_monotonic_ns": None,
+            "finished_monotonic_ns": None,
+            "timing_ms": None,
             "status": "rejected",
             "reason": "",
             "vehicle": None,
@@ -368,6 +391,8 @@ class CarlaExecutionBridge:
             if permitted_intent != intent:
                 raise KernelBridgeError("payload mismatch")
             base["authorized"] = True
+            authorized_ns = time.monotonic_ns()
+            base["authorized_monotonic_ns"] = authorized_ns
 
             with self._lock:
                 if self._executing:
@@ -375,12 +400,59 @@ class CarlaExecutionBridge:
                 self._executing = True
             try:
                 base["handler_started"] = True
+                handler_started_ns = time.monotonic_ns()
+                base["handler_started_monotonic_ns"] = handler_started_ns
                 _log(
                     "execution authorized "
                     f"request_id={request_id} intent_id={intent_id}"
                 )
-                result = self._handler(permit)
+                execution_span = recorder.start_span(
+                    "carla.execution",
+                    session_id=None,
+                    metadata={
+                        "request_id": request_id,
+                        "intent_id": intent_id,
+                        "capability_id": CAPABILITY_ID,
+                    },
+                )
+                try:
+                    result = self._handler(permit)
+                except Exception as exc:
+                    execution_span.set(
+                        error=f"{type(exc).__name__}: {exc}"
+                    )
+                    execution_span.finish("error")
+                    raise
+                handler_finished_ns = time.monotonic_ns()
                 base["handler_finished"] = True
+                base["handler_finished_monotonic_ns"] = handler_finished_ns
+                if isinstance(result, Mapping):
+                    pre_state_raw = result.get("pre_state")
+                    post_state_raw = result.get("post_state")
+                    moved_raw = None
+                    if isinstance(pre_state_raw, Mapping) and isinstance(
+                        post_state_raw, Mapping
+                    ):
+                        try:
+                            moved_raw = math.hypot(
+                                float(post_state_raw["x"]) - float(pre_state_raw["x"]),
+                                float(post_state_raw["y"]) - float(pre_state_raw["y"]),
+                            )
+                        except (KeyError, TypeError, ValueError):
+                            moved_raw = None
+                    execution_span.set(
+                        status=result.get("status"),
+                        stopped=result.get("stopped"),
+                        stop_reason=result.get("stop_reason"),
+                        moved_m=moved_raw,
+                        wall_seconds=result.get("wall_seconds"),
+                        sim_seconds=result.get("sim_seconds"),
+                        collision_count=result.get("collision_count"),
+                        safety_stop=result.get("safety_stop"),
+                    )
+                execution_span.finish(
+                    "ok" if base["handler_finished"] else "incomplete"
+                )
             finally:
                 with self._lock:
                     self._executing = False
@@ -483,6 +555,56 @@ class CarlaExecutionBridge:
                 "error": base["error"],
             }
         finally:
+            finished_ns = time.monotonic_ns()
+            base["finished_monotonic_ns"] = finished_ns
+            timing = {"total": round((finished_ns - received_ns) / 1e6, 3)}
+            if authorized_ns is not None:
+                timing["authorization_and_validation"] = round(
+                    (authorized_ns - received_ns) / 1e6, 3
+                )
+            if handler_started_ns is not None:
+                timing["handler"] = round(
+                    (
+                        (handler_finished_ns or finished_ns)
+                        - handler_started_ns
+                    )
+                    / 1e6,
+                    3,
+                )
+            timing["validation_and_response_build"] = round(
+                (
+                    finished_ns
+                    - (
+                        handler_finished_ns
+                        or authorized_ns
+                        or received_ns
+                    )
+                )
+                / 1e6,
+                3,
+            )
+            base["timing_ms"] = timing
+            request_span.set(
+                request_id=base["request_id"],
+                intent_id=base["intent_id"],
+                authorized=base["authorized"],
+                handler_started=base["handler_started"],
+                handler_finished=base["handler_finished"],
+                result_status=base["status"],
+                reason=base["reason"],
+                timing_ms=timing,
+                moved_m=(
+                    None
+                    if not isinstance(base.get("vehicle"), Mapping)
+                    else base["vehicle"].get("moved_m")
+                ),
+            )
+            request_span.finish(
+                "ok"
+                if base["handler_finished"]
+                and base["status"] in _ALLOWED_STATUSES
+                else "error"
+            )
             self._record(base)
 
     def _reject_without_line(self, reason: str) -> dict:
