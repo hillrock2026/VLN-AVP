@@ -24,12 +24,16 @@ from .parking_entities import (
 
 __all__ = [
     "NO_VALID_VIEW",
+    "CANDIDATE_INDEPENDENCE_MARGIN_M",
     "CameraCandidate",
+    "CapturedView",
     "ViewEvaluation",
     "camera_pose_from_ego",
     "candidates_from_ego",
+    "captured_view_is_independent",
     "coverage_candidates_from_ego",
     "evaluate_candidate",
+    "poses_are_independent",
     "select_recovery_views",
     "select_recovery_views_from_ego",
     "select_verification_views_from_ego",
@@ -38,6 +42,23 @@ __all__ = [
 NO_VALID_VIEW = "NO_VALID_VIEW"
 _MIN_FRAME_RATIO = 0.999
 _DEFAULT_CRITICAL_LIMIT = 0.10
+
+#: Production independence thresholds. The final judge in
+#: ``vln.parking.autonomous`` uses the same values; they are not relaxed here.
+_INDEPENDENCE_MIN_DISTANCE_M = 0.5
+_INDEPENDENCE_MIN_ANGLE_DEG = 8.0
+
+#: Extra distance required only while choosing synthetic candidates. REAL-02
+#: showed a pair whose synthetic poses were 0.5000 m apart (floating point)
+#: while the measured cameras were 0.499983 m apart. A 1 cm reserve rejects
+#: such boundary pairs before a camera is spawned, without changing the
+#: production rule applied to the measured poses.
+CANDIDATE_INDEPENDENCE_MARGIN_M = 0.01
+
+#: A candidate is preferred when at least one separation is clearly beyond the
+#: minimum, so selection does not settle for a pair that only barely qualifies.
+_STRONG_INDEPENDENCE_DISTANCE_M = 0.7
+_STRONG_INDEPENDENCE_ANGLE_DEG = 12.0
 
 #: Measured camera offsets shared by the standard and wide-angle sweeps
 #: (behind, side and forward-left positions).
@@ -85,6 +106,20 @@ class CameraCandidate:
             "yaw": round(float(self.yaw), 4),
             "fov": round(float(self.fov), 4),
         }
+
+
+@dataclass(frozen=True)
+class CapturedView:
+    """A measured camera view, used to close the loop after real capture.
+
+    ``camera`` is the real CARLA world transform of the spawned camera, not
+    the synthetic composition used during candidate selection.
+    """
+
+    frame_id: int
+    image_sha256: Optional[str]
+    view_signature: Optional[str]
+    camera: Optional[CameraPose]
 
 
 @dataclass(frozen=True)
@@ -328,9 +363,9 @@ def evaluate_candidate(
     )
 
 
-def _poses_are_independent(
+def _pose_separation(
     first: CameraPose, second: CameraPose
-) -> bool:
+) -> tuple[float, float, float]:
     distance = math.sqrt(
         (first.x - second.x) ** 2
         + (first.y - second.y) ** 2
@@ -340,9 +375,92 @@ def _poses_are_independent(
         (first.yaw_deg - second.yaw_deg + 180.0) % 360.0 - 180.0
     )
     pitch_delta = abs(first.pitch_deg - second.pitch_deg)
+    return distance, yaw_delta, pitch_delta
+
+
+def poses_are_independent(
+    first: CameraPose,
+    second: CameraPose,
+    *,
+    distance_margin_m: float = 0.0,
+) -> bool:
+    """Production camera-pose independence rule.
+
+    The rule is unchanged at ``distance_margin_m=0``: two poses are dependent
+    only when they are within 0.5 m in all three axes *and* within 8 deg in
+    both yaw and pitch. The optional margin is used only by candidate
+    selection to keep synthetic poses away from the inclusive boundary.
+    """
+
+    if not math.isfinite(distance_margin_m) or distance_margin_m < 0.0:
+        raise ValueError("distance_margin_m must be finite and non-negative")
+    distance, yaw_delta, pitch_delta = _pose_separation(first, second)
     return not (
-        distance <= 0.5 and yaw_delta <= 8.0 and pitch_delta <= 8.0
+        distance <= _INDEPENDENCE_MIN_DISTANCE_M + distance_margin_m
+        and yaw_delta <= _INDEPENDENCE_MIN_ANGLE_DEG
+        and pitch_delta <= _INDEPENDENCE_MIN_ANGLE_DEG
     )
+
+
+def _poses_are_candidate_independent(
+    first: CameraPose, second: CameraPose
+) -> bool:
+    return poses_are_independent(
+        first, second, distance_margin_m=CANDIDATE_INDEPENDENCE_MARGIN_M
+    )
+
+
+def _poses_are_strongly_independent(
+    first: CameraPose, second: CameraPose
+) -> bool:
+    distance, yaw_delta, pitch_delta = _pose_separation(first, second)
+    return (
+        distance >= _STRONG_INDEPENDENCE_DISTANCE_M
+        or yaw_delta >= _STRONG_INDEPENDENCE_ANGLE_DEG
+        or pitch_delta >= _STRONG_INDEPENDENCE_ANGLE_DEG
+    )
+
+
+def _poses_are_independent(
+    first: CameraPose, second: CameraPose
+) -> bool:
+    return poses_are_independent(first, second)
+
+
+def captured_view_is_independent(
+    view: CapturedView,
+    prior_views: Sequence[CapturedView],
+) -> tuple[bool, tuple[str, ...]]:
+    """Check a measured capture against every already-captured view.
+
+    This mirrors the production ``_views_are_independent`` identity checks
+    (frame, image hash, view signature) and then applies the unchanged
+    camera-pose rule to the real world transforms. It runs before any model
+    call, so a duplicate or near-duplicate capture never becomes evidence.
+    """
+
+    if view.camera is None:
+        return False, ("camera_pose_unavailable",)
+    for prior in prior_views:
+        if view.frame_id == prior.frame_id:
+            return False, (f"duplicate_frame:{prior.frame_id}",)
+        if (
+            view.image_sha256
+            and prior.image_sha256
+            and view.image_sha256 == prior.image_sha256
+        ):
+            return False, ("duplicate_image_hash",)
+        if (
+            view.view_signature
+            and prior.view_signature
+            and view.view_signature == prior.view_signature
+        ):
+            return False, ("duplicate_view_signature",)
+        if prior.camera is None:
+            return False, ("prior_camera_pose_unavailable",)
+        if not poses_are_independent(view.camera, prior.camera):
+            return False, ("no_independent_actual_view",)
+    return True, ()
 
 
 def select_recovery_views(
@@ -394,18 +512,32 @@ def select_recovery_views(
     )
     selected: list[ViewEvaluation] = []
     prior = list(prior_camera_poses)
-    for evaluation in ordered:
-        if not evaluation.eligible:
-            continue
-        if any(
-            not _poses_are_independent(evaluation.camera_pose, pose)
-            for pose in prior
-        ):
-            continue
-        selected.append(evaluation)
-        prior.append(evaluation.camera_pose)
-        if len(selected) >= max_views:
+    while len(selected) < max_views:
+        acceptable = [
+            item
+            for item in ordered
+            if item.eligible
+            and item not in selected
+            and all(
+                _poses_are_candidate_independent(item.camera_pose, pose)
+                for pose in prior
+            )
+        ]
+        if not acceptable:
             break
+        robust = [
+            item
+            for item in acceptable
+            if all(
+                _poses_are_strongly_independent(item.camera_pose, pose)
+                for pose in prior
+            )
+        ]
+        # Prefer a clearly separated view over one that only clears the
+        # inclusive threshold; fall back when the geometry offers no such pair.
+        chosen = (robust or acceptable)[0]
+        selected.append(chosen)
+        prior.append(chosen.camera_pose)
     return tuple(selected), evaluations
 
 

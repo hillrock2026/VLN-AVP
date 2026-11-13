@@ -482,5 +482,9 @@ def test_bay03_recovery_keeps_the_existing_two_view_selection():
     assert coverage["candidate_count"] == 0
     assert len(selected) == 2
     assert len(evaluations) == 486
+    assert [item.candidate.name for item in selected] == [
+        "recovery_485",
+        "recovery_323",
+    ]
     assert all(item.candidate.name.startswith("recovery_") for item in selected)
     assert all(item.eligible for item in selected)

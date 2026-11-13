@@ -62,6 +62,8 @@ from vln.carla.parking_entities import (  # noqa: E402
 )
 from vln.carla.parking_verdict import BAY03_ID  # noqa: E402
 from vln.carla.target_view_selection import (  # noqa: E402
+    CapturedView,
+    captured_view_is_independent,
     select_verification_views_from_ego,
 )
 from vln.ipc.envelope import Request  # noqa: E402
@@ -129,6 +131,11 @@ STOP_SPEED_MPS = 0.25
 # 1500+ px miss; the raw polygon and per-corner clip distances are preserved.
 VERIFICATION_EDGE_MARGIN_PX = 2.0
 VERIFICATION_CRITICAL_OCCLUSION_MAX = 0.10
+# Bounded spare candidates per attempt for the case where a selected synthetic
+# pose is rejected by the measured camera pose. Captures stay bounded by the
+# attempt budget and this reserve.
+VERIFICATION_CANDIDATE_RESERVE = 2
+NO_INDEPENDENT_ACTUAL_VIEW = "no_independent_actual_view"
 
 
 def _utc_now() -> str:
@@ -1186,6 +1193,7 @@ def _select_recovery_capture_views(
     prior_observations,
     *,
     max_views: int = 2,
+    required_observations: int | None = None,
 ) -> tuple[tuple, dict]:
     entity = bay_entity(binding.bay_id)
     transform = ego.get_transform()
@@ -1257,10 +1265,57 @@ def _select_recovery_capture_views(
         "candidate_count": len(evaluations),
         "selected": [item.to_metadata() for item in selected],
         "rejected_top": [item.to_metadata() for item in rejected],
-        "observations_needed": int(max_views),
+        "observations_needed": int(
+            max_views if required_observations is None else required_observations
+        ),
+        "candidate_pool_size": len(views),
         "coverage_pass": coverage,
     }
     return views, metadata
+
+
+def _captured_view_from_record(record: dict) -> CapturedView | None:
+    camera = ((record.get("camera") or {}).get("world_transform") or {})
+    try:
+        camera_pose = CameraPose(
+            float(camera["x"]),
+            float(camera["y"]),
+            float(camera["z"]),
+            float(camera["yaw"]),
+            float(camera.get("pitch", 0.0)),
+        )
+        frame_id = int(record["frame_id"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return CapturedView(
+        frame_id=frame_id,
+        image_sha256=record.get("overlay_image_sha256")
+        or record.get("raw_image_sha256"),
+        view_signature=record.get("view_signature"),
+        camera=camera_pose,
+    )
+
+
+def _captured_view_from_observation(
+    observation: VerificationObservation,
+) -> CapturedView | None:
+    camera = observation.camera or {}
+    try:
+        camera_pose = CameraPose(
+            float(camera["x"]),
+            float(camera["y"]),
+            float(camera["z"]),
+            float(camera["yaw"]),
+            float(camera.get("pitch", 0.0)),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    return CapturedView(
+        frame_id=observation.frame_id,
+        image_sha256=observation.image_sha256,
+        view_signature=observation.view_signature,
+        camera=camera_pose,
+    )
 
 
 def _run_verification_attempts(
@@ -1278,6 +1333,15 @@ def _run_verification_attempts(
     attempts: list[dict] = []
     last_result = None
     prior_observations: list[VerificationObservation] = []
+    prior_captures = [
+        view
+        for view in (
+            _captured_view_from_observation(item)
+            for item in prior_observations
+        )
+        if view is not None
+    ]
+    independent_capture_count = 0
     for attempt_index in range(1, MAX_VERIFICATION_ATTEMPTS + 1):
         selection = None
         selection_reasons: tuple[str, ...] = ()
@@ -1294,7 +1358,11 @@ def _run_verification_attempts(
                 ego,
                 binding,
                 prior_observations,
-                max_views=min(needed, len(DEFAULT_VIEWS)),
+                max_views=min(
+                    needed + VERIFICATION_CANDIDATE_RESERVE,
+                    len(DEFAULT_VIEWS) + VERIFICATION_CANDIDATE_RESERVE,
+                ),
+                required_observations=needed,
             )
             if not views:
                 selection_reasons = ("no_valid_recovery_view",)
@@ -1303,10 +1371,15 @@ def _run_verification_attempts(
         observations = []
         requests = []
         actions = []
+        attempt_captures = list(prior_captures)
         stopped = entry04._state(session, ego)["speed"] < STOP_SPEED_MPS
         for view_index, (name, offset, pitch, yaw, fov) in enumerate(
             views, start=1
         ):
+            if observations_still_needed(
+                [*prior_observations, *observations]
+            ) <= 0:
+                break
             observation_id = f"attempt{attempt_index:02d}_{view_index:02d}_{name}"
             record = _capture_view(
                 session,
@@ -1322,6 +1395,26 @@ def _run_verification_attempts(
                 target_bay_id=binding.bay_id,
                 edge_margin_px=VERIFICATION_EDGE_MARGIN_PX,
             )
+            captured = _captured_view_from_record(record)
+            if captured is not None:
+                independent_actual, independence_reasons = (
+                    captured_view_is_independent(captured, attempt_captures)
+                )
+                attempt_captures.append(captured)
+            else:
+                independent_actual = False
+                independence_reasons = ("camera_pose_unavailable",)
+            if record["overlay_image"] is not None and not independent_actual:
+                record["reasons"] = [
+                    *(record.get("reasons") or ()),
+                    *independence_reasons,
+                ]
+                record["skip_reason"] = NO_INDEPENDENT_ACTUAL_VIEW
+                record["request_status"] = REQUEST_SKIPPED
+                record["request_attempted"] = False
+                record["model_called"] = False
+            elif record["overlay_image"] is not None:
+                independent_capture_count += 1
             request_record = {
                 "observation_id": observation_id,
                 "view": name,
@@ -1346,7 +1439,7 @@ def _run_verification_attempts(
             server_response_id = None
             reasons: tuple[str, ...] = tuple(record.get("reasons") or ())
             prompt = None
-            if record["overlay_image"] is not None:
+            if record["overlay_image"] is not None and independent_actual:
                 record["request_attempted"] = True
                 record["model_called"] = True
                 record["request_status"] = REQUEST_SUCCESS
@@ -1357,10 +1450,13 @@ def _run_verification_attempts(
                     "goal understanding passed; no Entry motion has been "
                     "commanded yet"
                 )
-                if view_index > 1:
+                # Only a capture that passed the measured-pose check and has
+                # at least one earlier independent capture is described as an
+                # independent view. Otherwise the prompt stays neutral.
+                if independent_capture_count > 1:
                     feedback += (
-                        "；这是本轮第 2 个独立视角，必须只依据本帧独立判断，"
-                        "不得照抄上一视角的结论"
+                        f"；这是第 {independent_capture_count} 个独立视角，"
+                        "必须只依据本帧独立判断，不得照抄上一视角的结论"
                     )
                 prior_views = _prior_view_evidence(observations, requests)
                 prompt = build_session_decision_prompt(
@@ -1531,13 +1627,16 @@ def _run_verification_attempts(
         )
         last_result = result
         prior_observations.extend(observations)
+        prior_captures = attempt_captures
         attempt_record = {
             "attempt": attempt_index,
-            "views": [name for name, *_ in views],
+            "views": [item.view_name for item in observations],
+            "candidate_pool": [name for name, *_ in views],
             "observations_needed": int(needed),
             "observations_still_needed_after": int(
                 observations_still_needed(prior_observations)
             ),
+            "independent_capture_count": int(independent_capture_count),
             "selection": selection,
             "observations": [item.to_metadata() for item in observations],
             "requests": requests,
