@@ -14,6 +14,7 @@ add_executable(memory_test
     memory_state_test.cpp
     memory_objects_test.cpp
     memory_services_test.cpp
+    memory_recovery_test.cpp
     memory_provider_test.cpp
     memory_agent_contract_test.cpp
     memory_extensions_test.cpp
@@ -38,6 +39,34 @@ target_link_libraries(memory_test
 target_compile_features(memory_test PRIVATE cxx_std_20)
 
 add_test(NAME MemoryTest COMMAND memory_test)
+
+# CAP-09A-01: persistent provider conformance. Built only when
+# the optional SQLite provider target is enabled.
+if(AK_BUILD_SQLITE_MEMORY_PROVIDER)
+    find_package(SQLite3 REQUIRED)
+
+    add_executable(memory_sqlite_test
+        memory_provider_sqlite_test.cpp
+    )
+
+    target_include_directories(memory_sqlite_test
+        PRIVATE
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>
+    )
+
+    target_link_libraries(memory_sqlite_test
+        PRIVATE
+            agent_kernel_memory_sqlite
+            agent_kernel_memory
+            agent_kernel_foundation
+            SQLite::SQLite3
+            GTest::gtest_main
+    )
+
+    target_compile_features(memory_sqlite_test PRIVATE cxx_std_20)
+
+    add_test(NAME MemorySQLiteTest COMMAND memory_sqlite_test)
+endif()
 
 # P1-IS003 Chapter 13/18 static boundary check:
 # - Memory headers/sources include no Runtime internals and no

@@ -158,6 +158,52 @@ MemoryResultValue<MemoryEntryId> MemoryService::Retain(
     return {MemoryResultStatus::kSuccess, "retained", entry_id};
 }
 
+MemoryResultValue<MemoryEntryId> MemoryService::RestoreEntry(
+    MemoryEntryId entry_id, MemoryDomainId domain_id,
+    MemoryObjectId object_id) {
+    const MemoryResult gate = CheckAvailability();
+    if (!gate.IsSuccess()) {
+        return {gate.status, gate.message, {}};
+    }
+    if (!entry_id.IsValid() || !domain_id.IsValid() || !object_id.IsValid()) {
+        return {MemoryResultStatus::kInvalid,
+                "invalid Entry, Domain, or Object identity", {}};
+    }
+    if (store_.entries_.Contains(entry_id)) {
+        return {MemoryResultStatus::kConflict,
+                "Entry identity already registered", {}};
+    }
+    if (store_.objects_.Contains(object_id)) {
+        return {MemoryResultStatus::kConflict,
+                "Object identity already registered", {}};
+    }
+    if (store_.domains_.Find(domain_id) == nullptr) {
+        return {MemoryResultStatus::kInvalid, "Domain does not exist", {}};
+    }
+
+    // Recovery reads the provider representation without writing
+    // it back. Memory remains the owner of the registration.
+    std::string content;
+    MemoryMetadata metadata;
+    const ProviderResult loaded =
+        provider_->LoadObject(object_id, content, metadata);
+    if (loaded.status == ProviderStatus::kNotFound) {
+        return {MemoryResultStatus::kInvalid, "object does not exist", {}};
+    }
+    if (!loaded.IsSuccess()) {
+        const MemoryResult failure = HandleProviderFailure(loaded);
+        return {failure.status, failure.message, {}};
+    }
+
+    store_.objects_.Register(
+        object_id,
+        std::make_unique<MemoryObject>(object_id, std::move(content), metadata));
+    store_.entries_.Register(
+        entry_id, std::make_unique<MemoryEntry>(entry_id, domain_id, object_id,
+                                                std::move(metadata)));
+    return {MemoryResultStatus::kSuccess, "restored", entry_id};
+}
+
 MemoryResultValue<MemoryObject> MemoryService::Retrieve(MemoryEntryId entry_id) {
     const MemoryResult gate = CheckAvailability();
     if (!gate.IsSuccess()) {

@@ -58,6 +58,18 @@ public:
     [[nodiscard]] MemoryResultValue<MemoryEntryId> Retain(
         MemoryEntryId entry_id, MemoryDomainId domain_id, MemoryObject object);
 
+    // -- Recovery --
+    // Registers an Entry/Object pair that already exists in the
+    // provider under a fresh Memory lifetime (after a process
+    // restart). The object representation is loaded from the
+    // provider and registered without writing it back. The caller
+    // supplies the architectural identities; Memory organization
+    // is not persisted by the provider. Entry metadata equals the
+    // provider-loaded object metadata, matching Retain semantics.
+    [[nodiscard]] MemoryResultValue<MemoryEntryId> RestoreEntry(
+        MemoryEntryId entry_id, MemoryDomainId domain_id,
+        MemoryObjectId object_id);
+
     // -- Retrieval --
     [[nodiscard]] MemoryResultValue<MemoryObject> Retrieve(MemoryEntryId entry_id);
     [[nodiscard]] MemoryResultValue<MemoryObject> LookupObject(MemoryObjectId object_id);
