@@ -63,6 +63,9 @@ class DemoRecorder:
         camera_pitch=-15.0,
         camera_yaw=0.0,
         fov=90.0,
+        target_bay: str = "",
+        obstacle_bay: str = "",
+        flags_text: str = "",
     ) -> None:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -80,6 +83,9 @@ class DemoRecorder:
         self.camera_pitch = camera_pitch
         self.camera_yaw = camera_yaw
         self.fov = fov
+        self.target_bay = target_bay
+        self.obstacle_bay = obstacle_bay
+        self.flags_text = flags_text
 
         self.session = None
         self.ego = None
@@ -135,6 +141,9 @@ class DemoRecorder:
                 "--outro-file", str(self.outro_path),
                 "--frames-dir", str(self.frames_dir),
                 "--screenshots-dir", str(self.screenshots_dir),
+                "--target-bay", self.target_bay,
+                "--obstacle-bay", self.obstacle_bay,
+                "--flags-text", self.flags_text,
             ],
             stdin=subprocess.PIPE,
             stdout=self.encoder_stdout,
@@ -342,6 +351,11 @@ class DemoRecorder:
                 "yaw": self.camera_yaw,
                 "fov": self.fov,
                 "independent_of_taichu_camera": True,
+            },
+            "overlay": {
+                "target_bay": self.target_bay,
+                "obstacle_bay": self.obstacle_bay,
+                "flags_text": self.flags_text,
             },
             "encoder": self.encoder_meta,
             "error": self.error,

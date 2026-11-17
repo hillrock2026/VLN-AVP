@@ -1,0 +1,770 @@
+{
+ "topology_search": true,
+ "topology_results": [
+  {
+   "status": "SEARCH_LIMIT_REACHED",
+   "mode": "fail_closed",
+   "start_pose": {
+    "x_m": -5.1,
+    "y_m": -9.9,
+    "yaw_deg": -75.0
+   },
+   "goal_pose": {
+    "x_m": -2.42,
+    "y_m": -12.875,
+    "yaw_deg": 180.0
+   },
+   "path_length_m": null,
+   "expansions": 400,
+   "generated": 2000,
+   "pruned_by_dedup": 1083,
+   "closed_count": 559,
+   "open_size": 159,
+   "open_peak": 162,
+   "blocked_known": 0,
+   "blocked_unknown": 359,
+   "blocked_outside": 0,
+   "blocked_records": [
+    {
+     "expansion": 30,
+     "kind": "L1.0",
+     "from": {
+      "x_m": -5.38561,
+      "y_m": -15.259682,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.393247,
+      "y_m": -15.459499,
+      "yaw_deg": -90.278875,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 30,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.38561,
+      "y_m": -15.259682,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.395467,
+      "y_m": -15.459422,
+      "yaw_deg": -91.552114,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 30,
+     "kind": "S",
+     "from": {
+      "x_m": -5.38561,
+      "y_m": -15.259682,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.399904,
+      "y_m": -15.45917,
+      "yaw_deg": -94.098593,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 30,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.38561,
+      "y_m": -15.259682,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.417006,
+      "y_m": -15.557979,
+      "yaw_deg": -97.918312,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 30,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.38561,
+      "y_m": -15.259682,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.421965,
+      "y_m": -15.557345,
+      "yaw_deg": -99.828171,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 35,
+     "kind": "L1.0",
+     "from": {
+      "x_m": -5.405593,
+      "y_m": -15.257799,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.399901,
+      "y_m": -15.457681,
+      "yaw_deg": -86.459156,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 35,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.405593,
+      "y_m": -15.257799,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.402122,
+      "y_m": -15.457752,
+      "yaw_deg": -87.732395,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 35,
+     "kind": "S",
+     "from": {
+      "x_m": -5.405593,
+      "y_m": -15.257799,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.406566,
+      "y_m": -15.457797,
+      "yaw_deg": -90.278875,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 35,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.405593,
+      "y_m": -15.257799,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.411009,
+      "y_m": -15.457709,
+      "yaw_deg": -92.825354,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 35,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.405593,
+      "y_m": -15.257799,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.413229,
+      "y_m": -15.457616,
+      "yaw_deg": -94.098593,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 47,
+     "kind": "L1.0",
+     "from": {
+      "x_m": -5.346309,
+      "y_m": -15.266941,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.353946,
+      "y_m": -15.466758,
+      "yaw_deg": -90.278875,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 47,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.346309,
+      "y_m": -15.266941,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.356167,
+      "y_m": -15.466682,
+      "yaw_deg": -91.552114,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 47,
+     "kind": "S",
+     "from": {
+      "x_m": -5.346309,
+      "y_m": -15.266941,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.360604,
+      "y_m": -15.46643,
+      "yaw_deg": -94.098593,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 47,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.346309,
+      "y_m": -15.266941,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.365031,
+      "y_m": -15.466046,
+      "yaw_deg": -96.645072,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 47,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.346309,
+      "y_m": -15.266941,
+      "yaw_deg": -94.098593
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.382664,
+      "y_m": -15.564604,
+      "yaw_deg": -99.828171,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 65,
+     "kind": "L1.0",
+     "from": {
+      "x_m": -5.386021,
+      "y_m": -15.262315,
+      "yaw_deg": -101.73803
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.432276,
+      "y_m": -15.558601,
+      "yaw_deg": -96.008452,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 65,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.386021,
+      "y_m": -15.262315,
+      "yaw_deg": -101.73803
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.437219,
+      "y_m": -15.557857,
+      "yaw_deg": -97.918312,
+      "cells": [
+       "x44_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 65,
+     "kind": "S",
+     "from": {
+      "x_m": -5.386021,
+      "y_m": -15.262315,
+      "yaw_deg": -101.73803
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.447052,
+      "y_m": -15.556041,
+      "yaw_deg": -101.73803,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 65,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.386021,
+      "y_m": -15.262315,
+      "yaw_deg": -101.73803
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.456794,
+      "y_m": -15.55379,
+      "yaw_deg": -105.557749,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 65,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.386021,
+      "y_m": -15.262315,
+      "yaw_deg": -101.73803
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.461624,
+      "y_m": -15.552503,
+      "yaw_deg": -107.467608,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 66,
+     "kind": "L1.0",
+     "from": {
+      "x_m": -5.326382,
+      "y_m": -15.268369,
+      "yaw_deg": -97.918312
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.347313,
+      "y_m": -15.467233,
+      "yaw_deg": -94.098593,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 66,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.326382,
+      "y_m": -15.268369,
+      "yaw_deg": -97.918312
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.349524,
+      "y_m": -15.467009,
+      "yaw_deg": -95.371833,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 66,
+     "kind": "S",
+     "from": {
+      "x_m": -5.326382,
+      "y_m": -15.268369,
+      "yaw_deg": -97.918312
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.367711,
+      "y_m": -15.565508,
+      "yaw_deg": -97.918312,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 66,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.326382,
+      "y_m": -15.268369,
+      "yaw_deg": -97.918312
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.377581,
+      "y_m": -15.563911,
+      "yaw_deg": -101.73803,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 66,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.326382,
+      "y_m": -15.268369,
+      "yaw_deg": -97.918312
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.382486,
+      "y_m": -15.562949,
+      "yaw_deg": -103.64789,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 104,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.403068,
+      "y_m": -15.235785,
+      "yaw_deg": -82.639437
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.381861,
+      "y_m": -15.434641,
+      "yaw_deg": -85.185916,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 104,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.403068,
+      "y_m": -15.235785,
+      "yaw_deg": -82.639437
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.384073,
+      "y_m": -15.434844,
+      "yaw_deg": -86.459156,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 120,
+     "kind": "L1.0",
+     "from": {
+      "x_m": -5.661142,
+      "y_m": -15.211514,
+      "yaw_deg": -86.459156
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.642148,
+      "y_m": -15.410573,
+      "yaw_deg": -82.639437,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 120,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.661142,
+      "y_m": -15.211514,
+      "yaw_deg": -86.459156
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.644359,
+      "y_m": -15.410792,
+      "yaw_deg": -83.912677,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 120,
+     "kind": "S",
+     "from": {
+      "x_m": -5.661142,
+      "y_m": -15.211514,
+      "yaw_deg": -86.459156
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.64879,
+      "y_m": -15.411132,
+      "yaw_deg": -86.459156,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 120,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.661142,
+      "y_m": -15.211514,
+      "yaw_deg": -86.459156
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.65323,
+      "y_m": -15.411341,
+      "yaw_deg": -89.005635,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 120,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.661142,
+      "y_m": -15.211514,
+      "yaw_deg": -86.459156
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.655451,
+      "y_m": -15.411396,
+      "yaw_deg": -90.278875,
+      "cells": [
+       "x45_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 127,
+     "kind": "L1.5",
+     "from": {
+      "x_m": -5.286451,
+      "y_m": -15.270339,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.28298,
+      "y_m": -15.470293,
+      "yaw_deg": -87.732395,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 127,
+     "kind": "S",
+     "from": {
+      "x_m": -5.286451,
+      "y_m": -15.270339,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.287424,
+      "y_m": -15.470337,
+      "yaw_deg": -90.278875,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 127,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.286451,
+      "y_m": -15.270339,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.291867,
+      "y_m": -15.470249,
+      "yaw_deg": -92.825354,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 127,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.286451,
+      "y_m": -15.270339,
+      "yaw_deg": -90.278875
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.294087,
+      "y_m": -15.470156,
+      "yaw_deg": -94.098593,
+      "cells": [
+       "x46_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 132,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.659647,
+      "y_m": -15.192526,
+      "yaw_deg": -78.819719
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.641349,
+      "y_m": -15.290835,
+      "yaw_deg": -80.092958,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 132,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.659647,
+      "y_m": -15.192526,
+      "yaw_deg": -78.819719
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.641896,
+      "y_m": -15.290933,
+      "yaw_deg": -80.729578,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 133,
+     "kind": "R1.5",
+     "from": {
+      "x_m": -5.543309,
+      "y_m": -15.781139,
+      "yaw_deg": -78.819719
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.525011,
+      "y_m": -15.879449,
+      "yaw_deg": -80.092958,
+      "cells": [
+       "x47_y17"
+      ]
+     }
+    },
+    {
+     "expansion": 133,
+     "kind": "R1.0",
+     "from": {
+      "x_m": -5.543309,
+      "y_m": -15.781139,
+      "yaw_deg": -78.819719
+     },
+     "violation": {
+      "class": "UNKNOWN",
+      "x_m": -5.525558,
+      "y_m": -15.879546,
+      "yaw_deg": -80.729578,
+      "cells": [
+       "x47_y16"
+      ]
+     }
+    }
+   ],
+   "goal_region": {
+    "status": "OK",
+    "known_cells": [],
+    "unknown_cells": []
+   },
+   "closure_attempts": 0,
+   "closure_successes": 0,
+   "closure_failures": [],
+   "nearest_distance_m": 1.872225,
+   "nearest_heading_error_deg": 97.360563,
+   "reason": "expansion budget 400 exhausted with 159 open nodes",
+   "validated_by_evaluator": false,
+   "evaluation": null,
+   "notes": [
+    "bounded resolution search; same-key pruning is an approximation",
+    "collision checks sample the full footprint at 0.1 m; this is not a continuous proof"
+   ],
+   "endpoint_id": "staging_s0.580_l-0.150"
+  }
+ ],
+ "hybrid_candidates": []
+}

@@ -48,6 +48,7 @@ from vln.vlm.context_prompt import (  # noqa: E402
     compose_prompt,
     select_context,
 )
+from vln.vlm.image_provenance import summarize_image_provenance  # noqa: E402
 from vln.vlm.server_client import ZDTaichuServerBackend  # noqa: E402
 
 PROTOCOL_VERSION = "1"
@@ -93,6 +94,49 @@ def _failure(request_id: object, error_type: str, message: str) -> dict:
         "raw_output": None,
         "error": {"type": error_type, "message": message},
     }
+
+
+def _attach_image_provenance(
+    server_metadata: object,
+    *,
+    request_id: str,
+    image_path: str,
+    image_bytes: bytes,
+    session_id: object,
+    planner_session_id: object,
+) -> dict:
+    """Add the bridge's own read digest and the request identity to evidence.
+
+    The backend already reports the digest it read and the digest it serialized
+    into the HTTP body. This function adds the digest of the bytes this process
+    handed to the backend, so the three stages can be compared without trusting
+    any single one of them.
+    """
+
+    metadata = dict(server_metadata) if isinstance(server_metadata, dict) else {}
+    provenance = dict(metadata.get("image_provenance") or {})
+    bridge_sha256 = _sha256_bytes(image_bytes)
+    provenance.update(
+        {
+            "request_id": request_id,
+            "planner_session_id": planner_session_id,
+            "session_id": session_id,
+            "bridge_image_path": image_path,
+            "bridge_image_sha256": bridge_sha256,
+            "bridge_image_bytes": len(image_bytes),
+        }
+    )
+    provenance.update(
+        summarize_image_provenance(
+            bridge_sha256=bridge_sha256,
+            backend_sha256=provenance.get("backend_input_sha256"),
+            serialized_sha256=provenance.get("serialized_image_sha256"),
+            payload_status=provenance.get("serialized_status"),
+            derivation=provenance.get("derivation"),
+        )
+    )
+    metadata["image_provenance"] = provenance
+    return metadata
 
 
 def _validate_request(request: object) -> tuple[str, str, str, dict]:
@@ -255,12 +299,38 @@ def process_request(
             _log(f"model call failed request_id={request_id}: "
                  f"{type(error).__name__}: {error}")
             return _failure(request_id, type(error).__name__, str(error))
+        try:
+            server_metadata = _attach_image_provenance(
+                server_metadata,
+                request_id=request_id,
+                image_path=image_path,
+                image_bytes=image_bytes,
+                session_id=session_id,
+                planner_session_id=request.get("planner_session_id"),
+            )
+        except Exception as error:  # evidence must never fail the call
+            metadata = (
+                dict(server_metadata)
+                if isinstance(server_metadata, dict)
+                else {}
+            )
+            metadata["image_provenance"] = {
+                "provenance_status": "UNAVAILABLE",
+                "serialized_reason": f"{type(error).__name__}: {error}",
+            }
+            server_metadata = metadata
         latency_ms = round((time.monotonic() - started) * 1000.0, 3)
         usage = (
             server_metadata.get("usage")
             if isinstance(server_metadata, dict)
             else None
         )
+        provenance = (
+            server_metadata.get("image_provenance")
+            if isinstance(server_metadata, dict)
+            else None
+        )
+        provenance = provenance if isinstance(provenance, dict) else {}
         model_span.set(
             latency_ms=latency_ms,
             raw_output_chars=len(raw_output) if isinstance(raw_output, str) else None,
@@ -273,6 +343,10 @@ def process_request(
                 if isinstance(server_metadata, dict)
                 else None
             ),
+            bridge_image_sha256=provenance.get("bridge_image_sha256"),
+            backend_input_sha256=provenance.get("backend_input_sha256"),
+            serialized_image_sha256=provenance.get("serialized_image_sha256"),
+            image_provenance_status=provenance.get("provenance_status"),
             finish_reason=(
                 server_metadata.get("finish_reason")
                 if isinstance(server_metadata, dict)
@@ -331,6 +405,7 @@ def process_request(
             "enable_thinking": backend.enable_thinking,
             "model_name": backend.model_name,
         },
+        "image_provenance": provenance,
         "server_response": server_metadata,
     }
     _log(

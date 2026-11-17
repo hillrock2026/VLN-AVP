@@ -680,7 +680,7 @@ def build_session_decision_prompt(
         f"当前阶段：{stage}。\n"
         f"已完成阶段：{', '.join(completed_stages) if completed_stages else '无'}。\n"
         f"最近真实反馈：{recent_feedback or '无'}。\n"
-        "请同时给出下一步候选决策。只有高亮区域空闲、边界清晰、无遮挡且证据充分时，"
+        "请同时给出下一步候选决策。只有高亮的地面范围空闲、边界清晰、无遮挡且证据充分时，"
         f"才能选择 {SessionDecisionAction.CONTINUE_CURRENT_STAGE}；"
         "任何不确定、不可见、占用或证据不足都必须选择 "
         f"{SessionDecisionAction.REQUEST_NEW_OBSERVATION} 或 "

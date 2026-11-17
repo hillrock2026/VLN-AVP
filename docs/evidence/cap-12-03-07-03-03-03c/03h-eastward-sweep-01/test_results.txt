@@ -1,0 +1,15 @@
+CAP-12-03-07-03-03-03H offline test results
+generated_utc: 2026-11-16T11:13:53Z
+python: Python 3.13.5
+
+$ python -m pytest tests/vln/test_north_w6_eastward_sweep.py -q
+......................                                                   [100%]
+22 passed in 94.35s (0:01:34)
+
+$ python -m pytest tests/vln/test_north_w6_obstacle_aware_search.py tests/vln/test_north_w6_targeted_capture.py tests/vln/test_north_w6_alternative_connector.py -q
+............................                                             [100%]
+28 passed in 35.03s
+
+$ python -m pytest tests/vln/test_north_w6_connector_search.py -q
+................                                                         [100%]
+16 passed in 1.39s

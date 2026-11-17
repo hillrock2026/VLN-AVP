@@ -84,7 +84,16 @@ def _draw_box(draw, xy, text, font, fill=(0, 0, 0, 150), color=(255, 255, 255, 2
     draw.text((x, y), text, font=font, fill=color)
 
 
-def _intro_frames(width: int, height: int, *, session_id: str, task_text: str):
+def _intro_frames(
+    width: int,
+    height: int,
+    *,
+    session_id: str,
+    task_text: str,
+    target_bay: str = "",
+    obstacle_bay: str = "",
+    flags_text: str = "",
+):
     image = Image.new("RGB", (width, height), (9, 16, 30))
     draw = ImageDraw.Draw(image, "RGBA")
     draw.rectangle((0, 0, width, 6), fill=(40, 180, 255, 255))
@@ -97,6 +106,14 @@ def _intro_frames(width: int, height: int, *, session_id: str, task_text: str):
     )
     draw.text((50, 230), "Task", font=_font(20), fill=(120, 180, 220))
     draw.text((50, 262), task_text, font=_font(22), fill=(255, 255, 255))
+    if target_bay or obstacle_bay:
+        draw.text(
+            (50, 300),
+            f"TARGET: {target_bay or 'n/a'}    "
+            f"OBSTACLE: {obstacle_bay or 'none'}",
+            font=_font(20),
+            fill=(255, 225, 150),
+        )
     draw.text(
         (50, 330),
         f"Agent-Kernel Session: {session_id[:44]}",
@@ -109,8 +126,10 @@ def _intro_frames(width: int, height: int, *, session_id: str, task_text: str):
         font=_font(16),
         fill=(255, 210, 120),
     )
+    if flags_text:
+        draw.text((50, 392), flags_text, font=_font(15), fill=(170, 220, 255))
     draw.text(
-        (50, 420),
+        (50, 424),
         "Taichu 5.0-9B | Agent-Kernel Session | VLN-AVP Skills",
         font=_font(15),
         fill=(160, 170, 190),
@@ -126,6 +145,12 @@ def _outro_frames(width: int, height: int, result: dict):
     draw.rectangle((0, 0, width, 6), fill=(40, 180, 255, 255))
     completed = bool(result.get("parking_completed"))
     if completed:
+        verifier = (result.get("final") or {}).get("verifier") or {}
+        gate = (result.get("final") or {}).get("gate") or {}
+        verifier_checks = verifier.get("checks") or {}
+        gate_checks = gate.get("checks") or {}
+        verifier_passed = sum(1 for value in verifier_checks.values() if value)
+        gate_passed = sum(1 for value in gate_checks.values() if value)
         draw.text(
             (48, 70),
             "FINAL PARKING VERIFICATION",
@@ -134,19 +159,19 @@ def _outro_frames(width: int, height: int, result: dict):
         )
         draw.text(
             (48, 118),
-            "30 / 30 CHECKS PASSED",
-            font=_font(24),
+            f"Verifier checks: {verifier_passed}/{len(verifier_checks)}"
+            f"   Gate checks: {gate_passed}/{len(gate_checks)}",
+            font=_font(20),
             fill=(80, 230, 140),
         )
         draw.text(
-            (48, 164),
+            (48, 160),
             "PARKING COMPLETED",
-            font=_font(42),
+            font=_font(40),
             fill=(80, 240, 140),
         )
-        verifier = (result.get("final") or {}).get("verifier") or {}
-        gate = (result.get("final") or {}).get("gate") or {}
         state = verifier.get("measurement") or {}
+        summary = result.get("demo_summary") or {}
         lines = [
             f"Session: {str(result.get('session_id'))[:44]}",
             f"Position: x={state.get('x')}  y={state.get('y')}",
@@ -157,10 +182,21 @@ def _outro_frames(width: int, height: int, result: dict):
             f"Gate: {gate.get('decision')}",
             f"Gate decision id: {str(gate.get('decision_id'))[:24]}...",
         ]
-        y = 236
+        if summary:
+            lines.extend(
+                [
+                    "Kernel-authorized motions: "
+                    f"{summary.get('kernel_authorized_motions')}",
+                    "Collision events: "
+                    f"{summary.get('collision_events')}",
+                    f"Memory: {summary.get('memory')}   "
+                    f"Endpoint override: {summary.get('endpoint_override')}",
+                ]
+            )
+        y = 226
         for line in lines:
             draw.text((50, y), line, font=_font(16), fill=(220, 225, 235))
-            y += 24
+            y += 22
     else:
         draw.text(
             (48, 100),
@@ -193,7 +229,14 @@ def _outro_frames(width: int, height: int, result: dict):
     return [array.copy() for _ in range(frames)]
 
 
-def _hud_frame(array: np.ndarray, stage: str, session_id: str) -> Image.Image:
+def _hud_frame(
+    array: np.ndarray,
+    stage: str,
+    session_id: str,
+    *,
+    target_bay: str = "",
+    obstacle_bay: str = "",
+) -> Image.Image:
     image = Image.fromarray(array, mode="RGB")
     draw = ImageDraw.Draw(image, "RGBA")
     _draw_box(
@@ -210,6 +253,15 @@ def _hud_frame(array: np.ndarray, stage: str, session_id: str) -> Image.Image:
         fill=(20, 80, 50, 160),
         color=(160, 255, 190, 255),
     )
+    if target_bay or obstacle_bay:
+        _draw_box(
+            draw,
+            (18, 50),
+            f"TARGET {target_bay or 'n/a'} | OBSTACLE {obstacle_bay or 'none'}",
+            _font(14),
+            fill=(0, 0, 0, 130),
+            color=(255, 225, 150, 255),
+        )
     _draw_box(
         draw,
         (18, image.height - 52),
@@ -253,6 +305,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--screenshots-dir", required=True)
     parser.add_argument("--static-threshold", type=float, default=0.01)
     parser.add_argument("--static-keep-every", type=int, default=10)
+    parser.add_argument("--target-bay", default="")
+    parser.add_argument("--obstacle-bay", default="")
+    parser.add_argument("--flags-text", default="")
     args = parser.parse_args(argv)
 
     output = Path(args.output)
@@ -312,6 +367,9 @@ def main(argv: list[str] | None = None) -> int:
             height,
             session_id=args.session_id,
             task_text=args.task_text,
+            target_bay=args.target_bay,
+            obstacle_bay=args.obstacle_bay,
+            flags_text=args.flags_text,
         ):
             encode(frame)
         encoder_meta["intro_frames"] = output_frame_index
@@ -341,7 +399,13 @@ def main(argv: list[str] | None = None) -> int:
                 if new_stage != current_stage:
                     current_stage = new_stage
                     static_run = 0
-                    image = _hud_frame(rgb, current_stage, args.session_id)
+                    image = _hud_frame(
+                        rgb,
+                        current_stage,
+                        args.session_id,
+                        target_bay=args.target_bay,
+                        obstacle_bay=args.obstacle_bay,
+                    )
                     image.save(
                         screenshots_dir
                         / f"{len(screenshots):02d}_{current_stage}.png"
@@ -382,7 +446,13 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                 else:
                     static_run = 0
-            image = _hud_frame(rgb, current_stage, args.session_id)
+            image = _hud_frame(
+                rgb,
+                current_stage,
+                args.session_id,
+                target_bay=args.target_bay,
+                obstacle_bay=args.obstacle_bay,
+            )
             encode(np.asarray(image))
             encoder_meta["main_encoded_frames"] += 1
             last_encoded_frame = rgb.copy()

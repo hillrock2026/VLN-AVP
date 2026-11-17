@@ -1,0 +1,1178 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03H",
+ "generated_utc": "2026-11-16T11:16:09.248357+00:00",
+ "candidate_count": 24,
+ "family_counts": {
+  "A_EASTWARD_LEAD_ORIGINAL_SWEEP": 6,
+  "B_EASTWARD_LEAD_DELAYED_SWEEP": 8,
+  "C_EASTWARD_LEAD_MODIFIED_SWEEP_CONNECTION": 10
+ },
+ "classification_counts": {
+  "INFEASIBLE_KNOWN_OBSTACLE": 24
+ },
+ "family_classifications": {
+  "A_EASTWARD_LEAD_ORIGINAL_SWEEP": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 6
+  },
+  "B_EASTWARD_LEAD_DELAYED_SWEEP": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 8
+  },
+  "C_EASTWARD_LEAD_MODIFIED_SWEEP_CONNECTION": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 10
+  }
+ },
+ "blocking_reason_counts": {
+  "INFEASIBLE_KNOWN_OBSTACLE": 24,
+  "UNKNOWN": 24
+ },
+ "per_candidate_primary_blocker": {
+  "H_A_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_A_lead10_d0.50_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_A_lead15_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_A_lead15_d0.50_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_A_lead20_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_A_lead5_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead10_d0.00_rl3.00_d1-30_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead10_d0.00_rl3.00_d1-30_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead10_d0.00_rl3.00_d1-40_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead15_d0.00_rl3.00_d1-30_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead15_d0.00_rl3.00_d1-30_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_B_lead15_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead10_d0.00_rl3.00_d1-35_r14.00_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead10_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead10_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead10_d0.00_rl3.00_d1-35_r15.00_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead15_d0.00_rl3.00_d1-35_r14.00_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead15_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead15_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead15_d0.00_rl3.00_d1-35_r15.00_r23.00_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead20_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE",
+  "H_C_lead20_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150": "INFEASIBLE_KNOWN_OBSTACLE"
+ },
+ "fully_clear_candidate_count": 0,
+ "known_obstacle_candidate_count": 24,
+ "unknown_candidate_count": 24,
+ "outside_grid_candidate_count": 0,
+ "f_cells_cleared_candidate_count": 24,
+ "c02_known_candidate_count": 24,
+ "best_candidate": {
+  "candidate_id": "H_A_lead5_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+  "family": "A_EASTWARD_LEAD_ORIGINAL_SWEEP",
+  "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+  "primary_blocker": "INFEASIBLE_KNOWN_OBSTACLE",
+  "blocking_reasons": [
+   "INFEASIBLE_KNOWN_OBSTACLE",
+   "UNKNOWN"
+  ],
+  "eastward_sweep_shift_m": 0.339095,
+  "known_obstacle_cell_count": 5,
+  "unknown_cell_count": 99,
+  "outside_coverage_pose_count": 0,
+  "min_obstacle_clearance_m": 0.5279280000000046,
+  "min_boundary_clearance_m": 1.629189941406251
+ },
+ "f_objects_not_in_known_obstacle_polygons": [
+  "10598855944357150376",
+  "2174613555937034112",
+  "5264874789977072869"
+ ],
+ "f_objects_note": "the three F-stage capturers (StaticMeshActor_989/1927/104) are not in the 27 CAP-12-03-07-03-03-01 known-obstacle polygons, so the F merged cell status is the only evidence for them",
+ "eastward_window_analysis": {
+  "reference_candidate_id": "ALT_C_RL_d-35_r14.50_r23.00_l0.00_offline_l-0.080_t-0.150",
+  "f_obstacle_east_edge_m": -6.7,
+  "reference_blocked_pose_count": 7,
+  "reference_blocked_poses": [
+   {
+    "pose_index": 64,
+    "x_m": -6.212316,
+    "y_m": -16.026504,
+    "footprint_min_x_m": -7.277521,
+    "footprint_max_x_m": -5.147111,
+    "known_cells": [
+     "x43_y14"
+    ]
+   },
+   {
+    "pose_index": 65,
+    "x_m": -6.205611,
+    "y_m": -16.126171,
+    "footprint_min_x_m": -7.351871,
+    "footprint_max_x_m": -5.059351,
+    "known_cells": [
+     "x43_y14"
+    ]
+   },
+   {
+    "pose_index": 67,
+    "x_m": -6.182269,
+    "y_m": -16.32456,
+    "footprint_min_x_m": -7.486737,
+    "footprint_max_x_m": -4.877801,
+    "known_cells": [
+     "x44_y12"
+    ]
+   },
+   {
+    "pose_index": 97,
+    "x_m": -4.443273,
+    "y_m": -18.612545,
+    "footprint_min_x_m": -7.111799,
+    "footprint_max_x_m": -1.774748,
+    "known_cells": [
+     "x43_y14"
+    ]
+   },
+   {
+    "pose_index": 98,
+    "x_m": -4.351452,
+    "y_m": -18.651882,
+    "footprint_min_x_m": -7.024028,
+    "footprint_max_x_m": -1.678877,
+    "known_cells": [
+     "x43_y14"
+    ]
+   },
+   {
+    "pose_index": 99,
+    "x_m": -4.258373,
+    "y_m": -18.688141,
+    "footprint_min_x_m": -6.932034,
+    "footprint_max_x_m": -1.584711,
+    "known_cells": [
+     "x43_y13",
+     "x43_y14"
+    ]
+   },
+   {
+    "pose_index": 101,
+    "x_m": -4.068851,
+    "y_m": -18.751263,
+    "footprint_min_x_m": -6.735795,
+    "footprint_max_x_m": -1.401907,
+    "known_cells": [
+     "x44_y12"
+    ]
+   }
+  ],
+  "reference_bottom_band_max_footprint_x_m": 1.094085,
+  "reference_bottom_band_pose": [
+   128,
+   -18.332456132866977
+  ],
+  "shift_required_to_clear_f_cells_m": 0.786737,
+  "shift_required_to_clear_f_cells_with_clearance_m": 0.986737,
+  "sweep_footprint_shift_scan": [
+   {
+    "shift_m": 0.0,
+    "f_known_cell_count": 3,
+    "other_known_cell_count": 0,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.02,
+    "f_known_cell_count": 3,
+    "other_known_cell_count": 0,
+    "unknown_cell_count": 103,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.04,
+    "f_known_cell_count": 2,
+    "other_known_cell_count": 1,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.06,
+    "f_known_cell_count": 1,
+    "other_known_cell_count": 1,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.08,
+    "f_known_cell_count": 1,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.1,
+    "f_known_cell_count": 1,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 101,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.12,
+    "f_known_cell_count": 1,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.14,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 101,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.16,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.18,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 103,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.2,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 2,
+    "unknown_cell_count": 104,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.22,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 3,
+    "unknown_cell_count": 104,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.24,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 4,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.26,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 4,
+    "unknown_cell_count": 101,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.28,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 5,
+    "unknown_cell_count": 101,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.3,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 5,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.32,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 5,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.34,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 5,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.36,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 5,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.38,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 6,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.4,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 6,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.42,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 7,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.44,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 8,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.46,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 8,
+    "unknown_cell_count": 97,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.48,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 9,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.5,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 9,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.52,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 9,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.54,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 9,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.56,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 9,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.58,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 10,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.6,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 10,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.62,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 11,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.64,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 12,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.66,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 12,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.68,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 13,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.7,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 13,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.72,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 13,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.74,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 13,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.76,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 14,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.78,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 15,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.8,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 15,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.82,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 16,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.84,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 17,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.86,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 17,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.88,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 18,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.9,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 18,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.92,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 18,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.94,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 18,
+    "unknown_cell_count": 98,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.96,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 19,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 0.98,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 20,
+    "unknown_cell_count": 99,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.0,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 20,
+    "unknown_cell_count": 100,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.02,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 21,
+    "unknown_cell_count": 101,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.04,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 22,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.06,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 22,
+    "unknown_cell_count": 102,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.08,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 22,
+    "unknown_cell_count": 105,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.1,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 22,
+    "unknown_cell_count": 104,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.12,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 22,
+    "unknown_cell_count": 103,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.14,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 22,
+    "unknown_cell_count": 104,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.16,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 23,
+    "unknown_cell_count": 105,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.18,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 24,
+    "unknown_cell_count": 104,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.2,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 24,
+    "unknown_cell_count": 105,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.22,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 106,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.24,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 108,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.26,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 108,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.28,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 110,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.3,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 110,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.32,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 110,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.34,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 25,
+    "unknown_cell_count": 110,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.36,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 26,
+    "unknown_cell_count": 110,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.38,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 27,
+    "unknown_cell_count": 110,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.4,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 27,
+    "unknown_cell_count": 111,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.42,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 112,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.44,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 114,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.46,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 115,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.48,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 117,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.5,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 118,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.52,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 119,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.54,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 28,
+    "unknown_cell_count": 118,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.56,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 118,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.58,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 120,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.6,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 120,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.62,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 122,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.64,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 123,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.66,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 124,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.68,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 126,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.7,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 127,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.72,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 128,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.74,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 128,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.76,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 129,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.78,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 131,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.8,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 131,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.82,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 133,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.84,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 133,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.86,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 134,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.88,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 135,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.9,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 136,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.92,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 137,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.94,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 138,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.96,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 139,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 1.98,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 141,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.0,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 142,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.02,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 144,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.04,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 143,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.06,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 144,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.08,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 146,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.1,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 147,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.12,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 148,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.14,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 149,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.16,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 150,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.18,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 152,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.2,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 153,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.22,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 154,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.24,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 154,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.26,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 155,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.28,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 157,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.3,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 158,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.32,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 159,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.34,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 160,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.36,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 29,
+    "unknown_cell_count": 161,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.38,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 161,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.4,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 162,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.42,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 163,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.44,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 163,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.46,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 164,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.48,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 166,
+    "outside_pose_count": 0
+   },
+   {
+    "shift_m": 2.5,
+    "f_known_cell_count": 0,
+    "other_known_cell_count": 30,
+    "unknown_cell_count": 166,
+    "outside_pose_count": 0
+   }
+  ],
+  "first_shift_with_f_cells_clear_m": 0.14,
+  "first_shift_that_hits_c02_known_m": 0.04,
+  "first_shift_with_zero_unknown_m": null,
+  "minimum_unknown_cell_count_over_scan": 97,
+  "c02_known_west_edge_m": 0.6,
+  "c02_known_cell_count_on_band": 29,
+  "c02_unknown_west_edge_m": -4.6,
+  "shift_window": {
+   "first_shift_with_f_cells_clear_m": 0.14,
+   "first_shift_that_hits_c02_known_m": 0.04,
+   "empty": true,
+   "window_width_m": -0.1
+  },
+  "reference_evaluator_record": {
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "known_obstacle_pose_count": 7,
+   "known_obstacle_cell_count": 3,
+   "unknown_pose_count": 104,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "min_obstacle_clearance_m": 0.5279280000000046,
+   "min_boundary_clearance_m": 1.629189941406251
+  }
+ },
+ "south_sweep_strip_analysis": {
+  "sweep_southmost_y_m": [
+   -19.875,
+   -19.275,
+   -18.875
+  ],
+  "required_clear_width_m": 5.006,
+  "required_clear_width_with_obstacle_clearance_m": 5.406,
+  "widest_available_clear_width_m": 1.2,
+  "shortfall_m": 4.206,
+  "clear_width_is_sufficient": false,
+  "per_sweep_bottom": [
+   {
+    "southmost_y_m": -19.875,
+    "footprint_y_band_m": [
+     -20.815,
+     -18.935
+    ],
+    "rows_checked": 10,
+    "widest_common_clear_run_m": 1.0,
+    "clear_x_m": [
+     -2.6,
+     -1.6
+    ],
+    "sufficient_for_footprint": false,
+    "sufficient_with_clearance": false
+   },
+   {
+    "southmost_y_m": -19.275,
+    "footprint_y_band_m": [
+     -20.215,
+     -18.335
+    ],
+    "rows_checked": 10,
+    "widest_common_clear_run_m": 1.2,
+    "clear_x_m": [
+     -4.2,
+     -3.0
+    ],
+    "sufficient_for_footprint": false,
+    "sufficient_with_clearance": false
+   },
+   {
+    "southmost_y_m": -18.875,
+    "footprint_y_band_m": [
+     -19.815,
+     -17.935
+    ],
+    "rows_checked": 10,
+    "widest_common_clear_run_m": 1.2,
+    "clear_x_m": [
+     -5.8,
+     -4.6
+    ],
+    "sufficient_for_footprint": false,
+    "sufficient_with_clearance": false
+   }
+  ],
+  "note": "the wide clear rows south of y=-20 are below the loop bottom and are not usable at the bottom of a radius-3 arc"
+ },
+ "north_sweep_alternative_check": {
+  "purpose": "bounded closed-form check of the alternative north-side sweep topology; not a candidate family and not a footprint evaluation",
+  "attempt_count": 96,
+  "constructed_count": 0,
+  "outcome_counts": {
+   "degenerate_middle_heading": 12,
+   "negative_final_straight": 48,
+   "negative_middle_straight": 36
+  },
+  "constructed": []
+ },
+ "minimal_capture_region": {
+  "status": "PROPOSED_ONLY_NOT_CAPTURED",
+  "cell_count": 114,
+  "ix_span": [
+   45,
+   81
+  ],
+  "iy_span": [
+   7,
+   19
+  ],
+  "x_span_m": [
+   -6.6,
+   0.8
+  ],
+  "y_span_m": [
+   -20.0,
+   -17.4
+  ],
+  "why": "the long-left-arc bottom crosses this band with a 5.006 m east-west footprint; these are the only UNKNOWN cells that could still change the south-sweep verdict",
+  "limits": "the binding blocker is a KNOWN obstacle, not these UNKNOWN cells: the C02 KNOWN cluster at x>=0.6 is already measured, so capturing this region cannot by itself make any generated candidate feasible",
+  "capture_executed": false
+ },
+ "reference_candidate": {
+  "candidate_id": "ALT_C_RL_d-35_r14.50_r23.00_l0.00_offline_l-0.080_t-0.150",
+  "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+  "known_obstacle_pose_count": 7,
+  "unknown_pose_count": 104,
+  "outside_coverage_pose_count": 0,
+  "sweep_center_x_m": -3.216144
+ },
+ "interpretation": "Every eastward lead shifts the long-left-arc loop east as well. The shift clears the three F obstacle cells, but every shift that clears them already intersects the KNOWN C02 cluster at x 0.6..2.0, y -19.6..-18.6, and UNKNOWN cells remain on the sweep for every shift in the scan."
+}

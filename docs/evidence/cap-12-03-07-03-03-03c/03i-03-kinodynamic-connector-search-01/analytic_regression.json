@@ -1,0 +1,14 @@
+{
+ "candidate_count": 40,
+ "classification_counts": {
+  "INFEASIBLE_KNOWN_OBSTACLE": 40
+ },
+ "comparison": {
+  "available": true,
+  "reference_candidate_count": 40,
+  "candidate_count": 40,
+  "missing_from_this_run": [],
+  "mismatches": [],
+  "identical": true
+ }
+}

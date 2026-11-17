@@ -1,0 +1,474 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-02",
+ "generated_utc": "2026-11-16T14:46:57.526123+00:00",
+ "cap": {
+  "max_candidates": 80
+ },
+ "staging": {
+  "scene": {
+   "scene_id": "north_strip_w6_staging",
+   "mode": "staging_entry",
+   "source": "SearchInputs measured bay centre/heading + production tolerances",
+   "bay_center_xy_m": [
+    -8.97,
+    -13.025
+   ],
+   "bay_heading_deg": 180.0,
+   "entry_reference_xy_m": [
+    -3.0,
+    -13.025
+   ],
+   "entry_reference_source": "declared EntryHandoff entry_xy",
+   "alignment_reference_xy_m": [
+    -2.5,
+    -13.025
+   ],
+   "alignment_reference_heading_deg": 180.0,
+   "footprint": {
+    "half_length_m": 2.503,
+    "half_width_m": 0.94,
+    "length_m": 5.006,
+    "width_m": 1.88,
+    "front_margin_m": 0.3
+   },
+   "alignment_tolerances": {
+    "lateral_m": 0.15,
+    "heading_deg": 2.0,
+    "longitudinal_m": 0.08,
+    "boundary_clearance_m": 0.1,
+    "obstacle_clearance_m": 0.2,
+    "stop_speed_mps": 0.05,
+    "stable_drift_m": 0.02,
+    "stable_samples": 3
+   },
+   "wheelbase_m": 3.0,
+   "max_steer_deg": 45.0,
+   "min_legal_radius_m": 3.0,
+   "occupancy_grid_available": true,
+   "handoff": {
+    "entry_xy_m": [
+     -3.0,
+     -13.025
+    ],
+    "approach_heading_deg": 180.0,
+    "standoffs_m": [
+     0.42,
+     0.5,
+     0.58
+    ],
+    "lateral_offsets_m": [
+     -0.15,
+     -0.075,
+     0.0,
+     0.075,
+     0.15
+    ],
+    "source": "derived Entry candidate (measured bay geometry)",
+    "production_route_defined": false,
+    "has_production_alignment_target": false,
+    "has_entry_evaluator": true,
+    "reference_xy_m": [
+     -2.5,
+     -13.025
+    ],
+    "geometry_status": "derived_from_measured_geometry_estimated_boundary",
+    "note": ""
+   }
+  },
+  "endpoints": [
+   {
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "x": -2.58,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": -0.15,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.420_l-0.075",
+    "x": -2.58,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": -0.075,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "x": -2.58,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.0,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.420_l+0.075",
+    "x": -2.58,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.075,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "x": -2.58,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.15,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.500_l-0.150",
+    "x": -2.5,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": -0.15,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.500_l-0.075",
+    "x": -2.5,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": -0.075,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.500_l+0.000",
+    "x": -2.5,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": 0.0,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.500_l+0.075",
+    "x": -2.5,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": 0.075,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.500_l+0.150",
+    "x": -2.5,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": 0.15,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "x": -2.42,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": -0.15,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.580_l-0.075",
+    "x": -2.42,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": -0.075,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.580_l+0.000",
+    "x": -2.42,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": 0.0,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.580_l+0.075",
+    "x": -2.42,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": 0.075,
+    "source": "scene_entry_handoff"
+   },
+   {
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "x": -2.42,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": 0.15,
+    "source": "scene_entry_handoff"
+   }
+  ],
+  "candidates": [
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_LAL_LONG_r4.50",
+    "family_id": "LAL_LONG_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 33.30926081233456
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_LAL_LONG_r6.00",
+    "family_id": "LAL_LONG_r6.00",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 43.89482131973649
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_DUBINS_LSL_r4.50",
+    "family_id": "DUBINS_LSL_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 57.279474683572516
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_DUBINS_RSR_r4.50",
+    "family_id": "DUBINS_RSR_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 43.8422923842274
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_DUBINS_RSL_r4.50",
+    "family_id": "DUBINS_RSL_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 29.264264278767495
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_DUBINS_RLR_r4.50",
+    "family_id": "DUBINS_RLR_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 57.25550617737737
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_DUBINS_LRL_r4.50",
+    "family_id": "DUBINS_LRL_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 38.90319330941351
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.000_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "path_length_m": 20.66510359546483
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_LAL_LONG_r4.50",
+    "family_id": "LAL_LONG_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 33.504744618260744
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_LAL_LONG_r6.00",
+    "family_id": "LAL_LONG_r6.00",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 44.09030512566267
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_DUBINS_LSL_r4.50",
+    "family_id": "DUBINS_LSL_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 57.42638784794423
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_DUBINS_RSR_r4.50",
+    "family_id": "DUBINS_RSR_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 43.79161998628921
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_DUBINS_RSL_r4.50",
+    "family_id": "DUBINS_RSL_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 29.399885527889563
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_DUBINS_RLR_r4.50",
+    "family_id": "DUBINS_RLR_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 57.31093613856105
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_DUBINS_LRL_r4.50",
+    "family_id": "DUBINS_LRL_r4.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 38.73322942519146
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l+0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "path_length_m": 20.77013472619629
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_LAL_LONG_r4.50",
+    "family_id": "LAL_LONG_r4.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 33.113777006408384
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_LAL_LONG_r6.00",
+    "family_id": "LAL_LONG_r6.00",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 43.6993375138103
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_DUBINS_LSL_r4.50",
+    "family_id": "DUBINS_LSL_r4.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 57.13266530822962
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_DUBINS_RSR_r4.50",
+    "family_id": "DUBINS_RSR_r4.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 43.895668090469535
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_DUBINS_RSL_r4.50",
+    "family_id": "DUBINS_RSL_r4.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 29.13018541763064
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_DUBINS_RLR_r4.50",
+    "family_id": "DUBINS_RLR_r4.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 57.19703678093304
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_DUBINS_LRL_r4.50",
+    "family_id": "DUBINS_LRL_r4.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 39.072119541977315
+   },
+   {
+    "candidate_id": "I_staging_s0.420_l-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "path_length_m": 20.560072464733373
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_LAL_LONG_r4.50",
+    "family_id": "LAL_LONG_r4.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 33.34474461826074
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_LAL_LONG_r6.00",
+    "family_id": "LAL_LONG_r6.00",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 43.93030512566266
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_DUBINS_LSL_r4.50",
+    "family_id": "DUBINS_LSL_r4.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 57.39570778090734
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_DUBINS_RSR_r4.50",
+    "family_id": "DUBINS_RSR_r4.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 43.94291704293087
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_DUBINS_RSL_r4.50",
+    "family_id": "DUBINS_RSL_r4.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 29.336351669633075
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_DUBINS_RLR_r4.50",
+    "family_id": "DUBINS_RLR_r4.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 57.14520757102775
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_DUBINS_LRL_r4.50",
+    "family_id": "DUBINS_LRL_r4.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 38.76880057441028
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l+0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "path_length_m": 20.61013472619629
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_LAL_LONG_r4.50",
+    "family_id": "LAL_LONG_r4.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 32.95377700640838
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_LAL_LONG_r6.00",
+    "family_id": "LAL_LONG_r6.00",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 43.5393375138103
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_DUBINS_LSL_r4.50",
+    "family_id": "DUBINS_LSL_r4.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 57.10096115557504
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_DUBINS_RSR_r4.50",
+    "family_id": "DUBINS_RSR_r4.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 44.04487313759548
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_DUBINS_RSL_r4.50",
+    "family_id": "DUBINS_RSL_r4.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 29.060549961139685
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_DUBINS_RLR_r4.50",
+    "family_id": "DUBINS_RLR_r4.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 57.033136626788895
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_DUBINS_LRL_r4.50",
+    "family_id": "DUBINS_LRL_r4.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 39.108482367041574
+   },
+   {
+    "candidate_id": "I_staging_s0.580_l-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "path_length_m": 20.400072464733373
+   }
+  ]
+ }
+}

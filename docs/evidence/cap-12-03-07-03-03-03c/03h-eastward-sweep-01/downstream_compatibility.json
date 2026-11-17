@@ -1,0 +1,1385 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03H",
+ "generated_utc": "2026-11-16T11:16:09.248357+00:00",
+ "checks": {
+  "connector_to_alignment": "endpoint must be one of the 15 legal alignment-tolerance poses, the final primitive must end exactly on it with the target heading, and the endpoint footprint must be CLEAR",
+  "alignment_to_entry": "the production Entry route for the north-strip bay is not part of the offline W6 chain, so the handoff is recorded as PENDING, not as a pass"
+ },
+ "records": [
+  {
+   "candidate_id": "H_A_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_A_lead10_d0.50_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_A_lead15_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_A_lead15_d0.50_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_A_lead20_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_A_lead5_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-30_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-30_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-40_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead15_d0.00_rl3.00_d1-30_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead15_d0.00_rl3.00_d1-30_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_B_lead15_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r14.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r15.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r14.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r15.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead20_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  },
+  {
+   "candidate_id": "H_C_lead20_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150",
+   "connector_to_alignment": {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "endpoint_in_legal_grid": true,
+    "longitudinal_error_m": -0.08,
+    "lateral_error_m": -0.15,
+    "heading_error_deg": 0.0,
+    "tolerance_longitudinal_m": 0.08,
+    "tolerance_lateral_m": 0.15,
+    "tolerance_heading_deg": 2.0,
+    "within_tolerances": true,
+    "endpoint_footprint_status": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+    "endpoint_footprint_known_cells": 0,
+    "endpoint_footprint_unknown_cells": 0,
+    "final_pose_matches_endpoint": true,
+    "final_heading_matches_target": true,
+    "status": "GEOMETRIC_CONTINUITY_VALID"
+   },
+   "alignment_to_entry": {
+    "status": "PENDING_ENTRY_ROUTE_NOT_DEFINED_IN_OFFLINE_W6_CHAIN",
+    "entry_route_defined_offline": false,
+    "handoff_pose_equals_pre_entry_endpoint": true,
+    "handoff_heading_deg": -180.0,
+    "target_bay_identity_unchanged": true,
+    "not_verifiable_offline": [
+     "production Entry route and terminal pose for the north-strip bay",
+     "steering/curvature continuity at the joint",
+     "controller tracking of the connector and the entry arc",
+     "dynamic actors and time-varying occupancy"
+    ]
+   },
+   "bay_identity": {
+    "target_center_xy_m": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "source": "north_strip_candidate_estimated_center_and_heading",
+    "center_region": {
+     "min_x_m": -10.31919,
+     "max_x_m": -5.703,
+     "min_y_m": -14.06,
+     "max_y_m": -12.14
+    },
+    "usable_region": {
+     "min_x_m": -12.82219,
+     "max_x_m": -3.2,
+     "min_y_m": -15.0,
+     "max_y_m": -11.2
+    },
+    "target_inside_center_region": true,
+    "target_footprint_inside_usable_region": true
+   },
+   "status": "GEOMETRIC_CONTINUITY_VALID",
+   "blocking_class": null
+  }
+ ],
+ "not_verifiable_until_kinematics": [
+  "steering/curvature continuity at joints",
+  "controller path tracking",
+  "Connector-to-Alignment and Connector-to-Entry handoff execution",
+  "dynamic actors and time-varying occupancy"
+ ]
+}

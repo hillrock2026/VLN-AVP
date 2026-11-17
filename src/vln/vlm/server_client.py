@@ -53,6 +53,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Optional
 from urllib import error as urlerror
 from urllib import request as urlrequest
@@ -61,6 +62,12 @@ from urllib.parse import urlsplit
 from vln.observability.trace import get_recorder
 
 from .image_input import ImagePart, load_image_part
+from .image_provenance import (
+    EVIDENCE_LEVEL,
+    PROVENANCE_SCHEMA,
+    extract_payload_images,
+    summarize_image_provenance,
+)
 from .model_client import ModelCallError
 from .zdtaichu_backend import _build_message_parts
 from .zdtaichu_client import PreparedObservation
@@ -185,6 +192,74 @@ def _build_payload(
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
+def _unavailable_provenance(part: ImagePart, error: object) -> dict:
+    """Record that the payload image could not be read; never invent a hash."""
+
+    return {
+        "schema": PROVENANCE_SCHEMA,
+        "evidence_level": EVIDENCE_LEVEL,
+        "image_index": 0,
+        "source_image_path": part.path,
+        "source_image_sha256": part.sha256,
+        "backend_input_sha256": part.sha256,
+        "serialized_image_sha256": None,
+        "image_encoding": part.media_type,
+        "image_width": part.width,
+        "image_height": part.height,
+        "payload_image_count": None,
+        "serialized_status": "FAILED",
+        "serialized_reason": f"{type(error).__name__}: {error}",
+        "derivation": "unknown",
+        "checks": {},
+        "provenance_status": "UNAVAILABLE",
+        "request_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _image_provenance_metadata(part: ImagePart, body: bytes) -> dict:
+    """Describe the image inside the *final* serialized HTTP body.
+
+    The body is parsed back and the ``data:`` URI is decoded, so the recorded
+    digest is the one an observer of the wire payload would compute. It is not
+    copied from the input file.
+    """
+
+    payload = extract_payload_images(body)
+    status = payload.get("status")
+    reason = payload.get("reason")
+    images = payload.get("images") or []
+    if status == "NOT_APPLICABLE":
+        status = "FAILED"
+        reason = reason or "serialized payload carried no image part"
+    first = images[0] if images else {}
+    serialized_sha256 = first.get("sha256")
+    summary = summarize_image_provenance(
+        backend_sha256=part.sha256,
+        serialized_sha256=serialized_sha256,
+        payload_status=status,
+        image_index=0,
+    )
+    return {
+        **summary,
+        "source_image_path": part.path,
+        "source_image_sha256": part.sha256,
+        "backend_input_sha256": part.sha256,
+        "serialized_image_sha256": serialized_sha256,
+        "image_encoding": part.media_type,
+        "image_width": part.width,
+        "image_height": part.height,
+        "serialized_image_encoding": first.get("media_type"),
+        "serialized_image_width": first.get("width"),
+        "serialized_image_height": first.get("height"),
+        "serialized_image_bytes": first.get("bytes"),
+        "payload_image_count": payload.get("count", 0),
+        "payload_images": images,
+        "serialized_status": status,
+        "serialized_reason": reason,
+        "request_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 def build_image_messages(part: ImagePart, instruction: str) -> list:
     """Build the one user message carrying ``part`` and ``instruction``.
 
@@ -285,6 +360,7 @@ def _post_once(
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
             if response_meta is not None:
                 response_meta["response_bytes"] = len(raw)
+                response_meta["response_sha256"] = hashlib.sha256(raw).hexdigest()
     except urlerror.HTTPError as exc:
         # `from None` keeps the request object (which holds the header) out of
         # the exception chain and out of any traceback a caller may print.
@@ -496,6 +572,10 @@ class ZDTaichuServerBackend:
                     stop=self.stop,
                 )
                 payload_built = time.perf_counter()
+                try:
+                    provenance = _image_provenance_metadata(part, body)
+                except Exception as error:  # evidence must never fail the call
+                    provenance = _unavailable_provenance(part, error)
                 api_key = _optional_api_key(self.api_key_env)
                 payload = _post_once(
                     self._endpoint,
@@ -526,9 +606,11 @@ class ZDTaichuServerBackend:
                         content.encode("utf-8")
                     ).hexdigest(),
                     "image": part.safe_description(),
+                    "image_provenance": provenance,
                     "request_body_bytes": len(body),
                     "http_status": response_meta.get("http_status", 200),
                     "response_bytes": response_meta.get("response_bytes"),
+                    "response_body_sha256": response_meta.get("response_sha256"),
                     "ttft_ms": None,
                     "ttft_status": "unavailable_non_streaming",
                     "prefill_ms": None,
@@ -554,6 +636,14 @@ class ZDTaichuServerBackend:
                     image_bytes=part.size_bytes,
                     image_encoded_chars=len(part.data_uri),
                     image_media_type=part.media_type,
+                    image_width=provenance.get("image_width"),
+                    image_height=provenance.get("image_height"),
+                    source_image_sha256=provenance.get("source_image_sha256"),
+                    serialized_image_sha256=provenance.get(
+                        "serialized_image_sha256"
+                    ),
+                    image_provenance_status=provenance.get("provenance_status"),
+                    image_provenance_derivation=provenance.get("derivation"),
                     usage=usage,
                     usage_source=metadata["usage_source"],
                     server_response_id=metadata["server_response_id"],

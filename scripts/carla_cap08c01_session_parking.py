@@ -45,8 +45,12 @@ import carla_cap08b01_planner_navigation as bridge_runner  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla.goal import GoalSpec, evaluate_goal  # noqa: E402
+from vln.carla.ground_plane_region import (  # noqa: E402
+    GroundPlaneRegion,
+    project_ground_plane_region,
+    write_ground_plane_model_overlay,
+)
 from vln.carla.image_annotate import (  # noqa: E402
-    draw_badge,
     draw_polygon,
     draw_polyline,
 )
@@ -95,6 +99,7 @@ from vln.vlm.host_planner_client import (  # noqa: E402
     HostPlannerError,
     HostPlannerModelClient,
 )
+from vln.vlm.image_provenance import summarize_image_provenance  # noqa: E402
 
 TASK_ID = "cap08c-01"
 OUTPUT = REPO_ROOT / "docs/evidence/vln-carla-cap-08c-01"
@@ -351,40 +356,37 @@ def _draw_occluder_hulls(buffer, width, height, hulls) -> None:
         )
 
 
-def _visible_target_hull(local) -> tuple[tuple[float, float], ...]:
-    region = local.regions.get(REGION_CRITICAL)
-    if region is None:
-        return ()
-    return region.image_hull
-
-
 def _write_diagnostic_overlay(
     frame,
     out_dir: Path,
     observation_id: str,
     projected,
-    local,
+    ground_region: GroundPlaneRegion,
     occluder_hulls,
     label: str,
 ) -> tuple[str, str]:
     buffer = bytearray(frame.rgb)
-    draw_polygon(
-        buffer,
-        frame.width,
-        frame.height,
-        projected.corners,
-        (0, 140, 190),
-        fill_alpha=0,
-        thickness=1,
-    )
-    _draw_occluder_hulls(buffer, frame.width, frame.height, occluder_hulls)
-    visible = _visible_target_hull(local)
-    if len(visible) >= 3:
+    if all(
+        math.isfinite(float(value))
+        for corner in projected.corners
+        for value in corner
+    ):
         draw_polygon(
             buffer,
             frame.width,
             frame.height,
-            visible,
+            projected.corners,
+            (0, 140, 190),
+            fill_alpha=0,
+            thickness=1,
+        )
+    _draw_occluder_hulls(buffer, frame.width, frame.height, occluder_hulls)
+    if ground_region.valid:
+        draw_polygon(
+            buffer,
+            frame.width,
+            frame.height,
+            ground_region.polygon,
             (0, 210, 255),
             fill_alpha=24,
             thickness=2,
@@ -398,39 +400,22 @@ def _write_model_overlay(
     frame,
     out_dir: Path,
     observation_id: str,
-    local,
+    ground_region: GroundPlaneRegion,
     occluder_hulls,
     label: str,
 ) -> tuple[str | None, str | None]:
-    visible = _visible_target_hull(local)
-    if len(visible) < 3:
+    if not ground_region.valid:
         return None, None
-    buffer = bytearray(frame.rgb)
-    _draw_occluder_hulls(buffer, frame.width, frame.height, occluder_hulls)
-    draw_polygon(
-        buffer,
-        frame.width,
-        frame.height,
-        visible,
-        (0, 210, 255),
-        fill_alpha=36,
-        thickness=3,
-    )
-    center_x = sum(point[0] for point in visible) / len(visible)
-    center_y = sum(point[1] for point in visible) / len(visible)
-    draw_badge(
-        buffer,
-        frame.width,
-        frame.height,
-        center_x,
-        center_y,
-        label,
-        (0, 210, 255),
-        scale=4,
-    )
     path = out_dir / f"{observation_id}_overlay_{frame.frame_id}.png"
-    write_rgb_png(str(path), bytes(buffer), frame.width, frame.height)
-    return str(path), _sha256_file(path)
+    return write_ground_plane_model_overlay(
+        bytes(frame.rgb),
+        frame.width,
+        frame.height,
+        ground_region,
+        occluder_hulls,
+        label,
+        path,
+    )
 
 
 def _capture_view(
@@ -489,6 +474,7 @@ def _capture_view(
         "diagnostic_image": None,
         "diagnostic_image_sha256": None,
         "projection": None,
+        "ground_plane_region": None,
         "occlusion": None,
         "occlusion_verified": False,
         "occluder_unknown": True,
@@ -576,6 +562,26 @@ def _capture_view(
             ),
         )
 
+        ground_region = project_ground_plane_region(
+            entity.polygon,
+            camera_pose,
+            fov_deg=fov,
+            width=frame.width,
+            height=frame.height,
+            floor_z=binder.FLOOR_Z,
+        )
+        record["ground_plane_region"] = ground_region.metadata()
+        overlay_span.set(
+            ground_plane_region_status=(
+                "VALID" if ground_region.valid else "INVALID"
+            ),
+            ground_plane_region_reason=ground_region.reason,
+            ground_plane_region_area_px=round(ground_region.area_px, 3),
+            ground_plane_region_all_vertices_in_frame=(
+                ground_region.all_vertices_in_frame
+            ),
+        )
+
         local = None
         occluder_hulls: list[dict] = []
         try:
@@ -628,7 +634,7 @@ def _capture_view(
                 out_dir,
                 observation_id,
                 projected,
-                local,
+                ground_region,
                 occluder_hulls,
                 label,
             )
@@ -653,8 +659,10 @@ def _capture_view(
             skip_reason = "target_region_occluded"
         elif record["image_quality_status"] != "PASS":
             skip_reason = "image_quality_failed"
-        elif len(_visible_target_hull(local)) < 3:
-            skip_reason = "target_not_visible"
+        elif not ground_region.valid:
+            skip_reason = f"ground_plane_region_invalid:{ground_region.reason}"
+        elif not ground_region.all_vertices_in_frame:
+            skip_reason = "ground_plane_region_partially_clipped"
 
         if skip_reason is not None:
             record["reasons"] = [skip_reason]
@@ -669,7 +677,7 @@ def _capture_view(
             frame,
             out_dir,
             observation_id,
-            local,
+            ground_region,
             occluder_hulls,
             label,
         )
@@ -683,9 +691,42 @@ def _capture_view(
             return record
         record["overlay_image"] = overlay_path
         record["overlay_image_sha256"] = overlay_sha
+        try:
+            record["overlay_provenance"] = {
+                "schema": "vln.carla.overlay_provenance.v1",
+                "observation_id": observation_id,
+                "view": view_name,
+                "frame_id": int(frame.frame_id),
+                "target_bay_id": target_bay_id,
+                "camera_actor_id": camera_meta.get("actor_id"),
+                "camera_role_name": camera_meta.get("role_name"),
+                "camera_pose": dict(camera_meta.get("world_transform") or {}),
+                "camera_fov": fov,
+                "image_width": int(frame.width),
+                "image_height": int(frame.height),
+                "ground_plane_polygon_world": [
+                    [round(float(x), 4), round(float(y), 4)]
+                    for x, y in entity.polygon
+                ],
+                "ground_plane_region": record["ground_plane_region"],
+                "overlay_path": overlay_path,
+                "overlay_encoding": "image/png",
+                "overlay_file_sha256": overlay_sha,
+                "overlay_file_bytes": os.path.getsize(overlay_path),
+                "source_raw_image": record["raw_image"],
+                "source_raw_image_sha256": record["raw_image_sha256"],
+            }
+        except Exception as error:  # evidence must not block the model request
+            record["overlay_provenance"] = {
+                "provenance_status": "UNAVAILABLE",
+                "error": f"{type(error).__name__}: {error}",
+            }
         record["reasons"] = []
         record["skip_reason"] = ""
-        overlay_span.set(overlay_bytes=os.path.getsize(overlay_path))
+        overlay_span.set(
+            overlay_bytes=os.path.getsize(overlay_path),
+            overlay_sha256=overlay_sha,
+        )
     return record
 
 
@@ -1508,6 +1549,39 @@ def _run_verification_attempts(
                         output = exchange.output or {}
                         server = output.get("server_response") or {}
                         server_response_id = server.get("server_response_id")
+                        server_provenance = (
+                            server.get("image_provenance")
+                            if isinstance(server.get("image_provenance"), dict)
+                            else None
+                        )
+                        bridge_sha256 = (
+                            (server_provenance or {}).get("bridge_image_sha256")
+                            or output.get("image_sha256")
+                        )
+                        provenance_check = summarize_image_provenance(
+                            overlay_sha256=record.get("overlay_image_sha256"),
+                            bridge_sha256=bridge_sha256,
+                            backend_sha256=(server_provenance or {}).get(
+                                "backend_input_sha256"
+                            ),
+                            serialized_sha256=(server_provenance or {}).get(
+                                "serialized_image_sha256"
+                            ),
+                            payload_status=(server_provenance or {}).get(
+                                "serialized_status"
+                            ),
+                            derivation=(server_provenance or {}).get(
+                                "derivation"
+                            ),
+                        )
+                        provenance_check.update(
+                            episode_id=session_id,
+                            observation_id=observation_id,
+                            frame_id=record.get("frame_id"),
+                            overlay_file_sha256=record.get(
+                                "overlay_image_sha256"
+                            ),
+                        )
                         request_record.update(
                             {
                                 "request_id": exchange.request_id,
@@ -1542,6 +1616,9 @@ def _run_verification_attempts(
                                 "finish_reason": server.get("finish_reason"),
                                 "response_id": server.get("server_response_id"),
                                 "assistant_text": model_text,
+                                "image_sha256": output.get("image_sha256"),
+                                "image_provenance": server_provenance,
+                                "image_provenance_check": provenance_check,
                             }
                         )
                     decision = parse_session_decision(model_text, label="A")

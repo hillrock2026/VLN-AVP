@@ -1,0 +1,251 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03H",
+ "generated_utc": "2026-11-16T11:16:09.248357+00:00",
+ "status": "NOT_READY_FOR_I",
+ "ready_candidate_ids": [],
+ "candidate_count": 24,
+ "constraints_read_from_production_code": {
+  "wheelbase_m": 3.0,
+  "max_steer_deg": 45.0,
+  "min_legal_radius_m": 3.0,
+  "source": "vln.carla.north_strip_w6_reassessment.W6Inputs"
+ },
+ "to_verify_in_stage_i": [
+  "steering limit",
+  "curvature",
+  "minimum turning radius",
+  "steering change",
+  "vehicle kinematics",
+  "actual vehicle posture change",
+  "entry compatibility"
+ ],
+ "per_candidate_kinematic_inputs": [
+  {
+   "candidate_id": "H_A_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_A_lead10_d0.50_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_A_lead15_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_A_lead15_d0.50_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_A_lead20_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_A_lead5_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-30_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-30_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-35_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead10_d0.00_rl3.00_d1-40_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead15_d0.00_rl3.00_d1-30_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead15_d0.00_rl3.00_d1-30_r14.50_r23.00_s1.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_B_lead15_d0.00_rl3.00_d1-35_r14.50_r23.00_s0.50_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r14.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead10_d0.00_rl3.00_d1-35_r15.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r14.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead15_d0.00_rl3.00_d1-35_r15.00_r23.00_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead20_d0.00_rl3.00_d1-35_r14.50_r23.20_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  },
+  {
+   "candidate_id": "H_C_lead20_d0.00_rl3.00_d1-35_r14.50_r23.50_s0.00_offline_l-0.080_t-0.150",
+   "max_required_steer_deg": 45.0,
+   "steering_limit_deg": 45.0,
+   "min_arc_radius_m": 3.0,
+   "curvature_step_deg": 45.0,
+   "steering_within_limit": true,
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE"
+  }
+ ],
+ "blocking_summary": {
+  "primary_blockers": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 24,
+   "UNKNOWN": 24
+  },
+  "known_obstacle_candidate_count": 24,
+  "unknown_candidate_count": 24,
+  "outside_grid_candidate_count": 0
+ },
+ "note": "Kinematic validation was not executed. The status reflects the H2 geometric verdict only, not vehicle executability."
+}
