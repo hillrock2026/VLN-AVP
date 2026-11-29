@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from vln.carla.approach_feasibility import ApproachEndpoint
 from vln.carla.entry_route import build_segments, route_geometry_audit
@@ -286,6 +286,13 @@ class EntryDirection:
     legal: bool
     reasons: tuple[str, ...]
     unverified: bool
+    #: The measured entry-face segment. ``None`` when the face was derived from
+    #: the legacy envelope ray and no measured segment was associated.
+    mouth_segment: Optional[
+        tuple[tuple[float, float], tuple[float, float]]
+    ] = None
+    source_object_ids: tuple[str, ...] = ()
+    face_status: str = "LEGACY_ENVELOPE_FACE"
 
     def to_metadata(self) -> dict:
         return {
@@ -295,6 +302,16 @@ class EntryDirection:
                 math.degrees(_wrap(self.entry_heading_rad)), 6
             ),
             "boundary": None if self.boundary is None else self.boundary.to_metadata(),
+            "mouth_segment_m": (
+                None
+                if self.mouth_segment is None
+                else [
+                    [round(v, 6) for v in self.mouth_segment[0]],
+                    [round(v, 6) for v in self.mouth_segment[1]],
+                ]
+            ),
+            "source_object_ids": list(self.source_object_ids),
+            "face_status": self.face_status,
             "legal": self.legal,
             "reasons": list(self.reasons),
             "unverified": self.unverified,
@@ -571,11 +588,21 @@ def _derive_entry_candidate(
     bay: BayGeometry,
     direction: EntryDirection,
     inputs: SearchInputs,
+    *,
+    directional_region: Any = None,
 ) -> EntryCandidate:
     tolerance = bay.tolerances
     footprint = bay.footprint
     north = (-bay.forward[0], -bay.forward[1])
     lateral_axis = bay.lateral
+    if directional_region is not None and getattr(
+        directional_region, "status", None
+    ) == "INFEASIBLE":
+        raise ValueError(
+            "directional usable region is infeasible: "
+            + "; ".join(getattr(directional_region, "blockers", ()))
+        )
+    region_checker = getattr(directional_region, "staging_contains", None)
     laterals = (
         -tolerance.lateral_m,
         -0.5 * tolerance.lateral_m,
@@ -617,6 +644,19 @@ def _derive_entry_candidate(
             for lateral in laterals:
                 x, y = staging_pose(candidate_standoff, lateral)
                 ok, detail = _pose_clear(inputs, footprint, x, y, bay.heading_rad)
+                if ok and callable(region_checker):
+                    ok = bool(
+                        region_checker(x, y, bay.heading_rad)
+                    )
+                    detail = {
+                        "reason": (
+                            "directional_staging_region_rejected"
+                            if not ok
+                            else "clear"
+                        ),
+                        "known_cells": [],
+                        "unknown_cells": [],
+                    }
                 if not ok:
                     failure = {
                         "standoff_m": round(candidate_standoff, 6),
@@ -652,6 +692,17 @@ def _derive_entry_candidate(
             value = nominal + offset
             x, y = staging_pose(value, lateral)
             ok, detail = _pose_clear(inputs, footprint, x, y, bay.heading_rad)
+            if ok and callable(region_checker):
+                ok = bool(region_checker(x, y, bay.heading_rad))
+                detail = {
+                    "reason": (
+                        "directional_staging_region_rejected"
+                        if not ok
+                        else "clear"
+                    ),
+                    "known_cells": [],
+                    "unknown_cells": [],
+                }
             if not ok:
                 raise ValueError(
                     "derived staging acceptance pose is not measured clear: "
@@ -705,6 +756,22 @@ def _derive_entry_candidate(
         region = _grow_clear_region(
             inputs, footprint, reference_xy, bay.heading_rad
         )
+    directional_aabb = (
+        None
+        if directional_region is None
+        else getattr(directional_region, "staging_aabb", None)
+    )
+    if directional_aabb is not None:
+        x_min = max(region[0], directional_aabb[0])
+        x_max = min(region[1], directional_aabb[1])
+        y_min = max(region[2], directional_aabb[2])
+        y_max = min(region[3], directional_aabb[3])
+        if x_min >= x_max or y_min >= y_max:
+            raise ValueError(
+                "directional staging region does not intersect the alignment "
+                "acceptance envelope"
+            )
+        region = (x_min, x_max, y_min, y_max)
     usable_exit = _ray_aabb_exit(
         bay.center_xy,
         north,
@@ -732,9 +799,30 @@ def _derive_entry_candidate(
             f"side of the slot region ({fully_outside_standoff:.3f} m) is not "
             "measured clear"
         )
+    region_production = True
+    if directional_region is not None:
+        region_status = str(
+            getattr(directional_region, "status", "UNKNOWN")
+        )
+        if region_status != "FEASIBLE_CANDIDATE":
+            unresolved.append(f"directional_usable_region:{region_status}")
+            unresolved.extend(
+                f"directional:{item}"
+                for item in getattr(directional_region, "blockers", ())
+            )
+        if not bool(
+            getattr(directional_region, "production_ready", False)
+        ):
+            region_production = False
+            unresolved.append("directional_region_not_production_ready")
     standoffs = tuple(sorted({round(item.standoff_m, 6) for item in staging}))
+    candidate_id = (
+        f"{bay.bay_id}_{direction.direction_id.split('_')[-2]}_entry"
+        if direction.face_status == "LEGACY_ENVELOPE_FACE"
+        else f"{bay.bay_id}:{direction.direction_id}:entry"
+    )
     return EntryCandidate(
-        candidate_id=f"{bay.bay_id}_{direction.direction_id.split('_')[-2]}_entry",
+        candidate_id=candidate_id,
         direction=direction,
         bay_id=bay.bay_id,
         target_pose=bay.target_pose,
@@ -751,18 +839,45 @@ def _derive_entry_candidate(
         standoff_search=tuple(search),
         geometry_status=(
             GEOMETRY_STATUS_PRODUCTION
-            if bay.verified_boundary and direction.legal
+            if bay.verified_boundary and direction.legal and region_production
             else GEOMETRY_STATUS_DERIVED_ESTIMATED_BOUNDARY
         ),
         unresolved=tuple(unresolved),
-        sources=bay.sources,
+        sources=(
+            *bay.sources,
+            *(
+                ()
+                if directional_region is None
+                else (
+                    "directional_usable_region:"
+                    + str(getattr(directional_region, "status", "UNKNOWN")),
+                )
+            ),
+        ),
     )
 
 
-def derive_entry_plan(bay: BayGeometry, inputs: SearchInputs) -> EntryPlan:
-    """Derive Entry directions and pre-entry envelopes for one measured bay."""
+def derive_entry_plan(
+    bay: BayGeometry,
+    inputs: SearchInputs,
+    *,
+    entry_directions: Optional[Sequence[EntryDirection]] = None,
+    directional_regions: Optional[Mapping[str, Any]] = None,
+) -> EntryPlan:
+    """Derive Entry directions and pre-entry envelopes for one measured bay.
 
-    directions = _derive_entry_directions(bay)
+    ``entry_directions`` accepts measured faces from
+    :mod:`vln.carla.measured_entry_geometry`; when absent the validated legacy
+    envelope-face derivation is used unchanged. ``directional_regions`` maps a
+    direction id to a :class:`DirectionalUsableRegion` and only adds
+    constraints; it never promotes a candidate to production.
+    """
+
+    directions = (
+        _derive_entry_directions(bay)
+        if entry_directions is None
+        else tuple(entry_directions)
+    )
     legal = [item for item in directions if item.legal]
     if not legal:
         return EntryPlan(
@@ -777,9 +892,17 @@ def derive_entry_plan(bay: BayGeometry, inputs: SearchInputs) -> EntryPlan:
         )
     candidates: list[EntryCandidate] = []
     reasons: list[str] = []
+    region_index = dict(directional_regions or {})
     for direction in legal:
         try:
-            candidates.append(_derive_entry_candidate(bay, direction, inputs))
+            candidates.append(
+                _derive_entry_candidate(
+                    bay,
+                    direction,
+                    inputs,
+                    directional_region=region_index.get(direction.direction_id),
+                )
+            )
         except ValueError as error:
             reasons.append(f"{direction.direction_id}: {error}")
     return EntryPlan(

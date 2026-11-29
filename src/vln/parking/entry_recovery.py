@@ -34,8 +34,7 @@ from typing import Optional, Sequence
 
 from vln.carla.alignment_control import alignment_overall_improved
 from vln.carla.alignment_route import AlignmentPlan, validate_alignment_poses
-from vln.carla.entry_scene import build_bay03_entry_route
-from vln.carla.parking_verdict import BAY03_ID, PARKING_SLOT_NODE_ID
+from vln.carla.entry_scene import ENTRY_ROUTE_BUILDERS
 from vln.carla.route_control import WHEELBASE, clamp, wrap_angle
 from vln.parking.alignment import (
     AlignmentBudget,
@@ -97,10 +96,9 @@ class EntryRecoveryStatus:
 def _require_target(target: object) -> AlignmentTarget:
     if not isinstance(target, AlignmentTarget):
         raise TypeError("target must be an AlignmentTarget")
-    if target.bay_id != BAY03_ID or target.slot_node_id != PARKING_SLOT_NODE_ID:
+    if (target.bay_id, target.slot_node_id) not in ENTRY_ROUTE_BUILDERS:
         raise ValueError(
-            "Entry feasibility recovery is only defined for the "
-            f"bay03/park_slot scene; got "
+            "Entry feasibility recovery requires a measured Entry route; got "
             f"{target.bay_id!r}/{target.slot_node_id!r}"
         )
     return target
@@ -165,7 +163,10 @@ def evaluate_entry_start_feasibility(
     if len(pose) != 3:
         raise ValueError("pose must be (x, y, yaw)")
     try:
-        _, audit = build_bay03_entry_route(
+        builder = ENTRY_ROUTE_BUILDERS[
+            (target.bay_id, target.slot_node_id)
+        ]
+        _, audit = builder(
             task_id=task_id,
             actual_pose=(float(pose[0]), float(pose[1]), float(pose[2])),
             obstacle_points=target.obstacle_points,

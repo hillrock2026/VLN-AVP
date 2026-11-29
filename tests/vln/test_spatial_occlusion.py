@@ -54,6 +54,8 @@ from vln.nav.binding_recovery import (
     REASON_PROJECTED_OVERLAP_ONLY,
     REASON_TARGET_REGION_OCCLUDED,
     REASON_TARGET_VOLUME_INTRUSION,
+    REASON_UNRESOLVED_OCCUPIED,
+    REASON_VISUAL_ADJACENCY,
     RECOVERY_OCCUPIED,
     RECOVERY_UNKNOWN,
     RECOVERY_VACANT,
@@ -915,3 +917,150 @@ def test_s4_high_oblique_view_is_clear_and_eligible_for_vacant() -> None:
     )
     assert acceptance.target_visibility == VISIBILITY_VISIBLE
     assert acceptance.acceptance_status == ACCEPTANCE_ACCEPTED
+
+
+# ---------------------------------------------------------------------------
+# 14. Neighbour-attributed OCCUPIED is unresolved, never VACANT
+# ---------------------------------------------------------------------------
+
+
+def test_neighbour_overlap_without_volume_intrusion_is_unresolved_occupied() -> None:
+    """Real RUN-01 numbers: bay11 projects over bay03, no 3D intrusion."""
+
+    neighbour_occupied = _acceptance(
+        "occupied",
+        critical=0.3375,
+        boundary=0.382759,
+        surface=0.30,
+        upper=0.0,
+        visual_overlap=0.210724,
+        intrusion=0.0,
+        verified=True,
+    )
+    assert neighbour_occupied.acceptance_status == ACCEPTANCE_EXCLUDED
+    assert REASON_UNRESOLVED_OCCUPIED in neighbour_occupied.exclusion_reasons
+
+    clear = _acceptance("vacant", critical=0.02)
+    evidence = [
+        _evidence(
+            "vacant",
+            frame=100,
+            viewpoint="clear-a",
+            acceptance=clear,
+            pose_x=-4.76,
+        ),
+        _evidence(
+            "vacant",
+            frame=101,
+            viewpoint="clear-b",
+            acceptance=clear,
+            pose_x=-4.13,
+        ),
+        _evidence(
+            "occupied",
+            frame=102,
+            viewpoint="low-neighbour-overlap",
+            acceptance=neighbour_occupied,
+            pose_x=-4.5,
+            source=EVIDENCE_SOURCE_NORMAL,
+        ),
+    ]
+    assessment = _assess(evidence)
+    assert assessment.occupancy == RECOVERY_UNKNOWN
+    assert assessment.sufficient is False
+    assert assessment.decision_code == "UNRESOLVED_OCCUPIED_SIGNAL"
+    assert assessment.occupied_evidence_ids == ()
+    assert len(assessment.unresolved_occupied_ids) == 1
+    binding = _binding(assessment)
+    assert binding.status == "unverified"
+    assert binding.executable is False
+
+
+def test_real_volume_intrusion_keeps_occupied_accepted() -> None:
+    intruded = _acceptance(
+        "occupied",
+        critical=0.10,
+        visual_overlap=0.40,
+        intrusion=0.40,
+        verified=True,
+    )
+    assert intruded.target_visibility == VISIBILITY_OCCLUDED
+    assert intruded.acceptance_status == ACCEPTANCE_ACCEPTED
+    assert REASON_TARGET_VOLUME_INTRUSION in intruded.exclusion_reasons
+
+    assessment = _assess(
+        [
+            _evidence(
+                "occupied",
+                frame=100,
+                viewpoint="intruded",
+                acceptance=intruded,
+                pose_x=-4.5,
+            )
+        ],
+        min_views=2,
+    )
+    assert assessment.occupancy == RECOVERY_OCCUPIED
+    assert assessment.sufficient is True
+
+
+def test_unknown_occluder_keeps_occupied_and_never_becomes_vacant() -> None:
+    unknown = _acceptance(
+        "occupied",
+        visual_overlap=0.21,
+        verified=False,
+        occluder_unknown=True,
+    )
+    assert unknown.target_visibility == VISIBILITY_PARTIALLY_VISIBLE
+    assert unknown.acceptance_status == ACCEPTANCE_ACCEPTED
+
+    clear = _acceptance("vacant", critical=0.02)
+    assessment = _assess(
+        [
+            _evidence(
+                "vacant",
+                frame=100,
+                viewpoint="clear-a",
+                acceptance=clear,
+                pose_x=-4.76,
+            ),
+            _evidence(
+                "vacant",
+                frame=101,
+                viewpoint="clear-b",
+                acceptance=clear,
+                pose_x=-4.13,
+            ),
+            _evidence(
+                "occupied",
+                frame=102,
+                viewpoint="unknown-occluder",
+                acceptance=unknown,
+                pose_x=-4.5,
+            ),
+        ]
+    )
+    assert assessment.occupancy == RECOVERY_OCCUPIED
+    assert assessment.decision_code == "OCCUPANCY_CONFLICT"
+
+
+def test_unverified_zero_intrusion_is_not_measured_proof() -> None:
+    """A default 0.0 intrusion without verified geometry must not downgrade."""
+
+    unmeasured = _acceptance("occupied", visual_overlap=0.21, verified=False)
+    assert unmeasured.acceptance_status == ACCEPTANCE_ACCEPTED
+    assert REASON_VISUAL_ADJACENCY in unmeasured.exclusion_reasons
+
+    assessment = _assess(
+        [
+            _evidence(
+                "occupied",
+                frame=100,
+                viewpoint="unmeasured-overlap",
+                acceptance=unmeasured,
+                pose_x=-4.5,
+            )
+        ]
+    )
+    assert assessment.occupancy == RECOVERY_OCCUPIED
+    assert assessment.sufficient is True

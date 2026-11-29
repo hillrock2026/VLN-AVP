@@ -41,13 +41,19 @@ vehicle.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional, Sequence
 
 from vln.carla.approach_feasibility import (
+    APPROACH_AREA_RADIUS_M,
+    MAX_ALIGNMENT_ROUNDS,
     ApproachEndpoint,
     evaluate_approach_endpoint,
+    predict_alignment,
 )
+from vln.carla.entry_clearance import _grid_rank, _swept_pair_cells
+from vln.carla.entry_route import ENTRY_STEP_M
+from vln.carla.entry_scene import ENTRY_ROUTE_BUILDERS
 from vln.carla.north_w6_alternative_connector import (
     DUBINS_WORDS,
     dubins_candidate,
@@ -73,6 +79,19 @@ from vln.carla.north_w6_connector_search import (
     sample_primitives,
     solve_lal,
     solve_lal_lal,
+)
+from vln.carla.scene_entry_maneuvers import (
+    DIRECTION_FORWARD,
+    MANEUVER_PRODUCTION_ROUTE,
+    build_entry_maneuver_route,
+    derive_entry_maneuvers,
+    maneuver_geometry_hash,
+    maneuver_poses,
+)
+from vln.parking.entry import (
+    EntryBudget,
+    EntryGeometryError,
+    EntryTolerances,
 )
 
 __all__ = [
@@ -144,6 +163,11 @@ CLASS_PENDING_BOUNDARY = "PENDING_BOUNDARY_VERIFICATION"
 MAX_CANDIDATES = 80
 #: Default number of scene endpoints that receive a connector search.
 MAX_SEARCH_ENDPOINTS = 5
+#: Radius factor for the optional short-connector Dubins family. The legal
+#: minimum radius requires the full 45 deg steering range; 1.1x keeps a real
+#: steering margin (about 2.7 deg at the 3.0 m wheelbase) without changing the
+#: legality threshold, which the evaluator still enforces.
+SHORT_DUBINS_RADIUS_FACTOR = 1.1
 _EPS = 1e-9
 
 
@@ -249,6 +273,9 @@ class ApproachScene:
     entry_reference_source: str = ""
     alignment_reference_xy: Optional[tuple[float, float]] = None
     alignment_reference_heading_rad: Optional[float] = None
+    #: CAP-15-07-02B: derive and evaluate a scene Entry maneuver family per
+    #: endpoint instead of accepting or rejecting the one profile route.
+    entry_maneuver_search: bool = False
 
     def __post_init__(self) -> None:
         if not self.scene_id.strip():
@@ -352,6 +379,7 @@ class ApproachScene:
             "max_steer_deg": round(math.degrees(self.max_steer_rad), 6),
             "min_legal_radius_m": round(self.min_radius_m, 6),
             "occupancy_grid_available": self.inputs is not None,
+            "entry_maneuver_search": self.entry_maneuver_search,
             "handoff": None if self.handoff is None else self.handoff.to_metadata(),
         }
 
@@ -518,7 +546,16 @@ def scene_from_alignment_target(
             float(target.reference_xy[0]),
             float(target.reference_xy[1]),
         ),
-        geometry_status=getattr(target, "geometry_status", "valid"),
+        # ``AlignmentTarget.geometry_status`` is a validity flag ("valid"), not
+        # the Entry-geometry vocabulary. A valid measured target in this table
+        # carries the production Entry route; anything else stays estimated.
+        geometry_status=(
+            "production_route"
+            if str(getattr(target, "geometry_status", "")).strip().lower()
+            in ("valid", "production", "production_route")
+            else str(getattr(target, "geometry_status", "")).strip()
+            or "derived_from_measured_geometry_estimated_boundary"
+        ),
     )
     scene = ApproachScene(
         scene_id=scene_id,
@@ -684,9 +721,12 @@ def select_search_endpoints(
         raise ValueError("max_endpoints must be positive")
     if len(endpoints) <= max_endpoints:
         return tuple(sorted(endpoints, key=lambda item: item.endpoint_id))
-    forward = scene.forward
-    left = scene.left
-    center_x, center_y = scene.bay_center_xy
+    reference_heading = scene.alignment_reference_heading_rad
+    forward = (math.cos(reference_heading), math.sin(reference_heading))
+    left = (-math.sin(reference_heading), math.cos(reference_heading))
+    # The acceptance envelope is centred on the declared alignment reference.
+    # In staging-entry mode that is the pre-Entry pose, not the in-bay centre.
+    center_x, center_y = scene.alignment_reference_xy
 
     def along(item: ApproachEndpoint) -> float:
         return (item.x - center_x) * forward[0] + (item.y - center_y) * forward[1]
@@ -734,7 +774,13 @@ class ConnectorFamily:
     word: str = ""
 
     def __post_init__(self) -> None:
-        if self.kind not in ("LAL_SHORT", "LAL_LONG", "DUBINS", "LALAL_RL"):
+        if self.kind not in (
+            "LAL_SHORT",
+            "LAL_LONG",
+            "DUBINS",
+            "LALAL_RL",
+            "LALAL_LR",
+        ):
             raise ValueError(f"unknown connector kind {self.kind!r}")
         if self.kind == "DUBINS" and self.word not in DUBINS_WORDS:
             raise ValueError(f"unknown Dubins word {self.word!r}")
@@ -753,6 +799,8 @@ def default_connector_families(
     endpoint: ApproachEndpoint,
     *,
     start_yaw_rad: Optional[float] = None,
+    include_short_dubins: bool = False,
+    include_lead_in_families: bool = False,
 ) -> tuple[ConnectorFamily, ...]:
     """Derive a bounded family set from the scene's kinematics and heading change.
 
@@ -760,6 +808,13 @@ def default_connector_families(
     first-arc angle is one third of the short-way heading change, and the second
     arc is the remaining long-way turn, so the split is a property of the
     geometry rather than a tuned constant.
+
+    ``include_short_dubins`` adds the complete six-word Dubins family at
+    ``SHORT_DUBINS_RADIUS_FACTOR`` times the legal minimum radius (1.1x, so
+    the selected path keeps a real steering margin). It is a completeness
+    extension for short connectors, where one-arc LAL and the 1.5x-radius
+    Dubins families have no forward solution; every added candidate is audited
+    by the same evaluator and the legal steering limit is unchanged.
     """
 
     rmin = scene.min_radius_m
@@ -788,6 +843,48 @@ def default_connector_families(
             parameters={"radius_m": rmin},
         ),
     ]
+    if include_short_dubins:
+        short_radius = SHORT_DUBINS_RADIUS_FACTOR * rmin
+        for word in DUBINS_WORDS:
+            families.append(
+                ConnectorFamily(
+                    family_id=f"DUBINS_{word}_r{short_radius:.2f}",
+                    kind="DUBINS",
+                    parameters={"radius_m": short_radius},
+                    word=word,
+                )
+            )
+    if include_lead_in_families:
+        # Short-way LALAL (arc-line-arc-line) with a final straight. The
+        # first-arc angle is a small fraction of the short-way heading change
+        # with the opposite sign, so the second arc does the remaining turn and
+        # the solved final straight is a real terminal lead-in. Every
+        # candidate is audited by the unchanged evaluator.
+        for fraction in (0.25, 1.0 / 3.0, 0.5):
+            delta1 = -delta * fraction
+            delta2 = delta - delta1
+            for radius1, radius2 in (
+                (rmin, rmin),
+                (rmin, 1.5 * rmin),
+                (1.5 * rmin, rmin),
+                (1.5 * rmin, 1.5 * rmin),
+            ):
+                families.append(
+                    ConnectorFamily(
+                        family_id=(
+                            f"LALAL_LR_d1{math.degrees(delta1):+.1f}_"
+                            f"r1{radius1:.2f}_r2{radius2:.2f}_s0.00"
+                        ),
+                        kind="LALAL_LR",
+                        parameters={
+                            "radius1_m": radius1,
+                            "radius2_m": radius2,
+                            "delta1_rad": delta1,
+                            "delta2_rad": delta2,
+                            "leading_straight_m": 0.0,
+                        },
+                    )
+                )
     for word in DUBINS_WORDS:
         families.append(
             ConnectorFamily(
@@ -838,6 +935,8 @@ class ConnectorCandidate:
         # metadata; the real family is ``family_id``.
         if self.family_id.startswith("HYBRID"):
             family = "HYBRID_ASTAR"
+        elif self.family_id.startswith("LALAL_LR"):
+            family = "LALAL_LR"
         elif self.family_id.startswith("LALAL_RL"):
             family = "LALAL_RL"
         elif self.family_id.startswith("LAL_SHORT"):
@@ -907,7 +1006,11 @@ def build_connector_candidates(
                 delta1_rad=float(family.parameters["delta1_rad"]),
                 radius2_m=float(family.parameters["radius2_m"]),
                 delta2_rad=float(family.parameters["delta2_rad"]),
-                family="LALAL_RL",
+                family=(
+                    "LALAL_LR"
+                    if family.kind == "LALAL_LR"
+                    else "LALAL_RL"
+                ),
             )
             if solved is None:
                 error = solve_error
@@ -1007,12 +1110,21 @@ def _forward_only_check(scene: ApproachScene, candidate: ConnectorCandidate) -> 
     }
 
 
-def _cell_audit(scene: ApproachScene, candidate: ConnectorCandidate, config: SearchConfig) -> dict:
-    """Per-pose full-footprint cell classification via the production helper."""
+def _cell_audit(
+    scene: ApproachScene,
+    poses: Any,
+    config: SearchConfig,
+) -> dict:
+    """Per-pose full-footprint cell classification via the production helper.
+
+    ``poses`` is a sampled pose sequence; a ``ConnectorCandidate`` is accepted
+    as before and sampled with the search step.
+    """
 
     assert scene.inputs is not None
     footprint = scene.footprint
-    poses = sample_primitives(candidate.primitives, config.sample_step_m)
+    if hasattr(poses, "primitives"):
+        poses = sample_primitives(poses.primitives, config.sample_step_m)
     known_cells: set[tuple[int, int]] = set()
     unknown_cells: set[tuple[int, int]] = set()
     known_poses = 0
@@ -1021,6 +1133,26 @@ def _cell_audit(scene: ApproachScene, candidate: ConnectorCandidate, config: Sea
     first_known: Optional[dict] = None
     first_unknown: Optional[dict] = None
     pose_records: list[dict] = []
+    # The vehicle's own current (start) pose is collision-free by definition:
+    # the footprint at ``w6.start`` is exactly where the ego is now. When the
+    # caller opts in, UNKNOWN cells that this stationary footprint intersects
+    # are the ego itself, not environment evidence, and are dropped from the
+    # connector's unknown set (KNOWN cells are never dropped). This is the same
+    # rect-rect intersection test the moving footprint uses; it never invents a
+    # CLEAR measurement for any cell outside the ego's own body.
+    ego_self_enabled = bool(getattr(config, "ego_self_exclusion", False))
+    ego_self_cells: set[tuple[int, int]] = set()
+    if ego_self_enabled:
+        start = getattr(scene.inputs.w6, "start", None)
+        if start is not None:
+            start_cells = intersected_cells(
+                scene.inputs, start.x, start.y, start.yaw_rad
+            )
+            if start_cells is not None:
+                ego_self_cells = {
+                    (ix, iy) for ix, iy, _status in start_cells
+                }
+    ego_self_excluded_unknown_poses = 0
     for pose in poses:
         cells = intersected_cells(
             scene.inputs, pose.x, pose.y, pose.yaw_rad
@@ -1059,14 +1191,25 @@ def _cell_audit(scene: ApproachScene, candidate: ConnectorCandidate, config: Sea
         known = [
             f"x{ix}_y{iy}" for ix, iy, status in cells if status == STATUS_KNOWN
         ]
-        unknown = [
-            f"x{ix}_y{iy}" for ix, iy, status in cells if status == STATUS_UNKNOWN
+        unknown_pairs = [
+            (ix, iy)
+            for ix, iy, status in cells
+            if status == STATUS_UNKNOWN
+            and not (ego_self_cells and (ix, iy) in ego_self_cells)
         ]
+        ego_self_dropped = [
+            (ix, iy)
+            for ix, iy, status in cells
+            if status == STATUS_UNKNOWN and (ix, iy) in ego_self_cells
+        ]
+        if ego_self_dropped:
+            ego_self_excluded_unknown_poses += 1
+        unknown = [f"x{ix}_y{iy}" for ix, iy in unknown_pairs]
         for ix, iy, status in cells:
             if status == STATUS_KNOWN:
                 known_cells.add((ix, iy))
-            elif status == STATUS_UNKNOWN:
-                unknown_cells.add((ix, iy))
+        for ix, iy in unknown_pairs:
+            unknown_cells.add((ix, iy))
         clear = sum(1 for _, _, status in cells if status == STATUS_CLEAR)
         if known:
             known_poses += 1
@@ -1099,6 +1242,9 @@ def _cell_audit(scene: ApproachScene, candidate: ConnectorCandidate, config: Sea
                 "cells_clear": clear,
                 "known_cells": known,
                 "unknown_cells": unknown,
+                "ego_self_excluded_cells": [
+                    f"x{ix}_y{iy}" for ix, iy in ego_self_dropped
+                ],
             }
         )
         pose_records.append(record)
@@ -1118,6 +1264,595 @@ def _cell_audit(scene: ApproachScene, candidate: ConnectorCandidate, config: Sea
         ],
         "first_known_pose": first_known,
         "first_unknown_pose": first_unknown,
+        "ego_self_exclusion_enabled": ego_self_enabled,
+        "ego_self_cell_count": len(ego_self_cells),
+        "ego_self_cells": [
+            f"x{ix}_y{iy}" for ix, iy in sorted(ego_self_cells)
+        ],
+        "ego_self_excluded_unknown_pose_count": (
+            ego_self_excluded_unknown_poses
+        ),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# CAP-15-07-02B: scene-derived Entry maneuver evaluation
+# --------------------------------------------------------------------------- #
+
+#: The production Entry execution budget. A maneuver that needs more distance
+#: or more segments than the existing Entry stage is allowed can not be
+#: executed and is rejected instead of being reported feasible.
+ENTRY_MANEUVER_BUDGET_M = EntryBudget().max_total_distance_m
+ENTRY_MANEUVER_MAX_SEGMENTS = EntryBudget().max_segments
+#: Reason codes kept in the entry-level record (per-maneuver records keep the
+#: full lists).
+_MAX_ENTRY_REASONS = 12
+
+#: Motion directions the existing production Entry executor can drive.
+#: ``scripts/carla_cap07b04_entry.py:_drive_entry_segment`` commands forward
+#: motion only (``entry_control.entry_segment_command`` -> ``VehicleControl``
+#: without ``reverse``); the production ``EntryRouteSegment`` carries no
+#: direction. Reverse actuation exists in the same CARLA adapter
+#: (``_drive_terminal_phase`` / ``entry_terminal.terminal_phase_command``) and
+#: is already used by the Refinement stage through the same Agent-Kernel
+#: ``parking.move`` single-use permit, but no reverse *path-tracking* Entry
+#: driver exists. Until one is validated, reverse maneuvers are generated and
+#: audited but can never be selected as executable.
+ENTRY_EXECUTABLE_DIRECTIONS = frozenset({DIRECTION_FORWARD})
+
+
+def _swept_entry_audit(
+    scene: ApproachScene,
+    maneuver: Any,
+) -> dict:
+    """Classify the swept cell union of one maneuver with the Entry sweep query.
+
+    This is :func:`vln.carla.entry_clearance._swept_pair_cells` - the exact
+    conservative query the production ENTRY clearance uses - evaluated against
+    the measured grid, using the *vehicle* pose at every sample (a reverse
+    section is sampled with ``yaw + pi``, so the footprint is never taken in a
+    direction the vehicle would not have). It is a grid question only: per-cell
+    evidence and the final trusted-clear decision stay in ``entry_clearance``.
+    """
+
+    assert scene.inputs is not None
+    try:
+        poses = maneuver_poses(maneuver, step_m=ENTRY_STEP_M)
+    except ValueError as error:
+        return {
+            "evaluated": False,
+            "error": str(error),
+            "pose_count": 0,
+            "sampled_pair_count": 0,
+            "cell_count": 0,
+            "known_cell_ids": [],
+            "unknown_cell_ids": [],
+            "outside_coverage_pair_count": 0,
+        }
+    cells: dict[tuple[int, int], str] = {}
+    outside_pairs = 0
+    for first, second in zip(poses, poses[1:]):
+        result = _swept_pair_cells(
+            scene.footprint,
+            scene.inputs.cells,
+            (first.x, first.y, first.yaw_rad),
+            (second.x, second.y, second.yaw_rad),
+        )
+        if result is None:
+            outside_pairs += 1
+            continue
+        for ix, iy, status in result:
+            previous = cells.get((ix, iy))
+            if previous is None or _grid_rank(status) > _grid_rank(previous):
+                cells[(ix, iy)] = status
+    known = sorted(
+        f"x{ix}_y{iy}"
+        for (ix, iy), status in cells.items()
+        if status == STATUS_KNOWN
+    )
+    unknown = sorted(
+        f"x{ix}_y{iy}"
+        for (ix, iy), status in cells.items()
+        if status == STATUS_UNKNOWN
+    )
+    return {
+        "evaluated": True,
+        "pose_count": len(poses),
+        "sampled_pair_count": max(0, len(poses) - 1),
+        "cell_count": len(cells),
+        "known_cell_ids": known,
+        "unknown_cell_ids": unknown,
+        "outside_coverage_pair_count": outside_pairs,
+    }
+
+
+def _entry_maneuver_status(
+    *,
+    route_audit: dict,
+    swept: Optional[Mapping[str, Any]],
+    budget_ok: bool,
+    budget_reason: Optional[str],
+) -> tuple[str, list[str]]:
+    """Hard-reject first, then evidence-unknown, else OK. Never clears UNKNOWN."""
+
+    reasons: list[str] = []
+    hard = False
+    if not budget_ok:
+        hard = True
+        reasons.append(budget_reason or "entry_route_exceeds_production_budget")
+    if not route_audit.get("ok"):
+        hard = True
+        reasons.extend(
+            f"route:{reason}"
+            for reason in list(route_audit.get("reasons") or ())[:6]
+        )
+    if swept is not None:
+        known = list(swept.get("known_cell_ids") or ())
+        if known:
+            hard = True
+            reasons.append(f"entry_known_obstacle_cells={len(known)}")
+        outside = int(swept.get("outside_coverage_pair_count") or 0)
+        if outside:
+            reasons.append(f"entry_outside_coverage_pairs={outside}")
+        unknown = list(swept.get("unknown_cell_ids") or ())
+        if unknown:
+            reasons.append(f"entry_unknown_cells={len(unknown)}")
+    if hard:
+        return "ENTRY_ROUTE_REJECTED", reasons
+    if swept is None:
+        reasons.append("entry_sweep_not_evaluated")
+        return "ENTRY_ROUTE_UNKNOWN", reasons
+    if reasons:
+        return "ENTRY_ROUTE_UNKNOWN", reasons
+    return "ENTRY_AUDIT_OK", []
+
+
+def entry_direction_execution_supported(maneuver: Any) -> bool:
+    """Can the existing production Entry executor drive this gear sequence?
+
+    ``ENTRY_EXECUTABLE_DIRECTIONS`` is the single capability declaration; it
+    contains ``FORWARD`` only because the production Entry segment driver has
+    no reverse path-tracking mode (see the constant's comment).
+    """
+
+    return all(
+        direction in ENTRY_EXECUTABLE_DIRECTIONS
+        for direction in maneuver.motion_directions
+    )
+
+
+def _gate_maneuver_direction(
+    status: str,
+    reasons: Sequence[str],
+    maneuver: Any,
+) -> tuple[str, list[str], bool]:
+    """Fail closed on a gear sequence the Entry executor can not drive."""
+
+    supported = entry_direction_execution_supported(maneuver)
+    if status != "ENTRY_AUDIT_OK" or supported:
+        return status, list(reasons), supported
+    return (
+        "ENTRY_ROUTE_REJECTED",
+        [
+            "entry_direction_execution_unsupported:"
+            + "+".join(maneuver.motion_directions)
+        ],
+        False,
+    )
+
+
+def _entry_maneuver_rank_key(record: Mapping[str, Any]) -> tuple:
+    """Rank legal maneuvers: larger steering/boundary margin, then shorter."""
+
+    margin = record.get("steering_margin_deg")
+    boundary = record.get("terminal_boundary_clearance_m")
+    return (
+        -float("inf") if margin is None else -float(margin),
+        -float("inf") if boundary is None else -float(boundary),
+        float(record.get("path_length_m") or float("inf")),
+        int(record.get("gear_transitions") or 0),
+        str(record.get("maneuver_id")),
+    )
+
+
+def _entry_maneuver_evaluation(
+    scene: ApproachScene,
+    endpoint: ApproachEndpoint,
+) -> Optional[dict]:
+    """Generate and gate the scene-derived Entry maneuver family for ``endpoint``.
+
+    The manoeuvres start from the *predicted post-Alignment Entry start pose*,
+    target the production route's own measured final pose, and are audited by
+    (a) the production Entry route audit and (b) the production swept-cell
+    query against the measured grid. No threshold is introduced here.
+    """
+
+    if scene.handoff is None or scene.handoff.alignment_target is None:
+        return None
+    if scene.inputs is None:
+        return None
+    target = scene.handoff.alignment_target
+    builder = ENTRY_ROUTE_BUILDERS.get(
+        (str(target.bay_id), str(target.slot_node_id))
+    )
+    if builder is None:
+        return None
+    base = {
+        "maneuver_count": 0,
+        "maneuvers": [],
+        "selected_maneuver": None,
+        "feasible_maneuver_ids": [],
+        "budget_m": ENTRY_MANEUVER_BUDGET_M,
+        "max_segments": ENTRY_MANEUVER_MAX_SEGMENTS,
+    }
+    prediction = predict_alignment(
+        endpoint,
+        target=target,
+        max_alignment_rounds=MAX_ALIGNMENT_ROUNDS,
+        approach_area_radius_m=APPROACH_AREA_RADIUS_M,
+    )
+    if not prediction.ok:
+        return {
+            **base,
+            "status": "ALIGNMENT_REJECTED",
+            "ok": False,
+            "alignment_status": prediction.status,
+            "entry_start_pose": list(prediction.predicted_pose),
+            "reasons": [
+                f"alignment:{reason}" for reason in prediction.reasons
+            ],
+        }
+    entry_start = prediction.predicted_pose
+    task_id = f"{scene.scene_id}:{endpoint.endpoint_id}:scene-entry"
+    try:
+        production_route, production_audit = builder(
+            task_id=task_id,
+            actual_pose=entry_start,
+            obstacle_points=tuple(getattr(target, "obstacle_points", ()) or ()),
+            tolerances=EntryTolerances(),
+            budget=EntryBudget(),
+        )
+    except (EntryGeometryError, TypeError, ValueError) as error:
+        return {
+            **base,
+            "status": "ENTRY_ROUTE_REJECTED",
+            "ok": False,
+            "alignment_status": prediction.status,
+            "entry_start_pose": list(entry_start),
+            "reasons": [
+                "production_entry_route_unavailable:"
+                f"{type(error).__name__}:{error}"
+            ],
+        }
+    terminal = (
+        float(production_route.target_pose[0]),
+        float(production_route.target_pose[1]),
+        float(production_route.target_heading_rad),
+    )
+    maneuvers = derive_entry_maneuvers(
+        entry_start_pose=entry_start,
+        terminal_pose=terminal[:2],
+        terminal_heading_rad=terminal[2],
+        bay_polygon=tuple(getattr(target, "bay_polygon")),
+        entry_xy=tuple(getattr(target, "entry_xy")),
+        wheelbase_m=scene.wheelbase_m,
+        max_steer_rad=scene.max_steer_rad,
+        production_points=production_route.points,
+    )
+    records: list[dict] = []
+    full_records: dict[str, dict] = {}
+    for maneuver in maneuvers:
+        if maneuver.strategy == MANEUVER_PRODUCTION_ROUTE:
+            route = production_route
+            route_audit = production_audit
+        elif maneuver.path_length_m > ENTRY_MANEUVER_BUDGET_M + 1e-6:
+            # The geometry is already longer than the production Entry budget;
+            # nothing downstream can make it executable, so it is rejected
+            # without the (expensive) route/sweep audits.
+            records.append(
+                {
+                    "maneuver_id": maneuver.maneuver_id,
+                    "strategy": maneuver.strategy,
+                    "word": maneuver.word,
+                    "radius_m": (
+                        None
+                        if maneuver.radius_m is None
+                        else round(maneuver.radius_m, 4)
+                    ),
+                    "status": "ENTRY_ROUTE_REJECTED",
+                    "ok": False,
+                    "reasons": [
+                        "entry_route_length_exceeds_budget:"
+                        f"{maneuver.path_length_m:.3f}>"
+                        f"{ENTRY_MANEUVER_BUDGET_M:.3f}"
+                    ],
+                    "path_length_m": round(maneuver.path_length_m, 4),
+                    "route_hash": None,
+                    "steering_margin_deg": None,
+                    "max_required_steer_deg": None,
+                    "terminal_boundary_clearance_m": None,
+                    "known_obstacle_cell_count": None,
+                    "unknown_cell_count": None,
+                    "outside_coverage_pair_count": None,
+                    "segment_count": None,
+                    "budget_ok": False,
+                    "sweep_evaluated": False,
+                    "directions": list(maneuver.motion_directions),
+                    "gear_transitions": maneuver.gear_transitions,
+                    "execution_supported": False,
+                    "geometry_hash": maneuver_geometry_hash(maneuver),
+                }
+            )
+            continue
+        else:
+            try:
+                route, route_audit = build_entry_maneuver_route(
+                    target, maneuver, task_id=task_id
+                )
+            except (EntryGeometryError, TypeError, ValueError) as error:
+                records.append(
+                    {
+                        "maneuver_id": maneuver.maneuver_id,
+                        "strategy": maneuver.strategy,
+                        "word": maneuver.word,
+                        "radius_m": maneuver.radius_m,
+                        "status": "ENTRY_ROUTE_REJECTED",
+                        "ok": False,
+                        "reasons": [
+                            "entry_route_build_failed:"
+                            f"{type(error).__name__}:{error}"
+                        ],
+                        "path_length_m": round(maneuver.path_length_m, 4),
+                        "route_hash": None,
+                        "steering_margin_deg": None,
+                        "max_required_steer_deg": None,
+                        "terminal_boundary_clearance_m": None,
+                        "known_obstacle_cell_count": None,
+                        "unknown_cell_count": None,
+                        "outside_coverage_pair_count": None,
+                        "segment_count": None,
+                        "budget_ok": None,
+                        "sweep_evaluated": False,
+                        "directions": list(maneuver.motion_directions),
+                        "gear_transitions": maneuver.gear_transitions,
+                        "execution_supported": False,
+                        "geometry_hash": maneuver_geometry_hash(maneuver),
+                    }
+                )
+                continue
+        budget_reason = None
+        budget_ok = True
+        if route.length_m > ENTRY_MANEUVER_BUDGET_M + 1e-9:
+            budget_ok = False
+            budget_reason = (
+                f"entry_route_length_exceeds_budget:"
+                f"{route.length_m:.3f}>{ENTRY_MANEUVER_BUDGET_M:.3f}"
+            )
+        elif len(route.segments) > ENTRY_MANEUVER_MAX_SEGMENTS:
+            budget_ok = False
+            budget_reason = (
+                f"entry_route_segments_exceed_budget:"
+                f"{len(route.segments)}>{ENTRY_MANEUVER_MAX_SEGMENTS}"
+            )
+        swept: Optional[dict] = None
+        if budget_ok and route_audit.get("ok"):
+            swept = _swept_entry_audit(scene, maneuver)
+        status, reasons = _entry_maneuver_status(
+            route_audit=route_audit,
+            swept=swept,
+            budget_ok=budget_ok,
+            budget_reason=budget_reason,
+        )
+        geometry_status = status
+        status, reasons, execution_supported = _gate_maneuver_direction(
+            status, reasons, maneuver
+        )
+        turn = dict(route_audit.get("turn") or {})
+        required = turn.get("max_required_steer_deg")
+        max_steer = turn.get("max_steer_deg")
+        record = {
+            "maneuver_id": maneuver.maneuver_id,
+            "strategy": maneuver.strategy,
+            "word": maneuver.word,
+            "radius_m": (
+                None
+                if maneuver.radius_m is None
+                else round(maneuver.radius_m, 4)
+            ),
+            "status": status,
+            "geometry_status": geometry_status,
+            "direction_execution_supported": execution_supported,
+            "ok": status == "ENTRY_AUDIT_OK",
+            "reasons": reasons[:6],
+            "path_length_m": round(route.length_m, 4),
+            "route_hash": route.route_hash if execution_supported else None,
+            "directions": list(maneuver.motion_directions),
+            "gear_transitions": maneuver.gear_transitions,
+            "execution_supported": execution_supported,
+            "geometry_hash": maneuver_geometry_hash(maneuver),
+            "steering_margin_deg": (
+                None
+                if required is None or max_steer is None
+                else round(float(max_steer) - float(required), 3)
+            ),
+            "max_required_steer_deg": required,
+            "terminal_boundary_clearance_m": route_audit.get(
+                "terminal_boundary_clearance_m"
+            ),
+            "known_obstacle_cell_count": (
+                None
+                if swept is None
+                else len(swept.get("known_cell_ids") or ())
+            ),
+            "unknown_cell_count": (
+                None
+                if swept is None
+                else len(swept.get("unknown_cell_ids") or ())
+            ),
+            "outside_coverage_pair_count": (
+                None
+                if swept is None
+                else swept.get("outside_coverage_pair_count")
+            ),
+            "segment_count": len(route.segments),
+            "budget_ok": budget_ok,
+            "sweep_evaluated": swept is not None,
+        }
+        records.append(record)
+        if status == "ENTRY_AUDIT_OK":
+            sampled = maneuver_poses(maneuver, step_m=ENTRY_STEP_M)
+            sampled_directions = (
+                tuple(
+                    maneuver.directions[sample.primitive_index]
+                    for sample in sampled
+                )
+                if maneuver.primitives
+                else (DIRECTION_FORWARD,) * len(sampled)
+            )
+            sections: list[dict] = []
+            for index, direction in enumerate(sampled_directions):
+                if not sections or sections[-1]["direction"] != direction:
+                    sections.append(
+                        {
+                            "start_index": index,
+                            "end_index": index,
+                            "direction": direction,
+                        }
+                    )
+                else:
+                    sections[-1]["end_index"] = index
+            full_records[maneuver.maneuver_id] = {
+                **record,
+                "poses": [
+                    [
+                        round(sample.x, 6),
+                        round(sample.y, 6),
+                        round(sample.yaw_rad, 9),
+                    ]
+                    for sample in sampled
+                ],
+                "direction_sections": sections,
+                "primitive_directions": list(maneuver.directions),
+                "cusp_poses": [
+                    [round(value, 6) for value in pose]
+                    for pose in maneuver.cusp_poses
+                ],
+                "start_pose": {
+                    "x_m": round(maneuver.start_pose[0], 6),
+                    "y_m": round(maneuver.start_pose[1], 6),
+                    "yaw_rad": maneuver.start_pose[2],
+                },
+                "terminal_pose": {
+                    "x_m": round(terminal[0], 6),
+                    "y_m": round(terminal[1], 6),
+                    "yaw_rad": terminal[2],
+                },
+                "via_pose": maneuver.via_pose,
+                "route_id": route.route_id,
+                "target_heading_rad": terminal[2],
+                "turn": {
+                    "max_required_steer_deg": required,
+                    "max_steer_deg": max_steer,
+                    "min_radius_m": turn.get("min_radius_m"),
+                },
+                "terminal_footprint_inside_bay": route_audit.get(
+                    "terminal_footprint_inside_bay"
+                ),
+                "points": [
+                    [round(x, 6), round(y, 6)] for x, y in maneuver.points
+                ],
+            }
+
+    feasible = [record for record in records if record["ok"]]
+    forward_records = [
+        record for record in records if record["directions"] == ["FORWARD"]
+    ]
+    reverse_records = [
+        record for record in records if record["directions"] == ["REVERSE"]
+    ]
+    mixed_records = [
+        record
+        for record in records
+        if len(record["directions"]) > 1
+    ]
+    selected_maneuver: Optional[dict] = None
+    if feasible:
+        production = next(
+            (
+                record
+                for record in feasible
+                if record["maneuver_id"] == MANEUVER_PRODUCTION_ROUTE
+            ),
+            None,
+        )
+        chosen = (
+            production
+            if production is not None
+            else min(feasible, key=_entry_maneuver_rank_key)
+        )
+        selected_maneuver = full_records[chosen["maneuver_id"]]
+        status = "ENTRY_AUDIT_OK"
+        reasons: list[str] = []
+    elif any(record["status"] == "ENTRY_ROUTE_UNKNOWN" for record in records):
+        status = "ENTRY_ROUTE_UNKNOWN"
+        reasons = [
+            "entry_maneuver_evidence_insufficient",
+            f"maneuver_count={len(records)}",
+        ]
+        for record in records[: _MAX_ENTRY_REASONS]:
+            for reason in record["reasons"][:2]:
+                reasons.append(f"{record['maneuver_id']}:{reason}")
+    else:
+        status = "ENTRY_ROUTE_REJECTED"
+        reasons = [
+            "all_entry_maneuvers_rejected",
+            f"maneuver_count={len(records)}",
+        ]
+        for record in records[: _MAX_ENTRY_REASONS]:
+            for reason in record["reasons"][:2]:
+                reasons.append(f"{record['maneuver_id']}:{reason}")
+    return {
+        **base,
+        "status": status,
+        "ok": bool(feasible),
+        "alignment_status": prediction.status,
+        "entry_start_pose": list(entry_start),
+        "maneuver_count": len(records),
+        "maneuvers": records,
+        "forward_maneuver_count": len(forward_records),
+        "reverse_maneuver_count": len(reverse_records),
+        "mixed_gear_maneuver_count": len(mixed_records),
+        "executable_maneuver_count": sum(
+            1 for record in records if record.get("execution_supported")
+        ),
+        "executable_directions": sorted(ENTRY_EXECUTABLE_DIRECTIONS),
+        "feasible_maneuver_ids": [
+            record["maneuver_id"] for record in feasible
+        ],
+        "selected_maneuver": selected_maneuver,
+        "reasons": list(dict.fromkeys(reasons))[:_MAX_ENTRY_REASONS],
+    }
+
+
+def _entry_maneuver_summary(value: Mapping[str, Any]) -> dict:
+    return {
+        "status": value.get("status"),
+        "ok": bool(value.get("ok")),
+        "alignment_status": value.get("alignment_status"),
+        "entry_start_pose": value.get("entry_start_pose"),
+        "maneuver_count": value.get("maneuver_count"),
+        "forward_maneuver_count": value.get("forward_maneuver_count"),
+        "reverse_maneuver_count": value.get("reverse_maneuver_count"),
+        "mixed_gear_maneuver_count": value.get("mixed_gear_maneuver_count"),
+        "executable_maneuver_count": value.get("executable_maneuver_count"),
+        "executable_directions": list(value.get("executable_directions") or ()),
+        "feasible_maneuver_ids": list(value.get("feasible_maneuver_ids") or ()),
+        "selected_maneuver_id": (
+            None
+            if value.get("selected_maneuver") is None
+            else value["selected_maneuver"].get("maneuver_id")
+        ),
+        "reasons": list(value.get("reasons") or ())[:6],
     }
 
 
@@ -1126,6 +1861,8 @@ def _downstream(
     endpoint: ApproachEndpoint,
     candidate: ConnectorCandidate,
     record: Mapping[str, Any],
+    *,
+    entry_maneuvers: Optional[Mapping[str, Any]] = None,
 ) -> dict:
     tolerance = scene.tolerances
     # Alignment is measured against the declared staging reference, not the bay
@@ -1189,6 +1926,37 @@ def _downstream(
             "alignment_status": evaluation.alignment_status,
             "metrics": dict(evaluation.metrics),
         }
+        if (
+            scene.entry_maneuver_search
+            and entry_maneuvers is not None
+            and entry_maneuvers.get("status") != "ALIGNMENT_REJECTED"
+        ):
+            # CAP-15-07-02B: the production Entry record above is the
+            # single-profile verdict. The scene-derived maneuver family (which
+            # includes that same production route) is the real gate; its
+            # production-route record is retained below for comparison.
+            entry = {
+                "status": entry_maneuvers["status"],
+                "source": (
+                    "scene-derived Entry maneuvers: production route + "
+                    "forward-only Dubins family from measured geometry"
+                ),
+                "ok": bool(entry_maneuvers.get("ok")),
+                "reasons": list(entry_maneuvers.get("reasons") or ()),
+                "geometry_status": "production_route",
+                "unresolved": [],
+                "alignment_status": evaluation.alignment_status,
+                "metrics": dict(evaluation.metrics),
+                "production_route": {
+                    "status": "ENTRY_AUDIT_OK" if evaluation.ok else "ENTRY_AUDIT_FAILED",
+                    "ok": evaluation.ok,
+                    "reasons": list(evaluation.reasons),
+                },
+                "maneuver_summary": _entry_maneuver_summary(entry_maneuvers),
+                "maneuver_count": entry_maneuvers.get("maneuver_count"),
+                "maneuvers": list(entry_maneuvers.get("maneuvers") or ()),
+                "selected_maneuver": entry_maneuvers.get("selected_maneuver"),
+            }
     else:
         entry = {
             "status": "PENDING_ENTRY_GEOMETRY_UNDEFINED",
@@ -1206,6 +1974,11 @@ def _downstream(
         "ENTRY_AUDIT_FAILED",
         "ENTRY_ROUTE_REJECTED",
         "ALIGNMENT_REJECTED",
+        # The Entry maneuver search itself failed (it raised). That is a hard
+        # rejection, not an estimated-boundary success: mapping it here keeps
+        # it in the CLASS_ENTRY_INCOMPATIBLE branch so it can never be
+        # reclassified as FEASIBLE downstream.
+        "ENTRY_MANEUVER_SEARCH_FAILED",
     ):
         status = "ENTRY_AUDIT_FAILED"
     elif entry["status"] == "ALIGNMENT_BOUNDARY_UNRESOLVED":
@@ -1256,6 +2029,7 @@ def evaluate_connector(
     config: Optional[SearchConfig] = None,
     *,
     store_poses: bool = True,
+    entry_maneuvers: Optional[Mapping[str, Any]] = None,
 ) -> dict:
     """Evaluate one connector with the production evaluator and the full chain."""
 
@@ -1263,14 +2037,35 @@ def evaluate_connector(
         raise ValueError("connector evaluation requires the scene occupancy grid")
     config = config or SearchConfig()
     path_candidate = candidate.to_path_candidate()
+    # In staging-entry mode the connector target is the pre-Entry staging pose,
+    # so the target tolerance is checked against the scene's declared alignment
+    # reference, not the in-bay slot centre. The slot's usable region describes
+    # the final bay, not the staging pose, so it is not applied here; the Entry
+    # audit below is the downstream check for the bay itself.
     evaluation = evaluate_candidate(
-        scene.inputs, path_candidate, config, store_poses=False
+        scene.inputs,
+        path_candidate,
+        config,
+        store_poses=False,
+        target_reference_xy=scene.alignment_reference_xy,
+        target_reference_heading_rad=scene.alignment_reference_heading_rad,
+        check_target_region=(scene.mode == HANDOFF_IN_BAY_ALIGNMENT),
     )
     forward = _forward_only_check(scene, candidate)
-    audit = _cell_audit(scene, candidate, config)
+    audit = _cell_audit(
+        scene,
+        sample_primitives(candidate.primitives, config.sample_step_m),
+        config,
+    )
     endpoint_footprint = _endpoint_footprint(scene, candidate.target)
     record_for_downstream = {"endpoint_footprint": endpoint_footprint}
-    downstream = _downstream(scene, endpoint, candidate, record_for_downstream)
+    downstream = _downstream(
+        scene,
+        endpoint,
+        candidate,
+        record_for_downstream,
+        entry_maneuvers=entry_maneuvers,
+    )
 
     reasons: list[str] = []
     hard = list(evaluation.hard_failures)
@@ -1387,6 +2182,15 @@ def evaluate_connector(
         "endpoint_footprint": endpoint_footprint,
         "downstream": downstream,
         "primitive_sequence": [item.to_metadata() for item in candidate.primitives],
+        # The exact sampled trajectory the execution entry consumes. It is
+        # derived from the same primitives the evaluator just audited; no
+        # second planner runs before execution.
+        "execution_poses": [
+            [round(pose.x, 6), round(pose.y, 6), round(pose.yaw_rad, 9)]
+            for pose in sample_primitives(
+                candidate.primitives, config.sample_step_m
+            )
+        ],
         "pose_checks": audit["pose_checks"] if store_poses else None,
     }
 
@@ -1447,6 +2251,8 @@ class SceneApproachPlan:
     truncated: bool = False
     topology_search: bool = False
     topology_results: tuple[Mapping[str, Any], ...] = ()
+    #: CAP-15-07-02B: per-endpoint scene-derived Entry maneuver set.
+    entry_maneuvers: Mapping[str, Any] = field(default_factory=dict)
 
     def to_metadata(self) -> dict:
         return {
@@ -1461,6 +2267,10 @@ class SceneApproachPlan:
             "truncated": self.truncated,
             "topology_search": self.topology_search,
             "topology_results": [dict(item) for item in self.topology_results],
+            "entry_maneuvers": {
+                key: _entry_maneuver_summary(value)
+                for key, value in self.entry_maneuvers.items()
+            },
             "classification_counts": dict(sorted(self.classification_counts.items())),
             "feasible_candidate_ids": list(self.feasible_candidate_ids),
             "endpoint_generation_failures": {
@@ -1519,6 +2329,11 @@ def plan_scene_approach(
     store_poses: bool = True,
     topology_search: bool = False,
     topology_config: Optional[ConnectorSearchConfig] = None,
+    include_short_dubins: bool = False,
+    include_lead_in_families: bool = False,
+    endpoints: Optional[Sequence[ApproachEndpoint]] = None,
+    ego_self_exclusion: bool = False,
+    entry_maneuver_search: bool = False,
 ) -> SceneApproachPlan:
     """Derive endpoints, build bounded connectors and evaluate the full chain."""
 
@@ -1529,13 +2344,52 @@ def plan_scene_approach(
             f"max_candidates must be within [1, {MAX_CANDIDATES}]"
         )
     config = config or SearchConfig()
-    endpoints = derive_approach_endpoints(scene)
-    searched = select_search_endpoints(scene, endpoints, max_endpoints=max_endpoints)
+    if ego_self_exclusion and not config.ego_self_exclusion:
+        config = replace(config, ego_self_exclusion=True)
+    if entry_maneuver_search and not scene.entry_maneuver_search:
+        scene = replace(scene, entry_maneuver_search=True)
+    derived = derive_approach_endpoints(scene)
+    if endpoints is not None:
+        searched = tuple(endpoints)
+        if not searched or any(
+            not isinstance(item, ApproachEndpoint) for item in searched
+        ):
+            raise ValueError("endpoints must contain ApproachEndpoint records")
+    else:
+        searched = select_search_endpoints(
+            scene, derived, max_endpoints=max_endpoints
+        )
     endpoint_plans: list[EndpointPlan] = []
     pairs: list[tuple[ApproachEndpoint, ConnectorCandidate]] = []
     truncated = False
+    entry_maneuver_sets: dict[str, Any] = {}
+    if scene.entry_maneuver_search:
+        # One Entry maneuver set per endpoint: it depends only on the endpoint
+        # and the predicted post-Alignment Entry start pose, not on the
+        # connector that reaches it.
+        for endpoint in searched:
+            try:
+                result = _entry_maneuver_evaluation(scene, endpoint)
+            except Exception as error:  # noqa: BLE001 - recorded, fail closed
+                result = {
+                    "status": "ENTRY_MANEUVER_SEARCH_FAILED",
+                    "ok": False,
+                    "alignment_status": "NOT_EVALUATED",
+                    "maneuver_count": 0,
+                    "maneuvers": [],
+                    "selected_maneuver": None,
+                    "feasible_maneuver_ids": [],
+                    "reasons": [f"{type(error).__name__}:{error}"],
+                }
+            if result is not None:
+                entry_maneuver_sets[endpoint.endpoint_id] = result
     for endpoint in searched:
-        families = default_connector_families(scene, endpoint)
+        families = default_connector_families(
+            scene,
+            endpoint,
+            include_short_dubins=include_short_dubins,
+            include_lead_in_families=include_lead_in_families,
+        )
         generated, failures = build_connector_candidates(scene, endpoint, families)
         endpoint_plans.append(
             EndpointPlan(
@@ -1587,7 +2441,14 @@ def plan_scene_approach(
                     )
                 )
     evaluations = tuple(
-        evaluate_connector(scene, candidate, endpoint, config, store_poses=store_poses)
+        evaluate_connector(
+            scene,
+            candidate,
+            endpoint,
+            config,
+            store_poses=store_poses,
+            entry_maneuvers=entry_maneuver_sets.get(endpoint.endpoint_id),
+        )
         for endpoint, candidate in pairs
     )
     counts: dict[str, int] = {}
@@ -1600,7 +2461,7 @@ def plan_scene_approach(
     )
     return SceneApproachPlan(
         scene=scene,
-        endpoints=endpoints,
+        endpoints=derived if endpoints is None else tuple(endpoints),
         searched_endpoints=searched,
         endpoint_plans=tuple(endpoint_plans),
         evaluations=evaluations,
@@ -1609,6 +2470,7 @@ def plan_scene_approach(
         truncated=truncated,
         topology_search=topology_search,
         topology_results=tuple(topology_results),
+        entry_maneuvers=entry_maneuver_sets,
     )
 
 

@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
-from vln.carla.parking_entities import BAY_ENTITIES
+from vln.carla.parking_entities import BAY_ENTITIES, bay_entity
+from vln.carla.parking_geometry import point_in_polygon
 
 __all__ = [
     "SCENARIO_SCHEMA",
@@ -32,8 +34,19 @@ __all__ = [
     "SUPPORTED_TARGET_SLOT",
     "ParkingScenario",
     "load_scenario_manifest",
+    "parked_obstacle_footprint_corners",
     "scenario_config_hash",
 ]
+
+#: CARLA ``vehicle.dodge.charger`` local bounding box and spawn yaw used by
+#: ``scripts/carla_vln_bind_target.py::spawn_parked_vehicle``. The obstacle
+#: footprint is the XY projection of this box under the commanded 180 deg yaw;
+#: it is not the rounded planning footprint and not a centre-point check.
+_PARKED_VEHICLE_HALF_LENGTH_M = 2.503022
+_PARKED_VEHICLE_HALF_WIDTH_M = 0.940476
+_PARKED_VEHICLE_BBOX_CENTER_X_M = -0.006238
+_PARKED_VEHICLE_BBOX_CENTER_Y_M = 0.0
+_PARKED_VEHICLE_YAW_DEG = 180.0
 
 SCENARIO_SCHEMA = "vln.cap10a01.scenarios.v1"
 
@@ -76,6 +89,54 @@ def _optional_string(value: object, name: str) -> str | None:
     return _nonblank(value, name)
 
 
+def _obstacle_offset(value: object) -> tuple[float, float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError(
+            "parked_obstacle_offset_m must be a two-value [x, y] list in metres"
+        )
+    return (
+        _finite(value[0], "parked_obstacle_offset_m[0]"),
+        _finite(value[1], "parked_obstacle_offset_m[1]"),
+    )
+
+
+def parked_obstacle_footprint_corners(
+    bay_id: str, offset_m: Sequence[float]
+) -> tuple[tuple[float, float], ...]:
+    """Return the world-XY corners of the parked Charger footprint.
+
+    ``offset_m`` is a world-coordinate ``(x, y)`` displacement from the bay
+    centre. The corners are the XY projection of the actor bounding-box bottom
+    face under the spawn yaw, including the local bounding-box centre offset.
+    """
+
+    entity = bay_entity(bay_id)
+    offset = _obstacle_offset(offset_m)
+    yaw = math.radians(_PARKED_VEHICLE_YAW_DEG)
+    cos_yaw = math.cos(yaw)
+    sin_yaw = math.sin(yaw)
+    origin_x = float(entity.center[0]) + offset[0]
+    origin_y = float(entity.center[1]) + offset[1]
+    corners: list[tuple[float, float]] = []
+    for step_x in (-1.0, 1.0):
+        for step_y in (-1.0, 1.0):
+            local_x = (
+                _PARKED_VEHICLE_BBOX_CENTER_X_M
+                + step_x * _PARKED_VEHICLE_HALF_LENGTH_M
+            )
+            local_y = (
+                _PARKED_VEHICLE_BBOX_CENTER_Y_M
+                + step_y * _PARKED_VEHICLE_HALF_WIDTH_M
+            )
+            corners.append(
+                (
+                    origin_x + cos_yaw * local_x - sin_yaw * local_y,
+                    origin_y + sin_yaw * local_x + cos_yaw * local_y,
+                )
+            )
+    return tuple(corners)
+
+
 @dataclass(frozen=True)
 class ParkingScenario:
     scenario_id: str
@@ -90,6 +151,7 @@ class ParkingScenario:
     expected_navigable_approach: tuple[str, ...]
     success_conditions: tuple[str, ...]
     description: str = ""
+    parked_obstacle_offset_m: tuple[float, float] = (0.0, 0.0)
 
     def __post_init__(self) -> None:
         _nonblank(self.scenario_id, "scenario_id")
@@ -127,6 +189,26 @@ class ParkingScenario:
                     "parked_obstacle_bay must differ from the target bay; "
                     f"got {self.parked_obstacle_bay!r}"
                 )
+        offset = _obstacle_offset(self.parked_obstacle_offset_m)
+        object.__setattr__(self, "parked_obstacle_offset_m", offset)
+        if offset != (0.0, 0.0) and self.parked_obstacle_bay is None:
+            raise ValueError(
+                "parked_obstacle_offset_m requires a configured parked_obstacle_bay"
+            )
+        if self.parked_obstacle_bay is not None:
+            entity = bay_entity(self.parked_obstacle_bay)
+            outside = [
+                (round(x, 6), round(y, 6))
+                for x, y in parked_obstacle_footprint_corners(
+                    self.parked_obstacle_bay, offset
+                )
+                if not point_in_polygon(x, y, entity.polygon)
+            ]
+            if outside:
+                raise ValueError(
+                    "parked_obstacle_offset_m places the Charger footprint "
+                    f"outside {self.parked_obstacle_bay}: {outside}"
+                )
         _nonblank(self.instruction, "instruction")
         object.__setattr__(
             self,
@@ -142,7 +224,7 @@ class ParkingScenario:
             raise ValueError("description must be a string")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "scenario_id": self.scenario_id,
             "description": self.description,
             "start_node": self.start_node,
@@ -156,6 +238,13 @@ class ParkingScenario:
             "expected_navigable_approach": list(self.expected_navigable_approach),
             "success_conditions": list(self.success_conditions),
         }
+        # Keep the legacy payload byte-identical for scenarios that do not use
+        # an explicit obstacle placement.
+        if self.parked_obstacle_offset_m != (0.0, 0.0):
+            payload["parked_obstacle_offset_m"] = list(
+                self.parked_obstacle_offset_m
+            )
+        return payload
 
     @classmethod
     def from_dict(cls, value: object) -> "ParkingScenario":
@@ -175,7 +264,7 @@ class ParkingScenario:
             "success_conditions",
         }
         missing = required - set(value)
-        extra = set(value) - required - {"description"}
+        extra = set(value) - required - {"description", "parked_obstacle_offset_m"}
         if missing:
             raise ValueError(f"scenario is missing fields: {sorted(missing)}")
         if extra:
@@ -193,6 +282,9 @@ class ParkingScenario:
             expected_navigable_approach=value["expected_navigable_approach"],
             success_conditions=value["success_conditions"],
             description=value.get("description", ""),
+            parked_obstacle_offset_m=value.get(
+                "parked_obstacle_offset_m", (0.0, 0.0)
+            ),
         )
 
     @classmethod

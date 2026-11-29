@@ -35,6 +35,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Optional
 
 from vln.intent.agent_intent import AgentIntent, normalize_heading
 from vln.nav.adapter import DIRECTION_HEADING_DELTA, VehiclePose
@@ -64,6 +65,7 @@ __all__ = [
     "confirm_intermediate_node",
     "route_node_progress_s",
     "execution_route",
+    "select_execution_route",
     "APPROVED_MODEL_DIRECTIONS",
 ]
 
@@ -319,6 +321,36 @@ def execution_route(
             "arbitration route_points differ from the selected graph route"
         )
     return tuple(nodes), tuple(points)
+
+
+def select_execution_route(
+    arbitration: RouteArbitrationResult,
+    graph: RouteGraph,
+    *,
+    fixed_route: Optional[
+        tuple[Sequence[str], Sequence[Sequence[float]]]
+    ] = None,
+) -> tuple[tuple[str, ...], tuple[tuple[float, float], ...]]:
+    """Return the graph-selected route or one already-evaluated fixed route.
+
+    ``fixed_route`` is the joint planner's exact sampled connector trajectory.
+    It is accepted only when it carries at least two nodes and two points; its
+    geometry is *not* re-planned. The caller remains responsible for the
+    pre-execution safety gate and the Kernel authorization.
+    """
+
+    if fixed_route is None:
+        return execution_route(arbitration, graph)
+    nodes, points = fixed_route
+    node_ids = tuple(str(item) for item in nodes)
+    if len(node_ids) < 2:
+        raise ValueError("fixed route needs at least two node ids")
+    checked_points = tuple(
+        (float(point[0]), float(point[1])) for point in points
+    )
+    if len(checked_points) < 2:
+        raise ValueError("fixed route needs at least two points")
+    return node_ids, checked_points
 
 
 def _refuse(

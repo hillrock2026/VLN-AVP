@@ -40,22 +40,26 @@ import carla_cap07b04_entry as entry04  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla.entry_terminal import TerminalPhase  # noqa: E402
 from vln.carla.parking_verdict import (  # noqa: E402
-    BAY03_CENTER,
-    BAY03_POLYGON,
     PARKING_FOOTPRINT,
 )
 from vln.carla.refinement_plan import (  # noqa: E402
+    BIAS_PHASE_LABEL,
+    build_clearance_bias_phase_plan,
     build_refinement_phase_plan,
     measure_real_bbox_clearance,
     plan_refinement_path,
+    refinement_budget_for_plan,
+    refinement_phase_specs,
 )
 from vln.client import build_request  # noqa: E402
 from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.carla.target_profiles import (  # noqa: E402
+    require_target_profile,
+)
 from vln.observability.trace import span  # noqa: E402
 from vln.parking.refinement import (  # noqa: E402
     BoundaryMarginPolicy,
-    RefinementBudget,
     RefinementStage,
     RefinementTolerances,
     RefinementStability,
@@ -66,6 +70,7 @@ from vln.parking.refinement import (  # noqa: E402
     generate_candidates,
     measure_refinement,
     measure_stability,
+    refinement_bias_improved,
     no_safe_refinement_result,
     refinement_phase_improved,
     revoke_refinement_authorization,
@@ -87,6 +92,19 @@ HISTORICAL_ENTRY_AUTH = (
 )
 GEOMETRY_PROBE = REPO_ROOT / "docs" / "evidence" / "carla-07a" / "geometry_probe.json"
 BINDING_JSON = REPO_ROOT / "docs" / "evidence" / "cap07a" / "A" / "binding.json"
+
+#: The bound target's measured profile. It is replaced from the real binding
+#: at the start of every callback; the default keeps the bay03 constants for
+#: callers that import the helpers without a binding (tests, legacy evidence).
+_ACTIVE_PROFILE = require_target_profile("bay03", "park_slot")
+
+
+def _set_active_profile(binding) -> None:
+    global _ACTIVE_PROFILE
+    _ACTIVE_PROFILE = require_target_profile(
+        getattr(binding, "bay_id", ""),
+        getattr(binding, "slot_node_id", ""),
+    )
 
 #: Accepted CAP-07B-04 refinement: actual minus predicted lateral residual.
 REFINEMENT_EXECUTION_RESIDUAL_M = 0.032
@@ -116,14 +134,89 @@ def _write_json(path: Path, payload: object) -> None:
     )
 
 
-def _load_obstacles() -> tuple[tuple[float, float], ...]:
-    payload = json.loads(GEOMETRY_PROBE.read_text(encoding="utf-8"))
-    return tuple(
-        (float(p[0]), float(p[1])) for p in payload["obstacle_points"]
-    )
+class ObstacleDataUnavailable(RuntimeError):
+    """The scene obstacle input is missing or unreadable."""
 
 
-def _measure(session, ego, *, collision_count: int):
+def _normalise_obstacle_points(points) -> tuple[tuple[float, float], ...]:
+    if not isinstance(points, (list, tuple)):
+        raise ObstacleDataUnavailable("obstacle_points must be a list of pairs")
+    checked: list[tuple[float, float]] = []
+    for index, point in enumerate(points):
+        if not isinstance(point, (list, tuple)) or len(point) != 2:
+            raise ObstacleDataUnavailable(
+                f"obstacle point {index} is not an (x, y) pair"
+            )
+        try:
+            x, y = float(point[0]), float(point[1])
+        except (TypeError, ValueError):
+            raise ObstacleDataUnavailable(
+                f"obstacle point {index} is not numeric"
+            ) from None
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ObstacleDataUnavailable(
+                f"obstacle point {index} is not finite"
+            )
+        checked.append((x, y))
+    return tuple(checked)
+
+
+def _load_obstacles(
+    path: Path | str | None = None,
+) -> tuple[tuple[float, float], ...]:
+    """Load the measured scene obstacles; an empty list is a valid result.
+
+    A missing file, invalid JSON, missing ``obstacle_points`` key or malformed
+    points raises :class:`ObstacleDataUnavailable`. The caller must treat that
+    as unavailable data, not as an empty obstacle scene.
+    """
+
+    target = Path(path) if path is not None else GEOMETRY_PROBE
+    try:
+        payload = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ObstacleDataUnavailable(
+            f"cannot read obstacle probe {target}: {type(error).__name__}: {error}"
+        ) from None
+    if not isinstance(payload, dict) or "obstacle_points" not in payload:
+        raise ObstacleDataUnavailable(
+            f"obstacle probe {target} has no obstacle_points"
+        )
+    return _normalise_obstacle_points(payload["obstacle_points"])
+
+
+def _resolve_obstacles(
+    *,
+    obstacle_points,
+    geometry_probe: str | Path | None,
+) -> tuple[tuple[tuple[float, float], ...], dict]:
+    """Resolve one callback's obstacle input and its provenance."""
+
+    if obstacle_points is not None:
+        points = _normalise_obstacle_points(obstacle_points)
+        return points, {
+            "available": True,
+            "source": "caller_obstacle_points",
+            "path": None,
+            "count": len(points),
+        }
+    target = Path(geometry_probe) if geometry_probe is not None else GEOMETRY_PROBE
+    points = _load_obstacles(target)
+    return points, {
+        "available": True,
+        "source": "geometry_probe",
+        "path": str(target),
+        "count": len(points),
+    }
+
+
+def _measure(
+    session,
+    ego,
+    *,
+    collision_count: int,
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+):
     samples, state = entry04._hold_and_sample(session, ego, 5)
     tolerances = RefinementTolerances()
     stability = measure_stability(samples, tolerances)
@@ -133,11 +226,11 @@ def _measure(session, ego, *, collision_count: int):
         yaw_rad=state["yaw_rad"],
         speed_mps=state["speed"],
         stopped=state["speed"] < tolerances.stop_speed_mps,
-        center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
-        bay_heading_rad=math.pi,
-        bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
+        center=(float(_ACTIVE_PROFILE.bay_center[0]), float(_ACTIVE_PROFILE.bay_center[1])),
+        bay_heading_rad=float(_ACTIVE_PROFILE.slot_pose[2]),
+        bay_polygon=tuple((float(x), float(y)) for x, y in _ACTIVE_PROFILE.bay_polygon),
         footprint=PARKING_FOOTPRINT,
-        obstacle_points=OBSTACLES,
+        obstacle_points=obstacle_points,
         stability=stability,
         collision_count=collision_count,
     )
@@ -156,7 +249,7 @@ def _measure_real_bbox(session, ego, state=None) -> dict:
         half_width=float(bbox.extent.y),
         bbox_offset_x=float(bbox.location.x),
         bbox_offset_y=float(bbox.location.y),
-        bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
+        bay_polygon=tuple((float(x), float(y)) for x, y in _ACTIVE_PROFILE.bay_polygon),
         frame=int(state.get("frame") or 0),
     )
 
@@ -201,8 +294,8 @@ def _run_phase(
             "skill_execution_id": request_id,
             "phase": "POSE_REFINEMENT",
             "phase_label": phase_label,
-            "bay_id": "bay03",
-            "slot_node_id": "park_slot",
+            "bay_id": _ACTIVE_PROFILE.bay_id,
+            "slot_node_id": _ACTIVE_PROFILE.slot_node_id,
         },
     )
     bridge.register_permit(
@@ -361,8 +454,11 @@ def _callback(
     host_client,
     binding,
     collision_monitor=None,
+    obstacle_points=None,
+    geometry_probe=None,
 ) -> dict:
     out_dir = Path(out_dir)
+    _set_active_profile(binding)
     started = _utc_now()
     tolerances = RefinementTolerances()
     base = {
@@ -396,6 +492,57 @@ def _callback(
         "model": {"calls": 0, "reason": "refinement is deterministic geometry/controller work"},
     }
     outcome = {"code": 3, "status": "PARTIAL", "decision": RefinementStage.FAILED}
+    global OBSTACLES
+    try:
+        resolved_obstacles, obstacle_input = _resolve_obstacles(
+            obstacle_points=obstacle_points,
+            geometry_probe=geometry_probe,
+        )
+    except ObstacleDataUnavailable as error:
+        # No obstacle input means the per-pose obstacle check cannot be
+        # claimed. Fail closed before measuring or authorizing any motion.
+        OBSTACLES = ()
+        probe_path = (
+            None
+            if obstacle_points is not None
+            else str(
+                Path(geometry_probe)
+                if geometry_probe is not None
+                else GEOMETRY_PROBE
+            )
+        )
+        base["obstacle_input"] = {
+            "available": False,
+            "source": (
+                "caller_obstacle_points"
+                if obstacle_points is not None
+                else "geometry_probe"
+            ),
+            "path": probe_path,
+            "count": None,
+            "error": f"{type(error).__name__}: {error}",
+        }
+        base.update(
+            {
+                "status": "PARTIAL",
+                "decision": RefinementStage.SAFE_STOP,
+                "error": f"obstacle_data_unavailable: {error}",
+                "finished_utc": _utc_now(),
+            }
+        )
+        _write_json(out_dir / "result.json", base)
+        outcome.update(
+            {
+                "code": 3,
+                "status": base["status"],
+                "decision": base["decision"],
+                "result": base,
+            }
+        )
+        return outcome
+    OBSTACLES = resolved_obstacles
+    base["obstacle_input"] = obstacle_input
+    base["obstacles"] = [list(point) for point in resolved_obstacles]
     try:
         if not getattr(final_verification, "completed", False):
             raise RuntimeError("the in-process Entry did not complete")
@@ -403,7 +550,10 @@ def _callback(
             raise RuntimeError("the Entry final state is not stopped")
         with span("refinement.entry_measurement") as measure_span:
             measurements = _measure(
-                session, ego, collision_count=len(collision_events)
+                session,
+                ego,
+                collision_count=len(collision_events),
+                obstacle_points=resolved_obstacles,
             )
             current, current_state, current_samples, current_stability = measurements
             measure_span.set(
@@ -519,17 +669,17 @@ def _callback(
         if boundary_gate.allowed:
             with span(
                 "refinement.candidate_selection",
-                metadata={"obstacle_points": len(OBSTACLES)},
+                metadata={"obstacle_points": len(resolved_obstacles)},
             ) as selection_span:
                 selection = generate_candidates(
                     current_x=current.x,
                     current_y=current.y,
                     current_heading_rad=current.yaw_rad,
-                    center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
-                    bay_heading_rad=math.pi,
-                    bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
+                    center=(float(_ACTIVE_PROFILE.bay_center[0]), float(_ACTIVE_PROFILE.bay_center[1])),
+                    bay_heading_rad=float(_ACTIVE_PROFILE.slot_pose[2]),
+                    bay_polygon=tuple((float(x), float(y)) for x, y in _ACTIVE_PROFILE.bay_polygon),
                     footprint=PARKING_FOOTPRINT,
-                    obstacle_points=OBSTACLES,
+                    obstacle_points=resolved_obstacles,
                     tolerances=effective_tolerances,
                 )
                 selection_span.set(
@@ -543,15 +693,15 @@ def _callback(
             if selection.ok:
                 with span(
                     "refinement.path_plan",
-                    metadata={"obstacle_points": len(OBSTACLES)},
+                    metadata={"obstacle_points": len(resolved_obstacles)},
                 ) as plan_span:
                     plan = plan_refinement_path(
                         current,
                         selection.selected,
-                        bay_polygon=tuple((float(x), float(y)) for x, y in BAY03_POLYGON),
-                        bay_center=(float(BAY03_CENTER[0]), float(BAY03_CENTER[1])),
+                        bay_polygon=tuple((float(x), float(y)) for x, y in _ACTIVE_PROFILE.bay_polygon),
+                        bay_center=(float(_ACTIVE_PROFILE.bay_center[0]), float(_ACTIVE_PROFILE.bay_center[1])),
                         footprint=PARKING_FOOTPRINT,
-                        obstacle_points=OBSTACLES,
+                        obstacle_points=resolved_obstacles,
                         tolerances=effective_tolerances,
                         real_bbox=initial_real_bbox,
                         boundary_policy=boundary_policy,
@@ -601,8 +751,8 @@ def _callback(
             }
             result = no_safe_refinement_result(
                 task_id=TASK_ID,
-                bay_id="bay03",
-                slot_node_id="park_slot",
+                bay_id=_ACTIVE_PROFILE.bay_id,
+                slot_node_id=_ACTIVE_PROFILE.slot_node_id,
                 entry_completion_id=no_safe_completion_id,
                 current=current,
                 reasons=reasons or ("no_safe_refinement_path",),
@@ -662,11 +812,14 @@ def _callback(
             "final_heading_error_deg": current.heading_error_deg,
             "entry_completion_id": entry_completion_id,
         }
-        refinement_budget = RefinementBudget()
+        # The selected plan may carry a third (clearance-bias) phase. Derive
+        # the resource bound from that plan's own bounded trajectory instead of
+        # a fixed two-phase allowance; distance/time remain hard-capped.
+        refinement_budget = refinement_budget_for_plan(plan)
         authorization = authorize_refinement(
             task_id=TASK_ID,
-            bay_id="bay03",
-            slot_node_id="park_slot",
+            bay_id=_ACTIVE_PROFILE.bay_id,
+            slot_node_id=_ACTIVE_PROFILE.slot_node_id,
             entry_completion_id=entry_completion_id,
             entry_authorization_id=entry_authorization.authorization_id,
             start_pose=(current.x, current.y, current.yaw_rad),
@@ -684,8 +837,8 @@ def _callback(
         authorization = consume_refinement_authorization(
             authorization,
             task_id=TASK_ID,
-            bay_id="bay03",
-            slot_node_id="park_slot",
+            bay_id=_ACTIVE_PROFILE.bay_id,
+            slot_node_id=_ACTIVE_PROFILE.slot_node_id,
             entry_completion_id=entry_completion_id,
             plan_hash=plan.plan_hash,
         )
@@ -701,15 +854,14 @@ def _callback(
             )
         base["guard_floor_m"] = guard_floor
         stop_reason = None
-        phases = [
-            (TerminalPhase.REVERSE_ALIGN, "reverse_align"),
-            (TerminalPhase.FORWARD_RETURN, "forward_return"),
-        ]
-        for round_index, (phase, label) in enumerate(phases, start=1):
+        phase_specs = refinement_phase_specs(plan)
+        for round_index, (label, bias_distance_m) in enumerate(
+            phase_specs, start=1
+        ):
             if not authorization.is_active(
                 task_id=TASK_ID,
-                bay_id="bay03",
-                slot_node_id="park_slot",
+                bay_id=_ACTIVE_PROFILE.bay_id,
+                slot_node_id=_ACTIVE_PROFILE.slot_node_id,
                 entry_completion_id=entry_completion_id,
                 plan_hash=plan.plan_hash,
             ):
@@ -718,12 +870,25 @@ def _callback(
             if not budget_ref.can_start_segment:
                 stop_reason = "refinement_budget_exhausted"
                 break
-            phase_plan = build_refinement_phase_plan(
-                measurement,
-                selection.selected,
-                phase,
-                tolerances=effective_tolerances,
-            )
+            if label == BIAS_PHASE_LABEL:
+                phase = TerminalPhase.FORWARD_RETURN
+                phase_plan = build_clearance_bias_phase_plan(
+                    measurement,
+                    bias_distance_m,
+                    tolerances=effective_tolerances,
+                )
+            else:
+                phase = (
+                    TerminalPhase.REVERSE_ALIGN
+                    if label == "reverse_align"
+                    else TerminalPhase.FORWARD_RETURN
+                )
+                phase_plan = build_refinement_phase_plan(
+                    measurement,
+                    selection.selected,
+                    phase,
+                    tolerances=effective_tolerances,
+                )
             preflight = entry04._terminal_preflight(
                 session, ego, route, phase_plan, plan.config, len(collision_events)
             )
@@ -775,7 +940,10 @@ def _callback(
                 stop_reason = "kernel_failed: " + str(kernel_result["error"])
                 break
             post, post_state, post_samples, post_stability = _measure(
-                session, ego, collision_count=len(collision_events)
+                session,
+                ego,
+                collision_count=len(collision_events),
+                obstacle_points=resolved_obstacles,
             )
             post_real_bbox = _measure_real_bbox(session, ego, post_state)
             post_real_clearance = post_real_bbox.get("clearance_m")
@@ -783,14 +951,23 @@ def _callback(
                 post_real_clearance is not None
                 and float(post_real_clearance) >= floor - 1e-9
             )
-            improved, improvement_reasons = refinement_phase_improved(
-                phase,
-                before=measurement,
-                after=post,
-                boundary_floor_m=floor,
-                route_or_none=route,
-                tolerances=effective_tolerances,
-            )
+            if label == BIAS_PHASE_LABEL:
+                improved, improvement_reasons = refinement_bias_improved(
+                    before=measurement,
+                    after=post,
+                    boundary_floor_m=floor,
+                    bias_distance_m=bias_distance_m,
+                    tolerances=effective_tolerances,
+                )
+            else:
+                improved, improvement_reasons = refinement_phase_improved(
+                    phase,
+                    before=measurement,
+                    after=post,
+                    boundary_floor_m=floor,
+                    route_or_none=route,
+                    tolerances=effective_tolerances,
+                )
             execution = kernel_result["execution"] or {}
             travelled = float(execution.get("travelled_m") or execution.get("moved_m") or 0.0)
             sim_seconds = float(execution.get("sim_seconds") or 0.0)
@@ -838,8 +1015,8 @@ def _callback(
             measurement = post
             final_check = verify_phase_refinement(
                 task_id=TASK_ID,
-                bay_id="bay03",
-                slot_node_id="park_slot",
+                bay_id=_ACTIVE_PROFILE.bay_id,
+                slot_node_id=_ACTIVE_PROFILE.slot_node_id,
                 entry_completion_id=entry_completion_id,
                 plan_hash=plan.plan_hash,
                 authorization=authorization,
@@ -857,15 +1034,18 @@ def _callback(
                 break
         session.brake_to_stop(ego, max_ticks=120)
         final_measurement, final_state, final_samples, _stability = _measure(
-            session, ego, collision_count=len(collision_events)
+            session,
+            ego,
+            collision_count=len(collision_events),
+            obstacle_points=resolved_obstacles,
         )
         final_real_bbox = _measure_real_bbox(session, ego, final_state)
         final_real_clearance = final_real_bbox.get("clearance_m")
         base["final_real_bbox"] = final_real_bbox
         final_result = verify_refinement(
             task_id=TASK_ID,
-            bay_id="bay03",
-            slot_node_id="park_slot",
+            bay_id=_ACTIVE_PROFILE.bay_id,
+            slot_node_id=_ACTIVE_PROFILE.slot_node_id,
             entry_completion_id=entry_completion_id,
             plan_hash=plan.plan_hash,
             authorization=authorization,
@@ -937,8 +1117,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = Path(args.output_dir)
     root.mkdir(parents=True, exist_ok=True)
-    global OBSTACLES
-    OBSTACLES = _load_obstacles()
     entry_dir = root / "entry_reestablish_inprocess"
     entry_dir.mkdir(parents=True, exist_ok=True)
     outcome: dict = {}
@@ -946,6 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def _after(**kwargs):
         kwargs.pop("out_dir", None)
+        kwargs.setdefault("geometry_probe", str(GEOMETRY_PROBE))
         outcome.update(_callback(out_dir=root, **kwargs))
 
     entry_args = [

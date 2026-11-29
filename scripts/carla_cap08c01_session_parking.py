@@ -136,6 +136,11 @@ STOP_SPEED_MPS = 0.25
 # 1500+ px miss; the raw polygon and per-corner clip distances are preserved.
 VERIFICATION_EDGE_MARGIN_PX = 2.0
 VERIFICATION_CRITICAL_OCCLUSION_MAX = 0.10
+#: Bay-mouth views are a verification-only escalation: they place the camera
+#: near the open end of the row so a vehicle parked in a neighbouring row does
+#: not project into the target's visual region. Every view still passes the
+#: same projection, occlusion, independence and occupancy gates.
+VERIFICATION_ALLOW_MOUTH_VIEWS = True
 # Bounded spare candidates per attempt for the case where a selected synthetic
 # pose is rejected by the measured camera pose. Captures stay bounded by the
 # attempt budget and this reserve.
@@ -1283,6 +1288,7 @@ def _select_recovery_capture_views(
         max_views=max_views,
         edge_margin_px=VERIFICATION_EDGE_MARGIN_PX,
         critical_limit=VERIFICATION_CRITICAL_OCCLUSION_MAX,
+        allow_mouth_views=VERIFICATION_ALLOW_MOUTH_VIEWS,
     )
     views = tuple(
         (
@@ -2196,6 +2202,7 @@ def main(argv: list[str] | None = None) -> int:
 
         refine_kwargs = dict(kwargs)
         refine_kwargs.pop("out_dir", None)
+        refine_kwargs["geometry_probe"] = str(GEOMETRY_PROBE)
         outcome = refine05._callback(out_dir=refine_dir, **refine_kwargs)
         refine_result = outcome.get("result") or {}
         run_state["refinement"] = outcome

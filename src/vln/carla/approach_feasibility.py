@@ -82,8 +82,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from vln.carla.alignment_route import AlignmentRouteStatus, plan_alignment_round
-from vln.carla.entry_scene import build_bay03_entry_route
-from vln.carla.parking_verdict import BAY03_ID, PARKING_SLOT_NODE_ID
+from vln.carla.entry_scene import ENTRY_ROUTE_BUILDERS
 from vln.carla.route_control import MAX_STEER_EFF, WHEELBASE
 from vln.parking.alignment import (
     AlignmentBudget,
@@ -96,6 +95,7 @@ __all__ = [
     "APPROACH_AREA_RADIUS_M",
     "MAX_ALIGNMENT_ROUNDS",
     "SELECTION_POLICY",
+    "AlignmentPrediction",
     "ApproachEndpoint",
     "EndpointEvaluation",
     "ApproachEndpointPlan",
@@ -104,6 +104,7 @@ __all__ = [
     "generate_approach_endpoints",
     "evaluate_approach_endpoint",
     "plan_approach_endpoint",
+    "predict_alignment",
     "forced_approach_plan_metadata",
 ]
 
@@ -281,13 +282,21 @@ class ApproachEndpointPlan:
         }
 
 
+def _entry_route_builder(target: AlignmentTarget):
+    builder = ENTRY_ROUTE_BUILDERS.get((target.bay_id, target.slot_node_id))
+    if builder is None:
+        return None
+    return builder
+
+
 def _require_target(target: object) -> AlignmentTarget:
     if not isinstance(target, AlignmentTarget):
         raise TypeError("target must be an AlignmentTarget")
-    if target.bay_id != BAY03_ID or target.slot_node_id != PARKING_SLOT_NODE_ID:
+    if _entry_route_builder(target) is None:
         raise ValueError(
-            "entry feasibility is only defined for the bay03/park_slot "
-            f"Entry scene; got {target.bay_id!r}/{target.slot_node_id!r}"
+            "entry feasibility is only defined for a target with a measured "
+            "Entry route; got "
+            f"{target.bay_id!r}/{target.slot_node_id!r}"
         )
     return target
 
@@ -408,10 +417,15 @@ def _measurement_metadata(measurement) -> dict:
 
 def _within_tolerances(target: AlignmentTarget, measurement) -> bool:
     tolerance = target.tolerances
+    # Endpoints are generated exactly on the declared tolerance boundary, so a
+    # strict comparison rejects a correct endpoint on a 1e-17 m rounding
+    # difference. The epsilon removes that numerical artefact only; it is not
+    # an extra allowance (it is twelve orders of magnitude below the tolerances).
+    eps = 1e-9
     return (
-        abs(measurement.lateral_error_m) <= tolerance.lateral_m
-        and abs(measurement.heading_error_deg) <= tolerance.heading_deg
-        and abs(measurement.longitudinal_error_m) <= tolerance.longitudinal_m
+        abs(measurement.lateral_error_m) <= tolerance.lateral_m + eps
+        and abs(measurement.heading_error_deg) <= tolerance.heading_deg + eps
+        and abs(measurement.longitudinal_error_m) <= tolerance.longitudinal_m + eps
     )
 
 
@@ -479,7 +493,12 @@ def _entry_audit(
     """
 
     try:
-        _, audit = build_bay03_entry_route(
+        builder = _entry_route_builder(target)
+        if builder is None:
+            if reasons is not None:
+                reasons.append(f"{reason_prefix}_route_builder_missing")
+            return None
+        _, audit = builder(
             task_id=task_id,
             actual_pose=pose,
             obstacle_points=target.obstacle_points,
@@ -500,20 +519,67 @@ def _entry_audit(
     return audit
 
 
-def evaluate_approach_endpoint(
+@dataclass(frozen=True)
+class AlignmentPrediction:
+    """The Alignment-side hard gate for one approach endpoint.
+
+    ``ok`` means the endpoint itself and the predicted post-Alignment Entry
+    start pose satisfy every Alignment-region / boundary / obstacle / tolerance
+    constraint. It makes no statement about the Entry route geometry, so the
+    Entry maneuver search can be applied to ``predicted_pose`` independently.
+    """
+
+    ok: bool
+    reasons: tuple[str, ...]
+    status: str
+    phase: Optional[str]
+    prediction_source: str
+    predicted_pose: tuple[float, float, float]
+    measurement: Any
+    predicted_measurement: Any
+
+    def __post_init__(self) -> None:
+        if self.ok and self.reasons:
+            raise ValueError("a feasible Alignment prediction cannot carry reasons")
+        if not self.ok and not self.reasons:
+            raise ValueError("an infeasible Alignment prediction needs a reason")
+
+    def to_metadata(self) -> dict:
+        return {
+            "ok": self.ok,
+            "reasons": list(self.reasons),
+            "status": self.status,
+            "phase": self.phase,
+            "prediction_source": self.prediction_source,
+            "predicted_pose": {
+                "x": round(self.predicted_pose[0], 4),
+                "y": round(self.predicted_pose[1], 4),
+                "yaw_rad": round(self.predicted_pose[2], 6),
+                "yaw_deg": round(
+                    _wrap_degrees(math.degrees(self.predicted_pose[2])), 4
+                ),
+            },
+            "start_measurement": _measurement_metadata(self.measurement),
+        }
+
+
+def predict_alignment(
     endpoint: ApproachEndpoint,
     *,
     target: AlignmentTarget,
-    task_id: str,
     max_alignment_rounds: int = MAX_ALIGNMENT_ROUNDS,
     approach_area_radius_m: float = APPROACH_AREA_RADIUS_M,
-) -> EndpointEvaluation:
-    """Evaluate one endpoint against Alignment and the production Entry route."""
+) -> AlignmentPrediction:
+    """Predict the post-Alignment Entry start pose and gate the Alignment side.
+
+    This is the Alignment half of :func:`evaluate_approach_endpoint`, extracted
+    unchanged so downstream stages (the Entry maneuver search) can start from
+    the same predicted pose without re-implementing the prediction model.
+    """
 
     if not isinstance(endpoint, ApproachEndpoint):
         raise TypeError("endpoint must be an ApproachEndpoint")
     target = _require_target(target)
-    _nonblank(task_id, "task_id")
     if type(max_alignment_rounds) is not int or max_alignment_rounds < 1:
         raise ValueError("max_alignment_rounds must be a positive int")
     radius = _finite(approach_area_radius_m, "approach_area_radius_m")
@@ -528,7 +594,6 @@ def evaluate_approach_endpoint(
         speed_mps=0.0,
         stopped=True,
     )
-    tolerance = target.tolerances
     reasons = _alignment_pose_reasons(
         target, measurement, approach_area_radius_m=radius
     )
@@ -541,7 +606,6 @@ def evaluate_approach_endpoint(
         endpoint.y,
         endpoint.yaw_rad,
     )
-
     if not reasons:
         if _within_tolerances(target, measurement):
             alignment_status = "ALREADY_ALIGNED"
@@ -584,6 +648,50 @@ def evaluate_approach_endpoint(
         )
         if not _within_tolerances(target, predicted_measurement):
             reasons.append("alignment_predicted_pose_outside_tolerance")
+
+    unique = tuple(dict.fromkeys(reasons))
+    return AlignmentPrediction(
+        ok=not unique,
+        reasons=unique,
+        status=alignment_status,
+        phase=alignment_phase,
+        prediction_source=prediction_source,
+        predicted_pose=predicted_pose,
+        measurement=measurement,
+        predicted_measurement=predicted_measurement,
+    )
+
+
+def evaluate_approach_endpoint(
+    endpoint: ApproachEndpoint,
+    *,
+    target: AlignmentTarget,
+    task_id: str,
+    max_alignment_rounds: int = MAX_ALIGNMENT_ROUNDS,
+    approach_area_radius_m: float = APPROACH_AREA_RADIUS_M,
+) -> EndpointEvaluation:
+    """Evaluate one endpoint against Alignment and the production Entry route."""
+
+    if not isinstance(endpoint, ApproachEndpoint):
+        raise TypeError("endpoint must be an ApproachEndpoint")
+    target = _require_target(target)
+    _nonblank(task_id, "task_id")
+    if type(max_alignment_rounds) is not int or max_alignment_rounds < 1:
+        raise ValueError("max_alignment_rounds must be a positive int")
+
+    prediction = predict_alignment(
+        endpoint,
+        target=target,
+        max_alignment_rounds=max_alignment_rounds,
+        approach_area_radius_m=approach_area_radius_m,
+    )
+    measurement = prediction.measurement
+    predicted_measurement = prediction.predicted_measurement
+    reasons = list(prediction.reasons)
+    alignment_status = prediction.status
+    alignment_phase = prediction.phase
+    prediction_source = prediction.prediction_source
+    predicted_pose = prediction.predicted_pose
 
     audit: Optional[dict] = None
     endpoint_audit: Optional[dict] = None

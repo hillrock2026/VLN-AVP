@@ -53,6 +53,12 @@ from vln.carla.north_w6_corridor_geometry import (
     finalize_cell_status,
     load_obstacle_boxes,
 )
+from vln.carla.dynamic_hit_attribution import (
+    ATTRIBUTION_EGO_CONFIRMED,
+    ATTRIBUTION_NO_OVERLAP,
+    DynamicIdentityEvidence,
+    ActorBox,
+)
 from vln.carla.north_w6_required_region import (
     MANIFEST_SCHEMA_VERSION as C01_MANIFEST_SCHEMA_VERSION,
     EvidenceFormatError,
@@ -933,6 +939,8 @@ class GroundEvidence:
     hit_count: int
     attributed_hit_count: int
     error: Optional[str]
+    attribution: Optional[str] = None
+    candidate_object_ids: tuple[str, ...] = ()
 
     def to_metadata(self) -> dict:
         return {
@@ -945,7 +953,51 @@ class GroundEvidence:
             "hit_count": self.hit_count,
             "attributed_hit_count": self.attributed_hit_count,
             "error": self.error,
+            "attribution": self.attribution,
+            "candidate_object_ids": list(self.candidate_object_ids),
         }
+
+
+GROUND_ATTRIBUTION_UNIQUE = "GROUND_SURFACE_UNIQUE"
+GROUND_ATTRIBUTION_COPLANAR = "GROUND_SURFACE_COPLANAR_MESHES"
+
+
+def _ground_surface_candidates(
+    hit: RayHit,
+    object_z_spans: Mapping[str, tuple[float, float]],
+    *,
+    expected_ground_z_m: float,
+    body_lower_z_m: Optional[float],
+    tolerance_m: float,
+) -> Optional[tuple[str, ...]]:
+    """Return the flat ground meshes under a hit, or None if it is not ground.
+
+    Several co-planar floor/paint meshes can contain the same ray hit; the
+    generic unique-attribution rule cannot pick one. That is a limitation of
+    the box attribution, not of the measurement: if *every* candidate mesh is a
+    flat surface whose top lies at the measured floor and strictly below the
+    vehicle body band, the hit is still a legal ground measurement.
+    """
+
+    if not hit.candidate_object_ids:
+        return None
+    floor_low = expected_ground_z_m - 0.10
+    floor_high = expected_ground_z_m + tolerance_m
+    ids: list[str] = []
+    for object_id in hit.candidate_object_ids:
+        span = object_z_spans.get(object_id)
+        if span is None:
+            return None
+        top = float(span[1])
+        bottom = float(span[0])
+        if top < floor_low or top > floor_high:
+            return None
+        if bottom < expected_ground_z_m - 0.50:
+            return None
+        if body_lower_z_m is not None and top >= body_lower_z_m - _EPS:
+            return None
+        ids.append(object_id)
+    return tuple(sorted(set(ids)))
 
 
 def classify_ground_query(
@@ -955,6 +1007,8 @@ def classify_ground_query(
     tolerance_m: float = GROUND_HEIGHT_TOLERANCE_M,
     hit_min_z_m: float = GROUND_HIT_MIN_Z_M,
     hit_max_z_m: float = GROUND_HIT_MAX_Z_M,
+    object_z_spans: Optional[Mapping[str, tuple[float, float]]] = None,
+    body_lower_z_m: Optional[float] = None,
 ) -> GroundEvidence:
     if query.error is not None:
         return GroundEvidence(
@@ -986,6 +1040,45 @@ def classify_ground_query(
         and hit.attribution in (ATTRIBUTION_UNIQUE, ATTRIBUTION_UNIQUE_DOMINANT)
     )
     if not attributed:
+        if object_z_spans is not None:
+            coplanar: list[str] = []
+            for hit in in_band:
+                candidates = _ground_surface_candidates(
+                    hit,
+                    object_z_spans,
+                    expected_ground_z_m=expected_ground_z_m,
+                    body_lower_z_m=body_lower_z_m,
+                    tolerance_m=tolerance_m,
+                )
+                if candidates is None:
+                    coplanar = []
+                    break
+                coplanar.extend(candidates)
+            if coplanar:
+                ground_z = min(hit.location.z for hit in in_band)
+                if abs(ground_z - expected_ground_z_m) > tolerance_m:
+                    return GroundEvidence(
+                        GROUND_INVALID,
+                        "GROUND_HEIGHT_ANOMALY",
+                        query.query_id,
+                        ground_z,
+                        len(hits),
+                        len(in_band),
+                        None,
+                        attribution=GROUND_ATTRIBUTION_COPLANAR,
+                        candidate_object_ids=tuple(sorted(set(coplanar))),
+                    )
+                return GroundEvidence(
+                    GROUND_VALID,
+                    None,
+                    query.query_id,
+                    ground_z,
+                    len(hits),
+                    len(in_band),
+                    None,
+                    attribution=GROUND_ATTRIBUTION_COPLANAR,
+                    candidate_object_ids=tuple(sorted(set(coplanar))),
+                )
         return GroundEvidence(
             GROUND_INVALID,
             "UNATTRIBUTED_GROUND_HIT",
@@ -1014,6 +1107,7 @@ def classify_ground_query(
         len(hits),
         len(attributed),
         None,
+        attribution=GROUND_ATTRIBUTION_UNIQUE,
     )
 
 
@@ -1188,6 +1282,7 @@ def combine_cell_status(
     targeted_obstacle: bool,
     duplicate_conflict: bool,
     dynamic_actor_overlap_ids: Sequence[str],
+    dynamic_hit_attribution: Optional[str] = None,
 ) -> tuple[str, Optional[str]]:
     if duplicate_conflict:
         return CLASS_UNKNOWN, "DUPLICATE_PROBE_CONFLICT"
@@ -1201,7 +1296,13 @@ def combine_cell_status(
         if horizontal_status == CLASS_KNOWN_OBSTACLE:
             return CLASS_KNOWN_OBSTACLE, horizontal_cause or CAUSE_BODY_HEIGHT_RAY_HIT
         return CLASS_KNOWN_OBSTACLE, "TARGETED_BODY_HEIGHT_HIT_IN_CELL"
-    if dynamic_actor_overlap_ids:
+    if dynamic_hit_attribution is not None:
+        if dynamic_hit_attribution != ATTRIBUTION_EGO_CONFIRMED:
+            return (
+                CLASS_UNKNOWN,
+                f"DYNAMIC_HIT_{dynamic_hit_attribution}",
+            )
+    elif dynamic_actor_overlap_ids:
         return CLASS_UNKNOWN, "DYNAMIC_ACTOR_OVERLAP_UNVERIFIED_STATIC_SPACE"
     if base_status != CLASS_CLEAR_AT_TESTED_QUERY:
         return CLASS_UNKNOWN, base_cause or "VERTICAL_COLUMN_NOT_CLEAR"
@@ -1433,6 +1534,13 @@ def capture_required_region(
     targeted_margin_m: float = TARGETED_PROBE_MARGIN_M,
     max_cells: Optional[int] = None,
     progress: Optional[Any] = None,
+    ground_hit_min_z_m: float = GROUND_HIT_MIN_Z_M,
+    ground_hit_max_z_m: float = GROUND_HIT_MAX_Z_M,
+    ground_probe_origin_z_m: float = GROUND_PROBE_ORIGIN_Z_M,
+    ground_probe_endpoint_z_m: float = GROUND_PROBE_ENDPOINT_Z_M,
+    object_select_z_range_m: tuple[float, float] = OBJECT_SELECT_Z_RANGE_M,
+    targeted_probe_z_m: float = TARGETED_PROBE_Z_M,
+    dynamic_identity_evidence: Optional[DynamicIdentityEvidence] = None,
 ) -> CaptureResult:
     """Collect static geometry evidence with read-only CARLA calls only."""
 
@@ -1444,6 +1552,12 @@ def capture_required_region(
         raise ValueError("horizontal_max_half_span_m must be positive")
     if targeted_margin_m < 0.0:
         raise ValueError("targeted_margin_m must be non-negative")
+    if ground_hit_min_z_m >= ground_hit_max_z_m:
+        raise ValueError("ground hit band must have positive extent")
+    if ground_probe_origin_z_m <= ground_probe_endpoint_z_m:
+        raise ValueError("ground probe must point downward")
+    if object_select_z_range_m[0] >= object_select_z_range_m[1]:
+        raise ValueError("object select z range must have positive extent")
 
     environment_objects = collect_environment_objects(world, carla_module)
     dynamic_actors = collect_dynamic_actors(world)
@@ -1454,7 +1568,9 @@ def capture_required_region(
         bounds[2] - CAPTURE_REGION_MARGIN_M,
         bounds[3] + CAPTURE_REGION_MARGIN_M,
     )
-    scene_region = _select_objects(environment_objects, region, OBJECT_SELECT_Z_RANGE_M)
+    scene_region = _select_objects(
+        environment_objects, region, object_select_z_range_m
+    )
     objects_by_id = {
         obj.object_id: _scene_object_geometry(obj) for obj in scene_region
     }
@@ -1481,7 +1597,7 @@ def capture_required_region(
                 scene_object,
                 direction_sign=sign,
                 margin_m=targeted_margin_m,
-                z_m=TARGETED_PROBE_Z_M,
+                z_m=targeted_probe_z_m,
                 floor_z_m=plan.ground_top_m,
                 timestamp_utc=timestamp_utc,
                 run_id=run_id,
@@ -1521,6 +1637,16 @@ def capture_required_region(
     dynamic_boxes = tuple(
         (actor, actor.world_box) for actor in dynamic_actors
     )
+    live_actor_boxes: dict[str, ActorBox] = {
+        actor.object_id: ActorBox(
+            actor_id=actor.object_id,
+            type_id=actor.name,
+            x_span=tuple(actor.world_box.x_span),
+            y_span=tuple(actor.world_box.y_span),
+            z_span=tuple(actor.world_box.z_span),
+        )
+        for actor in dynamic_actors
+    }
     processed_cells = (
         len(plan.cells) if max_cells is None else min(max_cells, len(plan.cells))
     )
@@ -1586,9 +1712,9 @@ def capture_required_region(
             carla_module,
             query_id=f"{run_id}_ground_{cell.cell_id}",
             purpose="ground_probe",
-            origin=Vec3(cell.x, cell.y, GROUND_PROBE_ORIGIN_Z_M),
-            endpoint=Vec3(cell.x, cell.y, GROUND_PROBE_ENDPOINT_Z_M),
-            z_m=GROUND_PROBE_ORIGIN_Z_M,
+            origin=Vec3(cell.x, cell.y, ground_probe_origin_z_m),
+            endpoint=Vec3(cell.x, cell.y, ground_probe_endpoint_z_m),
+            z_m=ground_probe_origin_z_m,
             floor_z_m=plan.ground_top_m,
             timestamp_utc=timestamp_utc,
             objects=scene_region,
@@ -1596,7 +1722,15 @@ def capture_required_region(
         queries.append(_query_record(ground, run_id=run_id, cell=cell))
         cell_query_ids.append(ground.query_id)
         ground_evidence = classify_ground_query(
-            ground, expected_ground_z_m=plan.ground_top_m
+            ground,
+            expected_ground_z_m=plan.ground_top_m,
+            hit_min_z_m=ground_hit_min_z_m,
+            hit_max_z_m=ground_hit_max_z_m,
+            object_z_spans={
+                object_id: item.z_span_m
+                for object_id, item in objects_by_id.items()
+            },
+            body_lower_z_m=plan.effective_body_lower_m,
         )
 
         nearby_objects = [
@@ -1799,6 +1933,18 @@ def capture_required_region(
             and box.y_span[0] <= cell.y + plan.resolution_m * 0.5
         ]
 
+        dynamic_attribution = None
+        if dynamic_overlap_ids and dynamic_identity_evidence is not None:
+            dynamic_attribution = dynamic_identity_evidence.classify_cell(
+                x=cell.x,
+                y=cell.y,
+                resolution_m=plan.resolution_m,
+                overlap_actor_ids=dynamic_overlap_ids,
+                live_actor_boxes=live_actor_boxes,
+                body_lower_m=plan.effective_body_lower_m,
+                body_top_m=plan.body_top_m,
+            )
+
         duplicate_performed = cell_index % duplicate_stride == 0
         duplicate_conflict = False
         duplicate_record = None
@@ -1842,9 +1988,9 @@ def capture_required_region(
                 carla_module,
                 query_id=f"{run_id}_dup_ground_{cell.cell_id}",
                 purpose="duplicate_ground_probe",
-                origin=Vec3(cell.x, cell.y, GROUND_PROBE_ORIGIN_Z_M),
-                endpoint=Vec3(cell.x, cell.y, GROUND_PROBE_ENDPOINT_Z_M),
-                z_m=GROUND_PROBE_ORIGIN_Z_M,
+                origin=Vec3(cell.x, cell.y, ground_probe_origin_z_m),
+                endpoint=Vec3(cell.x, cell.y, ground_probe_endpoint_z_m),
+                z_m=ground_probe_origin_z_m,
                 floor_z_m=plan.ground_top_m,
                 timestamp_utc=timestamp_utc,
                 objects=scene_region,
@@ -1854,7 +2000,15 @@ def capture_required_region(
             )
             cell_query_ids.append(dup_ground.query_id)
             dup_ground_evidence = classify_ground_query(
-                dup_ground, expected_ground_z_m=plan.ground_top_m
+                dup_ground,
+                expected_ground_z_m=plan.ground_top_m,
+                hit_min_z_m=ground_hit_min_z_m,
+                hit_max_z_m=ground_hit_max_z_m,
+                object_z_spans={
+                    object_id: item.z_span_m
+                    for object_id, item in objects_by_id.items()
+                },
+                body_lower_z_m=plan.effective_body_lower_m,
             )
             duplicate_conflict = (
                 dup_status != base_status
@@ -1907,11 +2061,21 @@ def capture_required_region(
             targeted_obstacle=targeted_obstacle_hits > 0,
             duplicate_conflict=duplicate_conflict,
             dynamic_actor_overlap_ids=dynamic_overlap_ids,
+            dynamic_hit_attribution=(
+                None
+                if dynamic_attribution is None
+                else dynamic_attribution.classification
+            ),
         )
         unresolved_attribution = (
             column.unattributed_body_hits > 0
             or unresolved_horizontal
             or targeted_unresolved
+            or (
+                dynamic_attribution is not None
+                and dynamic_attribution.classification
+                not in (ATTRIBUTION_EGO_CONFIRMED, ATTRIBUTION_NO_OVERLAP)
+            )
         )
         cell_records.append(
             {
@@ -1964,16 +2128,32 @@ def capture_required_region(
                     "unresolved_object_ids": sorted(targeted_unresolved_ids),
                 },
                 "dynamic_actor_overlap_ids": dynamic_overlap_ids,
+                "dynamic_hit_attribution": (
+                    None
+                    if dynamic_attribution is None
+                    else dynamic_attribution.to_metadata()
+                ),
                 "duplicate_probe": duplicate_record,
                 "unresolved_attribution": unresolved_attribution,
                 "raw_query_ids": cell_query_ids + sorted(set(targeted_query_ids)),
                 "final_status": final_status,
                 "final_cause": final_cause,
-                "limitations": [
-                    "0.20 m cell and discrete rays are not a continuous proof",
-                    "bbox attribution is an inference, not a CARLA actor id",
-                    "dynamic occupancy at another time is not measured",
-                ],
+                "limitations": (
+                    [
+                        "0.20 m cell and discrete rays are not a continuous proof",
+                        "world.cast_ray carries no actor id; static hit candidates "
+                        "remain a bounding-box inference",
+                        "dynamic actor identity comes from "
+                        "sensor.lidar.ray_cast_semantic object_idx",
+                        "dynamic occupancy at another time is not measured",
+                    ]
+                    if dynamic_identity_evidence is not None
+                    else [
+                        "0.20 m cell and discrete rays are not a continuous proof",
+                        "bbox attribution is an inference, not a CARLA actor id",
+                        "dynamic occupancy at another time is not measured",
+                    ]
+                ),
             }
         )
         if progress is not None and (cell_index + 1) % 50 == 0:
@@ -2054,6 +2234,11 @@ def capture_required_region(
             "horizontal_max_half_span_m": horizontal_max_half_span_m,
             "targeted_margin_m": targeted_margin_m,
             "duplicate_stride": duplicate_stride,
+            "dynamic_identity_evidence": (
+                None
+                if dynamic_identity_evidence is None
+                else dynamic_identity_evidence.to_metadata()
+            ),
         },
     )
 
@@ -2088,6 +2273,15 @@ def summarize_capture(result: CaptureResult, plan: CapturePlan) -> dict:
     dynamic_overlap = sum(
         1 for cell in processed if cell.get("dynamic_actor_overlap_ids")
     )
+    dynamic_attribution_counts: dict[str, int] = {}
+    for cell in processed:
+        attribution = cell.get("dynamic_hit_attribution")
+        if not isinstance(attribution, dict):
+            continue
+        key = str(attribution.get("classification"))
+        dynamic_attribution_counts[key] = (
+            dynamic_attribution_counts.get(key, 0) + 1
+        )
     ground_invalid = sum(
         1
         for cell in processed
@@ -2150,6 +2344,9 @@ def summarize_capture(result: CaptureResult, plan: CapturePlan) -> dict:
         "unresolved_attribution_cell_count": unresolved,
         "duplicate_probe_conflict_cell_count": duplicate_conflicts,
         "dynamic_actor_overlap_cell_count": dynamic_overlap,
+        "dynamic_hit_attribution_counts": dict(
+            sorted(dynamic_attribution_counts.items())
+        ),
         "ground_evidence_invalid_cell_count": ground_invalid,
         "environment_object_count": len(result.environment_objects),
         "dynamic_actor_count": len(result.dynamic_actors),

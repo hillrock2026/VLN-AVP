@@ -19,7 +19,13 @@ from vln.nav.parking_request import (
     SIDE_LEFT,
     SIDE_RIGHT,
     SIDE_UNSPECIFIED,
+    ENTRY_BACK,
+    ENTRY_FRONT,
+    ENTRY_LEFT,
+    ENTRY_RIGHT,
+    ENTRY_UNSPECIFIED,
     ParkingInstructionError,
+    parse_entry_direction,
     parse_parking_instruction,
 )
 
@@ -111,3 +117,45 @@ def test_metadata_is_serialisable_and_keeps_raw_text() -> None:
     assert meta["side"] == SIDE_LEFT
     assert meta["landmark"] == ""
     assert meta["landmark_verified"] is False
+
+
+# ---------------------------------------------------------------------------
+# Entry direction is separate from the target's relative position
+# ---------------------------------------------------------------------------
+
+
+def test_target_position_is_not_an_entry_direction() -> None:
+    for text in (
+        "停入左侧车位",
+        "停入右侧的空闲车位",
+        "请将车辆停入左侧靠近出口的空闲车位",
+        "停入前方空车位",
+    ):
+        assert parse_entry_direction(text) == ENTRY_UNSPECIFIED
+
+
+def test_explicit_entry_direction_is_parsed() -> None:
+    assert parse_entry_direction("从车位后方进入") == ENTRY_BACK
+    assert parse_entry_direction("从车位左侧进入") == ENTRY_LEFT
+    assert parse_entry_direction("从右侧驶入车位") == ENTRY_RIGHT
+    assert parse_entry_direction("从车头方向开进车位") == ENTRY_FRONT
+
+
+def test_target_position_and_entry_direction_coexist() -> None:
+    assert parse_entry_direction("停入左侧车位，从车位后方进入") == ENTRY_BACK
+
+
+def test_english_entry_direction_is_parsed() -> None:
+    assert (
+        parse_entry_direction("please park in the left bay and enter from the rear")
+        == ENTRY_BACK
+    )
+    assert (
+        parse_entry_direction("enter from the right side of the bay")
+        == ENTRY_RIGHT
+    )
+
+
+def test_contradictory_entry_directions_fail_closed() -> None:
+    with pytest.raises(ParkingInstructionError):
+        parse_entry_direction("从车位后方进入，同时从左侧进入")

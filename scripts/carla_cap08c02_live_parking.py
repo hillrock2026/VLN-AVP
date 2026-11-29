@@ -50,13 +50,26 @@ import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
-from vln.carla.alignment_scene import bay03_alignment_target  # noqa: E402
+from vln.carla.mid_obstacle import mid_obstacle_argv  # noqa: E402
 from vln.carla.approach_feasibility import (  # noqa: E402
+    APPROACH_AREA_RADIUS_M,
+    ApproachEndpoint,
     ApproachPlanStatus,
     endpoint_from_pose,
     evaluate_approach_endpoint,
     forced_approach_plan_metadata,
     plan_approach_endpoint,
+)
+from vln.carla.joint_execution import (  # noqa: E402
+    approach_stop_pose,
+    load_joint_connector_plan,
+)
+from vln.carla.alignment_reachability import (  # noqa: E402
+    MAX_LATERAL_WORSENING_M,
+    alignment_region_margin_for_terminal,
+)
+from vln.carla.target_profiles import (  # noqa: E402
+    require_target_profile,
 )
 from vln.carla.approach_endpoint_execution import (  # noqa: E402
     APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
@@ -100,6 +113,7 @@ from vln.nav.binding_recovery import (  # noqa: E402
     assess_target_occupancy,
     build_recovery_binding,
 )
+from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
 from vln.nav.parking_request import ParkingInstruction  # noqa: E402
 from vln.nav.target_binding import (  # noqa: E402
     CandidateObservation,
@@ -200,6 +214,25 @@ class _ValidationApproachPlan:
     def to_metadata(self) -> dict:
         return dict(self._metadata)
 
+class _JointApproachPlan:
+    """Plan-shaped wrapper around one evaluated JointCandidate connector.
+
+    The JointCandidate already selected the staging endpoint and evaluated
+    the exact connector through the production executor. This wrapper only
+    exposes that selected endpoint to the existing Approach/Alignment
+    bookkeeping; it never re-plans or substitutes another endpoint.
+    """
+
+    def __init__(self, joint_plan, endpoint, *, metadata: dict) -> None:
+        self.status = ApproachPlanStatus.SELECTED
+        self.selected = SimpleNamespace(endpoint=endpoint)
+        self.reason = "evaluated joint candidate connector"
+        self._metadata = metadata
+
+    def to_metadata(self) -> dict:
+        return dict(self._metadata)
+
+
 DEFAULT_SCENARIO = ParkingScenario(
     scenario_id="cap08c02_reference_w6",
     start_node="w6",
@@ -291,7 +324,13 @@ def _parse_validation_endpoint(value: str) -> tuple[float, float, float]:
     return x, y, yaw_deg
 
 
-def _compare_selected_endpoint(approach_plan, final_state: dict) -> dict:
+def _compare_selected_endpoint(
+    approach_plan,
+    final_state: dict,
+    *,
+    position_tolerance_m: float = APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+    heading_tolerance_deg: float = APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+) -> dict:
     """Compare the real CARLA stop with the endpoint the planner selected."""
 
     selected = approach_plan.selected.endpoint
@@ -310,16 +349,16 @@ def _compare_selected_endpoint(approach_plan, final_state: dict) -> dict:
     )
     reached = terminal_pose_reached(
         errors,
-        position_tolerance_m=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
-        heading_tolerance_deg=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+        position_tolerance_m=float(position_tolerance_m),
+        heading_tolerance_deg=float(heading_tolerance_deg),
     )
     code = (
         None
         if reached
         else classify_terminal_failure(
             errors,
-            position_tolerance_m=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
-            heading_tolerance_deg=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+            position_tolerance_m=float(position_tolerance_m),
+            heading_tolerance_deg=float(heading_tolerance_deg),
         )
     )
     return {
@@ -765,6 +804,8 @@ def _run_binding_recovery(
     normal_identities: list,
     max_views: int = RECOVERY_MAX_VIEWS,
     min_agreeing_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
+    max_new_tokens: int = 1024,
+    enable_thinking: bool = True,
 ) -> dict:
     """Bounded target-only re-observation under one unified assessment.
 
@@ -775,10 +816,10 @@ def _run_binding_recovery(
     """
 
     backend = ZDTaichuServerBackend(
-        max_new_tokens=1024,
+        max_new_tokens=max_new_tokens,
         timeout=240.0,
         temperature=0.0,
-        enable_thinking=True,
+        enable_thinking=enable_thinking,
     )
     recovery_evidence = []
     recovery_identities = []
@@ -1095,6 +1136,10 @@ def _run_binding_recovery(
         "summary": summary,
         "context_summary": context_summary,
         "assessment": assessment,
+        # Raw real evidence for downstream grounding; the JSON artifacts keep
+        # the serialised copies.
+        "evidence": all_evidence,
+        "identities": all_identities,
         "reason": (
             "unified evidence recovery bound "
             f"{target_bay_id}/{target_slot_node_id}"
@@ -1103,6 +1148,20 @@ def _run_binding_recovery(
             f"{target_bay_id}/{target_slot_node_id}"
         ),
     }
+
+
+def _unique_evidence(items):
+    """One record per evidence id; recovery already re-lists normal evidence."""
+
+    seen = set()
+    unique = []
+    for item in items:
+        key = getattr(item, "evidence_id", "") or id(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
 
 
 def _run_binding(
@@ -1115,6 +1174,8 @@ def _run_binding(
     target_slot_node_id: str,
     recovery_max_views: int = RECOVERY_MAX_VIEWS,
     recovery_min_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
+    max_new_tokens: int = 1024,
+    enable_thinking: bool = True,
 ) -> dict:
     """Bounded real-image binding with one cross-source occupancy assessment.
 
@@ -1146,10 +1207,10 @@ def _run_binding(
     target_candidate = None
     for index, (name, offset, pitch, yaw, fov) in enumerate(views):
         backend = ZDTaichuServerBackend(
-            max_new_tokens=1024,
+            max_new_tokens=max_new_tokens,
             timeout=240.0,
             temperature=0.0,
-            enable_thinking=True,
+            enable_thinking=enable_thinking,
         )
         binding, record = binder.run_binding_round(
             session,
@@ -1254,6 +1315,8 @@ def _run_binding(
             normal_identities=normal_identities,
             max_views=recovery_max_views,
             min_agreeing_vacant=recovery_min_vacant,
+            max_new_tokens=max_new_tokens,
+            enable_thinking=enable_thinking,
         )
         attempts.extend(recovery["attempts"])
         final_assessment = recovery["assessment"]
@@ -1285,8 +1348,18 @@ def _run_binding(
             final_assessment is not None
             and final_assessment.occupancy == RECOVERY_OCCUPIED
         )
+        evidence = _unique_evidence(
+            list(normal_evidence)
+            + list(() if recovery is None else recovery.get("evidence", ()))
+        )
+        identities = _unique_evidence(
+            list(normal_identities)
+            + list(() if recovery is None else recovery.get("identities", ()))
+        )
         return {
             "ok": False,
+            "occupancy_evidence": tuple(evidence),
+            "identity_observations": tuple(identities),
             "binding": None,
             "binding_metadata": None,
             "binding_path": None,
@@ -1343,8 +1416,18 @@ def _run_binding(
     binding_path = out_dir / "binding.json"
     session01._write_json(binding_path, binding.to_metadata())
     session01._write_json(out_dir / "binding_round.json", record)
+    evidence = _unique_evidence(
+        list(normal_evidence)
+        + list(() if recovery is None else recovery.get("evidence", ()))
+    )
+    identities = _unique_evidence(
+        list(normal_identities)
+        + list(() if recovery is None else recovery.get("identities", ()))
+    )
     return {
         "ok": True,
+        "occupancy_evidence": tuple(evidence),
+        "identity_observations": tuple(identities),
         "binding": binding,
         "binding_metadata": binding.to_metadata(),
         "binding_path": str(binding_path),
@@ -1522,6 +1605,10 @@ def _run_approach(
     session_id: str,
     binding_path: str,
     endpoint_plan_path: str | None,
+    joint_connector_plan_path: str | None = None,
+    joint_approach_stop_offset_m: float = 0.0,
+    joint_goal_distance_tolerance_m: float = 0.10,
+    joint_goal_heading_tolerance_deg: float = 1.5,
     out_dir: Path,
     scenario,
     instruction: str,
@@ -1529,6 +1616,13 @@ def _run_approach(
     target_id: str,
     terminal_area_radius_m: float | None = None,
     terminal_lead_in_m: float | None = None,
+    mid_obstacle_round: int = 0,
+    mid_obstacle_edge: str = "",
+    mid_obstacle_edge_s: float = 0.0,
+    mid_obstacle_trigger_edge_s: float = 0.0,
+    mid_obstacle_blueprint: str = "static.prop.trafficcone01",
+    mid_obstacle_z: float = 5.8,
+    mid_obstacle_yaw_offset_deg: float = 90.0,
 ) -> dict:
     argv = [
         "--scenario", "carpark_parking",
@@ -1556,7 +1650,31 @@ def _run_approach(
         "--timeout", "240",
         "--approach-continuation", approach_continuation,
     ]
-    if endpoint_plan_path:
+    argv.extend(
+        mid_obstacle_argv(
+            round_index=mid_obstacle_round,
+            edge=mid_obstacle_edge,
+            edge_s=mid_obstacle_edge_s,
+            trigger_edge_s=mid_obstacle_trigger_edge_s,
+            blueprint=mid_obstacle_blueprint,
+            z=mid_obstacle_z,
+            yaw_offset_deg=mid_obstacle_yaw_offset_deg,
+        )
+    )
+    if joint_connector_plan_path:
+        argv.extend(
+            [
+                "--joint-connector-plan",
+                str(joint_connector_plan_path),
+                "--joint-approach-stop-offset-m",
+                str(joint_approach_stop_offset_m),
+                "--joint-goal-distance-tolerance-m",
+                str(joint_goal_distance_tolerance_m),
+                "--joint-goal-heading-tolerance-deg",
+                str(joint_goal_heading_tolerance_deg),
+            ]
+        )
+    elif endpoint_plan_path:
         argv.extend(
             ["--approach-endpoint-plan", str(endpoint_plan_path)]
         )
@@ -1613,6 +1731,25 @@ def _run_approach(
     }
 
 
+def _joint_alignment_policy(joint_plan) -> dict | None:
+    """The live Alignment margins for the loaded joint candidate.
+
+    The terminal kind comes from the evaluated candidate carried by the joint
+    plan. A missing or unknown kind raises here, before any vehicle motion,
+    instead of falling back to a smaller margin.
+    """
+
+    if joint_plan is None:
+        return None
+    terminal_kind = getattr(joint_plan, "terminal_kind", None)
+    return {
+        "terminal_kind": terminal_kind,
+        "region_margin_m": alignment_region_margin_for_terminal(terminal_kind),
+        "max_lateral_worsening_m": MAX_LATERAL_WORSENING_M,
+        "source": "vln.carla.alignment_reachability",
+    }
+
+
 def _run_alignment(
     *,
     session,
@@ -1625,6 +1762,10 @@ def _run_alignment(
     entry_authorization_path: str,
     verification_path: str,
     out_dir: Path,
+    geometry_probe: str | None = None,
+    region_margin_m: float = 0.0,
+    max_lateral_worsening_m: float | None = None,
+    terminal_kind: str | None = None,
 ) -> dict:
     argv = [
         "--host", "127.0.0.1",
@@ -1633,12 +1774,19 @@ def _run_alignment(
         "--binding-json", binding_path,
         "--entry-authorization", entry_authorization_path,
         "--verification-json", verification_path,
-        "--geometry-probe", str(GEOMETRY_PROBE),
+        "--geometry-probe", str(geometry_probe or GEOMETRY_PROBE),
         "--output-dir", str(out_dir),
         "--kernel-host", str(KERNEL_HOST),
         "--max-rounds", "4",
         "--ttl-s", "1800",
+        "--region-margin-m", str(region_margin_m),
     ]
+    if terminal_kind is not None:
+        argv.extend(["--terminal-kind", str(terminal_kind)])
+    if max_lateral_worsening_m is not None:
+        argv.extend(
+            ["--max-lateral-worsening-m", str(max_lateral_worsening_m)]
+        )
     runtime = {
         "session": session,
         "ego": ego,
@@ -1742,6 +1890,52 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "is written; do not run Alignment, Entry or Pose Refinement."
         ),
     )
+    parser.add_argument(
+        "--target-binding-json",
+        default=None,
+        help=(
+            "reuse a real bound target artifact produced in the same scene; "
+            "identity is checked against the scenario target and live target "
+            "verification still runs from the execution pose"
+        ),
+    )
+    parser.add_argument(
+        "--joint-goal-distance-tolerance-m",
+        type=float,
+        default=0.10,
+        help=(
+            "joint Approach stop distance tolerance; the Alignment stage "
+            "establishes the exact staging pose"
+        ),
+    )
+    parser.add_argument(
+        "--joint-goal-heading-tolerance-deg",
+        type=float,
+        default=1.5,
+        help=(
+            "joint Approach stop heading tolerance; the Alignment stage "
+            "establishes the exact staging pose"
+        ),
+    )
+    parser.add_argument(
+        "--joint-approach-stop-offset-m",
+        type=float,
+        default=0.0,
+        help=(
+            "stop this many metres before the JointCandidate staging pose, at "
+            "a point on the candidate trajectory; the Alignment stage "
+            "finishes the exact staging pose"
+        ),
+    )
+    parser.add_argument(
+        "--joint-connector-plan",
+        default=None,
+        help=(
+            "evaluated JointCandidate connector plan from AB-02-02-03; the "
+            "Approach stage executes that exact fixed route through the "
+            "Agent-Kernel and stops at its staging pose"
+        ),
+    )
     args = parser.parse_args(argv)
 
     if args.experiment_group == "baseline" and args.memory_enabled:
@@ -1758,32 +1952,22 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         if args.scenario_config
         else DEFAULT_SCENARIO
     )
-    if (scenario.target_bay, scenario.target_slot_node) != (
-        "bay03",
-        "park_slot",
-    ) and not args.stop_after_verification:
+    try:
+        scenario_profile = require_target_profile(
+            scenario.target_bay, scenario.target_slot_node
+        )
+    except KeyError as error:
+        raise SystemExit(str(error)) from None
+    if scenario_profile.bay_id != "bay03" and not args.joint_connector_plan:
         raise SystemExit(
-            "non-bay03 targets are Gate A only: pass "
-            "--stop-after-verification; Alignment/Entry/Refinement geometry "
-            "for this target does not exist yet"
+            "non-bay03 targets require --joint-connector-plan: the evaluated "
+            "JointCandidate approach is the only authorized Approach route"
         )
-    if (scenario.target_bay, scenario.target_slot_node) != (
-        "bay03",
-        "park_slot",
-    ):
-        # Gate A staging must be feasible before a CARLA session is created.
-        preflight_staging = _plan_target_staging(
-            scenario=scenario,
-            binding=SimpleNamespace(
-                bay_id=scenario.target_bay,
-                slot_node_id=scenario.target_slot_node,
-            ),
-        )
-        if preflight_staging.status != "selected":
-            raise SystemExit(
-                "staging endpoint refused before any CARLA session: "
-                + preflight_staging.reason
-            )
+    if args.joint_connector_plan and args.stop_after_verification:
+        # A joint connector may also be used for a verification-only run; the
+        # approach still executes the fixed route and stops at its staging
+        # pose. Nothing else changes.
+        pass
     instruction = (args.instruction or scenario.instruction).strip()
     if not instruction:
         raise SystemExit("--instruction must be non-blank")
@@ -2029,6 +2213,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
 
         refine_kwargs = dict(kwargs)
         refine_kwargs.pop("out_dir", None)
+        refine_kwargs["geometry_probe"] = str(GEOMETRY_PROBE)
         with span(
             "stage.POSE_REFINEMENT",
             metadata={"entry_completed": True},
@@ -2586,16 +2771,59 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "stage.TARGET_BINDING",
             metadata={"skill": "vln.parking.target_binding"},
         ) as stage_span:
-            binding_run = _run_binding(
-                session=session,
-                ego=ego,
-                out_dir=binding_dir,
-                parsed_instruction=parsed_instruction,
-                target_bay_id=scenario.target_bay,
-                target_slot_node_id=scenario.target_slot_node,
-                recovery_max_views=args.binding_recovery_max_views,
-                recovery_min_vacant=args.binding_recovery_min_vacant,
-            )
+            if args.target_binding_json:
+                prebound_path = Path(args.target_binding_json).resolve()
+                prebound = load_binding_artifact(str(prebound_path))
+                if prebound.status != "bound":
+                    raise RuntimeError(
+                        "pre-bound artifact is not bound: "
+                        f"{prebound.status!r}"
+                    )
+                assert_binding_matches_target(
+                    prebound,
+                    target_bay_id=scenario.target_bay,
+                    target_slot_node_id=scenario.target_slot_node,
+                )
+                binding_run = {
+                    "ok": True,
+                    "binding": prebound,
+                    "binding_metadata": prebound.to_metadata(),
+                    "binding_path": str(binding_dir / "binding.json"),
+                    "record": {
+                        "source": "prebound_artifact_reused",
+                        "artifact_path": str(prebound_path),
+                        "artifact_sha256": session01._sha256_file(
+                            prebound_path
+                        ),
+                        "note": (
+                            "identity artifact reused for the same scene and "
+                            "bound target; live Target Verification still "
+                            "runs from the execution pose and is the "
+                            "occupancy authority"
+                        ),
+                    },
+                    "attempts": [],
+                    "recovery": None,
+                    "recovery_context": None,
+                    "assessment": None,
+                    "assessment_summary": None,
+                    "reused": True,
+                }
+                session01._write_json(
+                    Path(binding_run["binding_path"]),
+                    prebound.to_metadata(),
+                )
+            else:
+                binding_run = _run_binding(
+                    session=session,
+                    ego=ego,
+                    out_dir=binding_dir,
+                    parsed_instruction=parsed_instruction,
+                    target_bay_id=scenario.target_bay,
+                    target_slot_node_id=scenario.target_slot_node,
+                    recovery_max_views=args.binding_recovery_max_views,
+                    recovery_min_vacant=args.binding_recovery_min_vacant,
+                )
             stage_span.set(
                 ok=binding_run.get("ok"),
                 attempts=len(binding_run.get("attempts") or ()),
@@ -2668,25 +2896,103 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             host_client=host_client,
         )
 
-        is_bay03_target = (binding.bay_id, binding.slot_node_id) == (
-            "bay03",
-            "park_slot",
+        profile = require_target_profile(binding.bay_id, binding.slot_node_id)
+        feasibility_target = profile.alignment_target(
+            task_id=TASK_ID,
+            obstacle_points=_load_obstacles(GEOMETRY_PROBE),
         )
-        feasibility_target = None
         validation_override = None
-        if not is_bay03_target:
-            if args.validation_approach_endpoint:
+        joint_plan = None
+        joint_alignment_policy = None
+        if args.joint_connector_plan:
+            joint_plan = load_joint_connector_plan(args.joint_connector_plan)
+            joint_alignment_policy = _joint_alignment_policy(joint_plan)
+            run_state["joint_alignment_policy"] = joint_alignment_policy
+            staging_x, staging_y, staging_yaw = joint_plan.staging_pose
+            if not feasibility_target.region_contains(staging_x, staging_y):
                 raise RuntimeError(
-                    "endpoint override is not allowed for a non-bay03 target"
+                    "joint candidate staging pose is outside the measured "
+                    "Alignment acceptance region"
                 )
-            approach_plan = _plan_target_staging(
-                scenario=scenario, binding=binding
+            entry_distance = math.hypot(
+                staging_x - feasibility_target.entry_xy[0],
+                staging_y - feasibility_target.entry_xy[1],
+            )
+            if entry_distance > APPROACH_AREA_RADIUS_M + 1e-9:
+                raise RuntimeError(
+                    "joint candidate staging pose is "
+                    f"{entry_distance:.3f} m from the Entry point "
+                    f"(limit {APPROACH_AREA_RADIUS_M:.3f} m)"
+                )
+            stop_offset = float(args.joint_approach_stop_offset_m)
+            if stop_offset < 0.0:
+                raise RuntimeError("joint approach stop offset must be >= 0")
+            if stop_offset > 0.0:
+                stop_x, stop_y, stop_yaw = approach_stop_pose(
+                    joint_plan, offset_m=stop_offset
+                )
+            else:
+                stop_x, stop_y, stop_yaw = staging_x, staging_y, staging_yaw
+            if not feasibility_target.region_contains(stop_x, stop_y):
+                raise RuntimeError(
+                    "joint approach stop pose is outside the measured "
+                    "Alignment acceptance region"
+                )
+            joint_endpoint = ApproachEndpoint(
+                endpoint_id=f"joint_{joint_plan.candidate_id}",
+                x=stop_x,
+                y=stop_y,
+                yaw_rad=stop_yaw,
+                standoff_m=math.hypot(
+                    stop_x - feasibility_target.entry_xy[0],
+                    stop_y - feasibility_target.entry_xy[1],
+                ),
+                lateral_m=0.0,
+                source="joint_connector_plan_alignment_envelope",
+            )
+            approach_plan = _JointApproachPlan(
+                joint_plan,
+                joint_endpoint,
+                metadata={
+                    "schema": "vln.cap08c02.joint_approach_plan.v1",
+                    "status": ApproachPlanStatus.SELECTED,
+                    "source": "evaluated joint candidate",
+                    "joint_candidate_id": joint_plan.candidate_id,
+                    "connector_planner": joint_plan.connector_planner,
+                    "start_pose": {
+                        "x": round(joint_plan.start_pose[0], 6),
+                        "y": round(joint_plan.start_pose[1], 6),
+                        "yaw_rad": round(joint_plan.start_pose[2], 9),
+                    },
+                    "staging_pose": {
+                        "x": round(staging_x, 6),
+                        "y": round(staging_y, 6),
+                        "yaw_rad": round(staging_yaw, 9),
+                    },
+                    "approach_stop_offset_m": stop_offset,
+                    "approach_stop_pose": {
+                        "x": round(stop_x, 6),
+                        "y": round(stop_y, 6),
+                        "yaw_rad": round(stop_yaw, 9),
+                    },
+                    "entry_distance_m": round(entry_distance, 6),
+                    "pose_count": len(joint_plan.poses),
+                    "selected": {
+                        "endpoint": joint_endpoint.to_metadata(),
+                        "joint_candidate_id": joint_plan.candidate_id,
+                    },
+                    "semantics": (
+                        "the joint navigator executes this exact trajectory "
+                        "through the Agent-Kernel; no endpoint re-planning"
+                    ),
+                },
             )
         elif args.validation_approach_endpoint:
-            feasibility_target = bay03_alignment_target(
-                task_id=TASK_ID,
-                obstacle_points=_load_obstacles(GEOMETRY_PROBE),
-            )
+            if profile.bay_id != "bay03":
+                raise RuntimeError(
+                    "endpoint override is only defined for the bay03 "
+                    "validation scene"
+                )
             override_x, override_y, override_yaw_deg = (
                 _parse_validation_endpoint(args.validation_approach_endpoint)
             )
@@ -2719,10 +3025,6 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 ),
             }
         else:
-            feasibility_target = bay03_alignment_target(
-                task_id=TASK_ID,
-                obstacle_points=_load_obstacles(GEOMETRY_PROBE),
-            )
             approach_plan = plan_approach_endpoint(
                 task_id=TASK_ID,
                 target=feasibility_target,
@@ -2746,8 +3048,6 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         if approach_plan.status != ApproachPlanStatus.SELECTED:
             approach_failure = (
                 "no entry-feasible approach endpoint: " + approach_plan.reason
-                if is_bay03_target
-                else "no feasible staging endpoint: " + approach_plan.reason
             )
             approach_run = {
                 "ok": False,
@@ -2768,21 +3068,27 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     bridge=bridge,
                     session_id=args.session_id,
                     binding_path=binding_run["binding_path"],
-                    endpoint_plan_path=str(
-                        approach_dir / "approach_endpoint_plan.json"
+                    endpoint_plan_path=(
+                        None
+                        if joint_plan is not None
+                        else str(approach_dir / "approach_endpoint_plan.json")
+                    ),
+                    joint_connector_plan_path=args.joint_connector_plan,
+                    joint_approach_stop_offset_m=float(
+                        args.joint_approach_stop_offset_m
+                    ),
+                    joint_goal_distance_tolerance_m=float(
+                        args.joint_goal_distance_tolerance_m
+                    ),
+                    joint_goal_heading_tolerance_deg=float(
+                        args.joint_goal_heading_tolerance_deg
                     ),
                     out_dir=approach_dir,
                     scenario=scenario,
                     instruction=instruction,
                     approach_continuation=args.approach_continuation,
                     target_id=binding.bay_id,
-                    terminal_area_radius_m=(
-                        None
-                        if is_bay03_target
-                        else approach_plan.to_metadata()
-                        .get("staging_endpoint", {})
-                        .get("area_radius_m")
-                    ),
+                    terminal_area_radius_m=None,
                 )
                 stage_span.set(
                     ok=approach_run.get("ok"),
@@ -2805,56 +3111,36 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                         or {}
                     )
                     endpoint_comparison = _compare_selected_endpoint(
-                        approach_plan, final_state
+                        approach_plan,
+                        final_state,
+                        position_tolerance_m=(
+                            float(args.joint_goal_distance_tolerance_m)
+                            if joint_plan is not None
+                            else APPROACH_TERMINAL_POSITION_TOLERANCE_M
+                        ),
+                        heading_tolerance_deg=(
+                            float(args.joint_goal_heading_tolerance_deg)
+                            if joint_plan is not None
+                            else APPROACH_TERMINAL_HEADING_TOLERANCE_DEG
+                        ),
                     )
-                    if is_bay03_target:
-                        actual_endpoint = endpoint_from_pose(
-                            target=feasibility_target,
-                            x=final_state["x"],
-                            y=final_state["y"],
-                            yaw_rad=math.radians(final_state["yaw"]),
-                        )
-                        endpoint_check = evaluate_approach_endpoint(
-                            actual_endpoint,
-                            target=feasibility_target,
-                            task_id=TASK_ID,
-                            max_alignment_rounds=4,
-                        )
-                        endpoint_check_meta = endpoint_check.to_metadata()
-                        entry_ok = endpoint_check.ok
-                        entry_reasons = list(endpoint_check.reasons)
-                        alignment_status = endpoint_check.alignment_status
-                        alignment_start = endpoint_check.alignment_start
-                    else:
-                        footprint = _staging_footprint_check(
-                            final_state["x"],
-                            final_state["y"],
-                            final_state["yaw"],
-                        )
-                        entry_ok = bool(
-                            footprint["outside_bay11"]
-                            and footprint["outside_bay03"]
-                        )
-                        entry_reasons = (
-                            []
-                            if entry_ok
-                            else ["staging_footprint_inside_painted_bay"]
-                        )
-                        endpoint_check_meta = {
-                            "schema": "vln.cap12_03_05_03a.staging_stop_check.v1",
-                            "ok": entry_ok,
-                            "reasons": entry_reasons,
-                            "footprint": footprint,
-                            "entry_feasibility": "NOT_EVALUATED_GATE_A",
-                            "alignment": {
-                                "status": "NOT_EVALUATED_GATE_A",
-                                "phase": None,
-                                "prediction_source": "declared_staging_endpoint",
-                                "start_measurement": {},
-                            },
-                        }
-                        alignment_status = "NOT_EVALUATED_GATE_A"
-                        alignment_start = {}
+                    actual_endpoint = endpoint_from_pose(
+                        target=feasibility_target,
+                        x=final_state["x"],
+                        y=final_state["y"],
+                        yaw_rad=math.radians(final_state["yaw"]),
+                    )
+                    endpoint_check = evaluate_approach_endpoint(
+                        actual_endpoint,
+                        target=feasibility_target,
+                        task_id=TASK_ID,
+                        max_alignment_rounds=4,
+                    )
+                    endpoint_check_meta = endpoint_check.to_metadata()
+                    entry_ok = endpoint_check.ok
+                    entry_reasons = list(endpoint_check.reasons)
+                    alignment_status = endpoint_check.alignment_status
+                    alignment_start = endpoint_check.alignment_start
                 except (KeyError, TypeError, ValueError) as error:
                     approach_run["ok"] = False
                     approach_failure = (
@@ -2888,12 +3174,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                             f"{endpoint_comparison['errors']['heading_error_deg']} deg)"
                         )
                     elif not entry_ok:
-                        defer_recovery = (
-                            defer_post_approach_feasibility(
-                                alignment_status, alignment_start
-                            )
-                            if is_bay03_target
-                            else False
+                        defer_recovery = defer_post_approach_feasibility(
+                            alignment_status, alignment_start
                         )
                         approach_run["entry_feasibility_failure"] = {
                             "reasons": entry_reasons,
@@ -3126,6 +3408,21 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 entry_authorization_path=str(entry_authorization_path),
                 verification_path=str(verification_path),
                 out_dir=alignment_dir,
+                region_margin_m=(
+                    joint_alignment_policy["region_margin_m"]
+                    if joint_alignment_policy is not None
+                    else 0.0
+                ),
+                max_lateral_worsening_m=(
+                    joint_alignment_policy["max_lateral_worsening_m"]
+                    if joint_alignment_policy is not None
+                    else None
+                ),
+                terminal_kind=(
+                    joint_alignment_policy["terminal_kind"]
+                    if joint_alignment_policy is not None
+                    else None
+                ),
             )
             stage_span.set(
                 ok=alignment_run.get("ok"),
@@ -3274,6 +3571,13 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             )
             run_state["session_closure"] = closure
             run_state["_session_closed"] = True
+        if bridge is not None:
+            try:
+                bridge.close()
+            except Exception as exc:
+                result.setdefault("kernel_cleanup", {})[
+                    "execution_bridge_close_error"
+                ] = f"{type(exc).__name__}: {exc}"
         if host_client is not None:
             try:
                 host_client.close()
@@ -3299,6 +3603,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     }
     result["approach"] = run_state.get("approach")
     result["approach_endpoint_plan"] = run_state.get("approach_plan")
+    result["joint_alignment_policy"] = run_state.get("joint_alignment_policy")
     result["verification"] = run_state.get("verification")
     result["alignment"] = run_state.get("alignment")
     result["entry"] = run_state.get("entry")

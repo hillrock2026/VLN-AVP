@@ -44,11 +44,10 @@ import carla  # noqa: E402
 import carla_cap07b04_entry as entry04  # noqa: E402
 import carla_cap07b05_refine as refine05  # noqa: E402
 from vln.carla.parking_verdict import (  # noqa: E402
-    BAY03_CENTER,
-    BAY03_POLYGON,
     PARKING_FOOTPRINT,
 )
-from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.nav.binding_runtime import load_binding_artifact
+from vln.carla.target_profiles import require_target_profile  # noqa: E402
 from vln.observability.trace import span  # noqa: E402
 from vln.parking.completion import (  # noqa: E402
     CollisionEvidence,
@@ -79,8 +78,8 @@ HISTORICAL_POSE_VERIFICATION = (
     / "vln-carla-cap-07b-05"
     / "refinement_verification.json"
 )
-BAY_POLYGON = tuple((float(x), float(y)) for x, y in BAY03_POLYGON)
-BAY_CENTER = (float(BAY03_CENTER[0]), float(BAY03_CENTER[1]))
+# The bound target's measured geometry is resolved from its profile at run
+# time; there is no module-level bay constant.
 FINAL_STABILITY_SAMPLES = 10
 LIVE_PROBE_RADIUS_M = 2.8
 LIVE_PROBE_LENGTH_M = 3.0
@@ -611,9 +610,12 @@ def _run_final_verification(
     )
     tolerances = FinalParkingTolerances()
     binding = kwargs.get("binding")
-    bay_id = getattr(binding, "bay_id", None) or "bay03"
-    slot_node_id = getattr(binding, "slot_node_id", None) or "park_slot"
-    bay_identity_consistent = bool(bay_id == "bay03" and slot_node_id == "park_slot")
+    bay_id = getattr(binding, "bay_id", None) or ""
+    slot_node_id = getattr(binding, "slot_node_id", None) or ""
+    profile = require_target_profile(bay_id, slot_node_id)
+    bay_identity_consistent = bool(
+        bay_id == profile.bay_id and slot_node_id == profile.slot_node_id
+    )
 
     inputs = FinalParkingInputs(
         task_id=TASK_ID,
@@ -629,9 +631,11 @@ def _run_final_verification(
         expected_vehicle_actor_id=actor_id,
         vehicle=vehicle,
         config_footprint=PARKING_FOOTPRINT,
-        bay_polygon=BAY_POLYGON,
-        bay_center=BAY_CENTER,
-        bay_heading_rad=math.pi,
+        bay_polygon=tuple(
+            (float(x), float(y)) for x, y in profile.bay_polygon
+        ),
+        bay_center=(float(profile.bay_center[0]), float(profile.bay_center[1])),
+        bay_heading_rad=float(profile.slot_pose[2]),
         obstacle_evidence=obstacle_evidence,
         collision=collision_evidence,
         stability_samples=samples,
@@ -962,8 +966,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:
         base["binding_error"] = f"{type(error).__name__}: {error}"
 
-    bay_id = getattr(binding, "bay_id", None) or "bay03"
-    slot_node_id = getattr(binding, "slot_node_id", None) or "park_slot"
+    bay_id = getattr(binding, "bay_id", None) or ""
+    slot_node_id = getattr(binding, "slot_node_id", None) or ""
 
     if preflight.get("refuse"):
         gate = _gate_rejection_without_result(
@@ -988,7 +992,6 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(base, ensure_ascii=False, indent=2)[:6000])
         return 2
 
-    refine05.OBSTACLES = refine05._load_obstacles()
     entry_dir = output / "entry_reestablish"
     refine_dir = output / "refinement_reestablish"
     entry_dir.mkdir(parents=True, exist_ok=True)
@@ -996,6 +999,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def _after(**kwargs):
         kwargs.pop("out_dir", None)
+        kwargs.setdefault("geometry_probe", str(GEOMETRY_PROBE))
         try:
             refine_outcome = refine05._callback(out_dir=refine_dir, **kwargs)
             state["refine"] = {

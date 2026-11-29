@@ -33,6 +33,7 @@ from vln.nav.binding_recovery import (
     ACCEPTANCE_ACCEPTED,
     IDENTITY_CONFIRMED,
     IDENTITY_UNKNOWN,
+    REASON_UNRESOLVED_OCCUPIED,
     assess_evidence_acceptance,
 )
 from vln.nav.image_quality import IMAGE_QUALITY_PASS
@@ -403,7 +404,13 @@ class VerificationObservation:
                 tuple(dict.fromkeys(reasons)),
             )
         if hard_reasons or acceptance.acceptance_status != ACCEPTANCE_ACCEPTED:
-            reasons.extend(acceptance.exclusion_reasons)
+            if REASON_UNRESOLVED_OCCUPIED in acceptance.exclusion_reasons:
+                reasons.append("occupied_without_spatial_intrusion")
+            reasons.extend(
+                code
+                for code in acceptance.exclusion_reasons
+                if code != REASON_UNRESOLVED_OCCUPIED
+            )
             return (
                 EVIDENCE_INVALID,
                 acceptance.target_visibility,

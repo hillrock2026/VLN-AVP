@@ -63,7 +63,7 @@ from vln.carla.alignment_route import (  # noqa: E402
     plan_alignment_round,
     validate_alignment_poses,
 )
-from vln.carla.alignment_scene import bay03_alignment_target  # noqa: E402
+from vln.carla.target_profiles import require_target_profile  # noqa: E402
 from vln.carla.goal import GoalSpec, evaluate_goal  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
@@ -1052,6 +1052,33 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
     parser.add_argument("--kernel-host", default=DEFAULT_KERNEL_HOST)
     parser.add_argument("--kernel-exec-timeout-ms", type=int, default=180000)
     parser.add_argument("--max-rounds", type=int, default=4)
+    parser.add_argument(
+        "--region-margin-m",
+        type=float,
+        default=0.0,
+        help=(
+            "tracking margin kept to the measured Alignment region boundary "
+            "when planning a phase; the real controller deviates from the "
+            "dead-reckoned plan, so a phase ending at the boundary is refused"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kind",
+        default=None,
+        help=(
+            "evaluated joint connector terminal kind (LINE/ARC) the region "
+            "margin was derived from; recorded for provenance"
+        ),
+    )
+    parser.add_argument(
+        "--max-lateral-worsening-m",
+        type=float,
+        default=None,
+        help=(
+            "maximum lateral worsening a phase may accept beyond the "
+            "tolerance; omitted means the historical improvement-only policy"
+        ),
+    )
     parser.add_argument("--ttl-s", type=float, default=600.0)
     parser.add_argument(
         "--entry-recovery-max-attempts",
@@ -1065,6 +1092,15 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
     args = parser.parse_args(argv)
     if args.entry_recovery_max_attempts < 0:
         raise SystemExit("--entry-recovery-max-attempts must be non-negative")
+    if not math.isfinite(args.region_margin_m) or args.region_margin_m < 0.0:
+        raise SystemExit("--region-margin-m must be a non-negative number")
+    if args.max_lateral_worsening_m is not None and (
+        not math.isfinite(args.max_lateral_worsening_m)
+        or args.max_lateral_worsening_m < 0.0
+    ):
+        raise SystemExit(
+            "--max-lateral-worsening-m must be a non-negative number"
+        )
     runtime = dict(runtime or {})
     keep_runtime = bool(runtime.get("keep_runtime"))
     provided_session = runtime.get("session")
@@ -1095,6 +1131,19 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         "motion": None,
         "rounds": [],
         "kernel_executions": 0,
+        "alignment_policy": {
+            "region_margin_m": float(args.region_margin_m),
+            "max_lateral_worsening_m": (
+                None
+                if args.max_lateral_worsening_m is None
+                else float(args.max_lateral_worsening_m)
+            ),
+            "terminal_kind": args.terminal_kind,
+            "source": (
+                "CLI policy; the live joint pipeline passes the measured "
+                "terminal tracking margins"
+            ),
+        },
     }
 
     try:
@@ -1105,16 +1154,23 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         approach = approach_state_from_result(approach_result)
         if not approach.matches_binding(binding):
             raise ValueError("approach identity does not match the binding artifact")
+        profile = require_target_profile(
+            getattr(binding, "bay_id", ""),
+            getattr(binding, "slot_node_id", ""),
+        )
         goal_spec = approach_result["goal_spec"]
-        if goal_spec.get("node_id") != "park_entry":
-            raise ValueError("approach goal_spec is not park_entry")
+        if goal_spec.get("node_id") != profile.approach_node_id:
+            raise ValueError(
+                "approach goal_spec is not the bound approach node "
+                f"{profile.approach_node_id!r}"
+            )
         entry_authorization, verification = _load_entry_precondition(
             Path(args.entry_authorization),
             Path(args.verification_json),
             binding,
         )
         obstacles = _load_obstacles(Path(args.geometry_probe))
-        target = bay03_alignment_target(
+        target = profile.alignment_target(
             task_id=TASK_ID, obstacle_points=obstacles
         )
         base["target"] = target.to_metadata()
@@ -1232,7 +1288,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             )
 
         spec = GoalSpec(
-            node_id="park_entry",
+            node_id=profile.approach_node_id,
             x=float(goal_spec["x"]),
             y=float(goal_spec["y"]),
             heading_rad=float(goal_spec["heading_rad"]),
@@ -1473,6 +1529,8 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 measurement,
                 budget=budget,
                 round_index=round_index,
+                region_margin_m=args.region_margin_m,
+                max_lateral_worsening_m=args.max_lateral_worsening_m,
             )
             round_record = {
                 "round": round_index,

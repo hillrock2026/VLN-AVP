@@ -704,6 +704,13 @@ class SearchConfig:
         ("LALAL_LL", 127.5, 127.5),
         ("LALAL_LL", 150.0, 105.0),
     )
+    # Cells covered by the ego's own collision footprint at its current (start)
+    # pose are the vehicle itself, not environment obstacles. When True, the
+    # connector cell audit drops UNKNOWN cells that the start-pose footprint
+    # intersects (rect-rect, the same test the moving footprint uses); KNOWN
+    # cells are never dropped. Default False keeps all offline/replay callers
+    # byte-identical; enabled only on the live scene-derived planning path.
+    ego_self_exclusion: bool = False
 
     def __post_init__(self) -> None:
         _finite(self.sample_step_m, "sample_step_m")
@@ -831,12 +838,75 @@ def sample_primitives(
     return tuple(poses)
 
 
+def _footprint_cell_indices(
+    cells: CellGrid,
+    footprint: Any,
+    x: float,
+    y: float,
+    yaw_rad: float,
+) -> set[tuple[int, int]]:
+    """Cells whose square the footprint rectangle intersects (rect-rect)."""
+
+    corners = footprint.corners(x, y, yaw_rad)
+    x_min = min(point[0] for point in corners)
+    x_max = max(point[0] for point in corners)
+    y_min = min(point[1] for point in corners)
+    y_max = max(point[1] for point in corners)
+    ix0 = max(0, int(math.floor((x_min - cells.origin_x) / cells.step_m)) - 1)
+    ix1 = min(
+        cells.nx - 1,
+        int(math.ceil((x_max - cells.origin_x) / cells.step_m)) + 1,
+    )
+    iy0 = max(0, int(math.floor((y_min - cells.origin_y) / cells.step_m)) - 1)
+    iy1 = min(
+        cells.ny - 1,
+        int(math.ceil((y_max - cells.origin_y) / cells.step_m)) + 1,
+    )
+    half = 0.5 * cells.step_m
+    axes = (
+        (1.0, 0.0),
+        (0.0, 1.0),
+        (math.cos(yaw_rad), math.sin(yaw_rad)),
+        (-math.sin(yaw_rad), math.cos(yaw_rad)),
+    )
+    found: set[tuple[int, int]] = set()
+    for ix in range(ix0, ix1 + 1):
+        for iy in range(iy0, iy1 + 1):
+            center_x, center_y = cells.center(ix, iy)
+            cell_corners = (
+                (center_x - half, center_y - half),
+                (center_x + half, center_y - half),
+                (center_x + half, center_y + half),
+                (center_x - half, center_y + half),
+            )
+            if _convex_rectangles_intersect(cell_corners, corners, axes):
+                found.add((ix, iy))
+    return found
+
+
+def _ego_self_cells(inputs: SearchInputs, config: SearchConfig) -> frozenset[tuple[int, int]]:
+    """Cells covered by the ego's own current (start) footprint, when enabled."""
+
+    if not getattr(config, "ego_self_exclusion", False):
+        return frozenset()
+    w6 = inputs.w6
+    start = getattr(w6, "start", None)
+    if start is None:
+        return frozenset()
+    return frozenset(
+        _footprint_cell_indices(
+            inputs.cells, w6.footprint, start.x, start.y, start.yaw_rad
+        )
+    )
+
+
 def _cell_intersection_summary(
     cells: CellGrid,
     footprint: Any,
     x: float,
     y: float,
     yaw_rad: float,
+    ego_self_cells: frozenset[tuple[int, int]] = frozenset(),
 ) -> dict:
     corners = footprint.corners(x, y, yaw_rad)
     x_min = min(point[0] for point in corners)
@@ -856,6 +926,7 @@ def _cell_intersection_summary(
             "clear": 0,
             "known": 0,
             "unknown": 0,
+            "ego_self": 0,
             "outside_cell_coverage": True,
         }
     ix0 = max(0, int(math.floor((x_min - cells.origin_x) / cells.step_m)) - 1)
@@ -875,7 +946,7 @@ def _cell_intersection_summary(
         (math.cos(yaw_rad), math.sin(yaw_rad)),
         (-math.sin(yaw_rad), math.cos(yaw_rad)),
     )
-    clear = known = unknown = 0
+    clear = known = unknown = ego_self = 0
     for ix in range(ix0, ix1 + 1):
         for iy in range(iy0, iy1 + 1):
             center_x, center_y = cells.center(ix, iy)
@@ -891,14 +962,18 @@ def _cell_intersection_summary(
             if status == STATUS_KNOWN:
                 known += 1
             elif status == STATUS_UNKNOWN:
-                unknown += 1
+                if (ix, iy) in ego_self_cells:
+                    ego_self += 1
+                else:
+                    unknown += 1
             else:
                 clear += 1
     return {
-        "intersected": clear + known + unknown,
+        "intersected": clear + known + unknown + ego_self,
         "clear": clear,
         "known": known,
         "unknown": unknown,
+        "ego_self": ego_self,
         "outside_cell_coverage": False,
     }
 
@@ -1057,10 +1132,14 @@ def evaluate_candidate(
     config: SearchConfig,
     *,
     store_poses: bool = False,
+    target_reference_xy: Optional[tuple[float, float]] = None,
+    target_reference_heading_rad: Optional[float] = None,
+    check_target_region: bool = True,
 ) -> CandidateEvaluation:
     w6 = inputs.w6
     footprint = w6.footprint
     tolerances = w6.tolerances
+    ego_self_cells = _ego_self_cells(inputs, config)
     hard_failures: list[str] = []
     unknown_reasons: list[str] = []
 
@@ -1077,18 +1156,28 @@ def evaluate_candidate(
         hard_failures.append("start_heading_error")
 
     target = candidate.target
-    dx = target.x - w6.target_center_xy[0]
-    dy = target.y - w6.target_center_xy[1]
-    forward = (
-        math.cos(w6.target_heading_rad),
-        math.sin(w6.target_heading_rad),
+    reference_x, reference_y = (
+        w6.target_center_xy
+        if target_reference_xy is None
+        else target_reference_xy
     )
-    left = (-math.sin(w6.target_heading_rad), math.cos(w6.target_heading_rad))
+    reference_heading = (
+        w6.target_heading_rad
+        if target_reference_heading_rad is None
+        else target_reference_heading_rad
+    )
+    dx = target.x - reference_x
+    dy = target.y - reference_y
+    forward = (
+        math.cos(reference_heading),
+        math.sin(reference_heading),
+    )
+    left = (-math.sin(reference_heading), math.cos(reference_heading))
     longitudinal = dx * forward[0] + dy * forward[1]
     lateral = dx * left[0] + dy * left[1]
     target_position_error = math.hypot(dx, dy)
     target_heading_error = abs(
-        math.degrees(_wrap(target.yaw_rad - w6.target_heading_rad))
+        math.degrees(_wrap(target.yaw_rad - reference_heading))
     )
     if abs(longitudinal) > tolerances.longitudinal_m + _EPS:
         hard_failures.append("target_longitudinal_error_exceeds_tolerance")
@@ -1097,7 +1186,11 @@ def evaluate_candidate(
     if target_heading_error > tolerances.heading_deg + _EPS:
         hard_failures.append("target_heading_error_exceeds_tolerance")
 
-    if inputs.center_region is not None and inputs.usable_region is not None:
+    if (
+        check_target_region
+        and inputs.center_region is not None
+        and inputs.usable_region is not None
+    ):
         if not inputs.center_region.contains_point(target.x, target.y):
             hard_failures.append("target_outside_center_region")
         if not all(
@@ -1176,7 +1269,7 @@ def evaluate_candidate(
 
     for pose in poses:
         cell_summary = _cell_intersection_summary(
-            inputs.cells, footprint, pose.x, pose.y, pose.yaw_rad
+            inputs.cells, footprint, pose.x, pose.y, pose.yaw_rad, ego_self_cells
         )
         pose_status = "CLEAR"
         pose_unknown: list[str] = []
@@ -1296,6 +1389,7 @@ def evaluate_candidate(
                         "cells_clear": cell_summary["clear"],
                         "cells_known": cell_summary["known"],
                         "cells_unknown": cell_summary["unknown"],
+                        "cells_ego_self_excluded": cell_summary["ego_self"],
                         "min_known_clearance_m": (
                             None
                             if pose_min_known is None

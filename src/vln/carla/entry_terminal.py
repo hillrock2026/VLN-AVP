@@ -14,13 +14,14 @@ verdict and not `PARKING_COMPLETED`.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
 from vln.carla.parking_geometry import (
     Footprint,
     footprint_polygon_clearance,
     point_in_polygon,
+    point_to_segment_distance,
 )
 from vln.carla.route_control import ControlCommand, wrap_angle
 from vln.parking.entry import EntryMeasurement, EntryRoute
@@ -31,6 +32,9 @@ __all__ = [
     "TerminalPhasePlan",
     "TerminalCommand",
     "BoundaryFloorGuard",
+    "terminal_box_for_bay",
+    "terminal_correction_config_for_bay",
+    "footprint_bay_penetration_m",
     "terminal_phase_plan",
     "terminal_phase_command",
     "terminal_phase_improved",
@@ -38,6 +42,16 @@ __all__ = [
     "terminal_footprint_in_buffer",
     "boundary_floor_guard",
 ]
+
+# The validated bay03 terminal envelope expressed relative to that bay's
+# measured axis-aligned rectangle. These are the original bay03 box values
+# (x [-10.8, -6.8], y [-22.3, -19.6]) minus the bay03 polygon bounds, so every
+# measured bay with the same row geometry gets its own correctly placed box
+# instead of reusing the bay03 coordinates.
+TERMINAL_BOX_X_INSET_MIN_M = 3.6
+TERMINAL_BOX_X_INSET_MAX_M = 2.8
+TERMINAL_BOX_Y_INSET_MIN_M = 0.09
+TERMINAL_BOX_Y_EXTEND_MAX_M = 0.29
 
 
 class TerminalPhase:
@@ -149,6 +163,101 @@ def terminal_reference_in_box(
         config.terminal_box_x_min <= x <= config.terminal_box_x_max
         and config.terminal_box_y_min <= y <= config.terminal_box_y_max
     )
+
+
+def terminal_box_for_bay(
+    bay_polygon: Sequence[Sequence[float]],
+) -> tuple[float, float, float, float]:
+    """Return the validated terminal box placed on this bay's rectangle.
+
+    The bay03 correction envelope is defined relative to the measured bay
+    rectangle. Applying the same insets to another measured bay keeps the
+    validated envelope instead of reusing bay03 coordinates. A bay too small
+    for the envelope is refused: there is no measured correction region.
+    """
+
+    try:
+        polygon = tuple(
+            (float(point[0]), float(point[1])) for point in bay_polygon
+        )
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("bay_polygon must be a sequence of (x, y) pairs") from None
+    if len(polygon) < 3 or any(
+        not math.isfinite(px) or not math.isfinite(py) for px, py in polygon
+    ):
+        raise ValueError("bay_polygon needs at least three finite points")
+    xs = tuple(point[0] for point in polygon)
+    ys = tuple(point[1] for point in polygon)
+    x_min = round(min(xs) + TERMINAL_BOX_X_INSET_MIN_M, 6)
+    x_max = round(max(xs) - TERMINAL_BOX_X_INSET_MAX_M, 6)
+    y_min = round(min(ys) + TERMINAL_BOX_Y_INSET_MIN_M, 6)
+    y_max = round(max(ys) + TERMINAL_BOX_Y_EXTEND_MAX_M, 6)
+    if x_min >= x_max or y_min >= y_max:
+        raise ValueError(
+            "bay rectangle is too small for the validated terminal envelope"
+        )
+    return (x_min, x_max, y_min, y_max)
+
+
+def terminal_correction_config_for_bay(
+    bay_polygon: Sequence[Sequence[float]],
+) -> TerminalCorrectionConfig:
+    """Bounded terminal-correction policy placed on ``bay_polygon``."""
+
+    x_min, x_max, y_min, y_max = terminal_box_for_bay(bay_polygon)
+    return replace(
+        TerminalCorrectionConfig(),
+        terminal_box_x_min=x_min,
+        terminal_box_x_max=x_max,
+        terminal_box_y_min=y_min,
+        terminal_box_y_max=y_max,
+    )
+
+
+def footprint_bay_penetration_m(
+    x: float,
+    y: float,
+    yaw_rad: float,
+    footprint: Footprint,
+    bay_polygon: Sequence[Sequence[float]],
+) -> float:
+    """Deepest distance from an outside footprint corner to the bay boundary.
+
+    Zero means the whole rotated footprint is inside the bay. During Entry the
+    opening edge is intentionally crossed, so a non-zero value is expected
+    while the vehicle is still outside; the executor uses this depth only
+    after the reference point has entered the bay.
+    """
+
+    if not isinstance(footprint, Footprint):
+        raise TypeError("footprint must be a Footprint")
+    polygon = tuple(
+        (float(point[0]), float(point[1])) for point in bay_polygon
+    )
+    if len(polygon) < 3 or any(
+        not math.isfinite(px) or not math.isfinite(py) for px, py in polygon
+    ):
+        raise ValueError("bay_polygon needs at least three finite points")
+    corners = footprint.corners(float(x), float(y), float(yaw_rad))
+    if all(point_in_polygon(px, py, polygon) for px, py in corners):
+        return 0.0
+    deepest = 0.0
+    for px, py in corners:
+        if point_in_polygon(px, py, polygon):
+            continue
+        distance = min(
+            point_to_segment_distance(
+                px,
+                py,
+                polygon[index][0],
+                polygon[index][1],
+                polygon[(index + 1) % len(polygon)][0],
+                polygon[(index + 1) % len(polygon)][1],
+            )
+            for index in range(len(polygon))
+        )
+        deepest = max(deepest, distance)
+    return deepest
 
 
 def terminal_footprint_in_buffer(

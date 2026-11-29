@@ -31,11 +31,18 @@ __all__ = [
     "SIDE_RIGHT",
     "SIDE_AHEAD",
     "SIDE_UNSPECIFIED",
+    "ENTRY_UNSPECIFIED",
+    "ENTRY_LEFT",
+    "ENTRY_RIGHT",
+    "ENTRY_FRONT",
+    "ENTRY_BACK",
+    "ENTRY_VALUES",
     "LANDMARK_NEAR_EXIT",
     "TARGET_KIND_BAY",
     "ParkingInstruction",
     "ParkingInstructionError",
     "parse_parking_instruction",
+    "parse_entry_direction",
 ]
 
 
@@ -51,6 +58,18 @@ SIDE_RIGHT = "RIGHT"
 SIDE_AHEAD = "AHEAD"
 SIDE_UNSPECIFIED = "unspecified"
 SIDE_VALUES = frozenset({SIDE_LEFT, SIDE_RIGHT, SIDE_AHEAD, SIDE_UNSPECIFIED})
+
+#: Entry direction is a separate user constraint from the target's position
+#: relative to the ego (``SIDE_*`` above). "停入左侧车位" picks a target on the
+#: left; it says nothing about which side of the bay the vehicle enters from.
+ENTRY_LEFT = "LEFT"
+ENTRY_RIGHT = "RIGHT"
+ENTRY_FRONT = "FRONT"
+ENTRY_BACK = "BACK"
+ENTRY_UNSPECIFIED = ""
+ENTRY_VALUES = frozenset(
+    {ENTRY_LEFT, ENTRY_RIGHT, ENTRY_FRONT, ENTRY_BACK, ENTRY_UNSPECIFIED}
+)
 
 LANDMARK_NEAR_EXIT = "near_exit"
 
@@ -70,6 +89,53 @@ _EXIT_TOKENS = (
 _LEFT_TOKENS = ("左侧", "左边", "左方", "左手边", "向左", "靠左", "左前")
 _RIGHT_TOKENS = ("右侧", "右边", "右方", "右手边", "向右", "靠右", "右前")
 _AHEAD_TOKENS = ("正前方", "前方", "前面", "车头方向")
+
+_ENTRY_ZH_RE = re.compile(
+    r"(?:从|由|自)(?:车位|停车位|车)?(?:的)?"
+    r"(?P<place>后方|后侧|后面|车尾|尾部|前方|前侧|前面|车头"
+    r"|左侧|左边|左方|左手边|右侧|右边|右方|右手边)"
+    r"(?:方向)?(?:进入|驶入|倒入|倒进|开进)"
+)
+_ENTRY_ZH_PLACES = {
+    "后方": ENTRY_BACK,
+    "后侧": ENTRY_BACK,
+    "后面": ENTRY_BACK,
+    "车尾": ENTRY_BACK,
+    "尾部": ENTRY_BACK,
+    "前方": ENTRY_FRONT,
+    "前侧": ENTRY_FRONT,
+    "前面": ENTRY_FRONT,
+    "车头": ENTRY_FRONT,
+    "左侧": ENTRY_LEFT,
+    "左边": ENTRY_LEFT,
+    "左方": ENTRY_LEFT,
+    "左手边": ENTRY_LEFT,
+    "右侧": ENTRY_RIGHT,
+    "右边": ENTRY_RIGHT,
+    "右方": ENTRY_RIGHT,
+    "右手边": ENTRY_RIGHT,
+}
+_ENTRY_EN_RES = (
+    re.compile(
+        r"\b(?:enter|entering|drive|driving|back|reverse)[a-z]*\s+"
+        r"(?:the\s+[a-z ]+?\s+)?from\s+the\s+"
+        r"(?P<place>rear|back|behind|front|left|right)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bfrom\s+the\s+(?P<place>rear|back|front|left|right)\s+"
+        r"(?:of\s+the\s+[a-z ]+?\s+)?(?:enter|entry)\b",
+        re.IGNORECASE,
+    ),
+)
+_ENTRY_EN_PLACES = {
+    "rear": ENTRY_BACK,
+    "back": ENTRY_BACK,
+    "behind": ENTRY_BACK,
+    "front": ENTRY_FRONT,
+    "left": ENTRY_LEFT,
+    "right": ENTRY_RIGHT,
+}
 
 #: Bay ids appear in the scene, not in the task. ``B03``/``03号车位``/``车位03``
 #: are all refused so a caller cannot smuggle a pre-written target through the
@@ -156,6 +222,10 @@ def _find_occupancy(text: str) -> str:
 
 
 def _find_side(text: str) -> str:
+    # An explicit entry phrase ("从车位左侧进入") names the bay side the vehicle
+    # enters from, not where the target sits relative to the ego. Masking it
+    # keeps the two constraints from being derived from the same words.
+    text = _ENTRY_ZH_RE.sub("", text)
     found = []
     if any(token in text for token in _LEFT_TOKENS):
         found.append(SIDE_LEFT)
@@ -170,6 +240,39 @@ def _find_side(text: str) -> str:
             f"contradictory side: the instruction names {found}"
         )
     return found[0] if found else SIDE_UNSPECIFIED
+
+
+def parse_entry_direction(text: str) -> str:
+    """Return the entry direction the user explicitly stated, else ``""``.
+
+    Only forms that literally describe *how to enter* the bay produce a value
+    ("从车位后方进入", "enter from the rear"). A target-position phrase such as
+    "左侧车位" or "靠近出口" is not an entry direction and returns
+    :data:`ENTRY_UNSPECIFIED`, so it can never be copied into the entry
+    constraint by a later stage.
+
+    Contradictory explicit forms ("从后方进入，又从左侧进入") raise
+    :class:`ParkingInstructionError` instead of silently dropping a user
+    constraint; callers must fail closed.
+    """
+
+    if type(text) is not str:
+        raise ParkingInstructionError(
+            f"instruction must be a string, got {type(text).__name__}"
+        )
+    compact = _compact(text.strip())
+    found: set[str] = set()
+    for match in _ENTRY_ZH_RE.finditer(compact):
+        found.add(_ENTRY_ZH_PLACES[match.group("place")])
+    lowered = text.strip()
+    for pattern in _ENTRY_EN_RES:
+        for match in pattern.finditer(lowered):
+            found.add(_ENTRY_EN_PLACES[match.group("place").lower()])
+    if len(found) > 1:
+        raise ParkingInstructionError(
+            f"contradictory entry direction: the instruction names {sorted(found)}"
+        )
+    return next(iter(found), ENTRY_UNSPECIFIED)
 
 
 def parse_parking_instruction(text: str) -> ParkingInstruction:

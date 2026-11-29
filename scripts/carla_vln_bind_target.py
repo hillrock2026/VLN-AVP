@@ -67,6 +67,8 @@ from vln.carla.occlusion_geometry import (  # noqa: E402
     assess_local_occlusion,
 )
 from vln.carla.parking_verdict import BAY03_CENTER, BAY11_CENTER  # noqa: E402
+from vln.carla.parking_geometry import point_in_polygon  # noqa: E402
+from vln.carla.parking_scenarios import parked_obstacle_footprint_corners  # noqa: E402
 from vln.carla.session import leftover_actors  # noqa: E402
 from vln.nav.parking_request import ParkingInstruction, parse_parking_instruction  # noqa: E402
 from vln.observability.trace import span  # noqa: E402
@@ -81,6 +83,7 @@ from vln.nav.target_binding import (  # noqa: E402
 from vln.nav.binding_recovery import (  # noqa: E402
     EVIDENCE_SOURCE_NORMAL,
     EVIDENCE_SOURCE_RECOVERY,
+    EVIDENCE_SOURCES,
     IDENTITY_CONFIRMED,
     IDENTITY_UNKNOWN,
     VISIBILITY_NOT_VISIBLE,
@@ -1169,12 +1172,18 @@ def run_target_occupancy_observation(
     camera_pitch: float = DEFAULT_CAMERA_PITCH,
     camera_yaw: float = DEFAULT_CAMERA_YAW,
     margin: int = 80,
+    evidence_source: str = EVIDENCE_SOURCE_RECOVERY,
 ) -> tuple[TargetOccupancyEvidence, TargetIdentityObservation, dict]:
     """Capture and query one target-only 3D-volume occupancy view.
 
     No vehicle motion is performed. The target bay identity is fixed by map
     projection; the image labels the single target volume as ``A``.
+    ``evidence_source`` is recorded on the evidence and in the per-view JSON so
+    a directed active observation is not reported as an ordinary recovery view.
     """
+
+    if evidence_source not in EVIDENCE_SOURCES:
+        raise ValueError(f"unknown evidence_source {evidence_source!r}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     entity = bay_entity(target_bay_id)
@@ -1294,7 +1303,7 @@ def run_target_occupancy_observation(
         ),
         "quality_score": 0.0,
         "acceptance": None,
-        "evidence_source": EVIDENCE_SOURCE_RECOVERY,
+        "evidence_source": evidence_source,
         "raw_image_ref": raw_path,
         "raw_image_sha256": camera_meta["raw_png_sha256"],
     }
@@ -1490,7 +1499,7 @@ def run_target_occupancy_observation(
         supporting_text=model_text,
         model_text=model_text,
         quality_score=quality_score,
-        evidence_source=EVIDENCE_SOURCE_RECOVERY,
+        evidence_source=evidence_source,
         evidence_id=evidence_id,
         observed_at=observed_at,
         raw_model_output=model_text,
@@ -1508,41 +1517,138 @@ def run_target_occupancy_observation(
     return evidence, identity, record
 
 
-def spawn_parked_vehicle(session, bay_id: str) -> object:
+def _explicit_obstacle_offset(
+    offset_m: object,
+) -> tuple[float, float] | None:
+    if offset_m is None:
+        return None
+    if not isinstance(offset_m, (list, tuple)) or len(offset_m) != 2:
+        raise ValueError(
+            "parked-obstacle offset must be a two-value (x, y) tuple in metres"
+        )
+    if type(offset_m[0]) not in (int, float) or type(offset_m[1]) not in (
+        int,
+        float,
+    ):
+        raise ValueError("parked-obstacle offset values must be numbers")
+    x = float(offset_m[0])
+    y = float(offset_m[1])
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise ValueError("parked-obstacle offset values must be finite")
+    return (x, y)
+
+
+def _actor_ground_footprint_corners(vehicle) -> tuple[tuple[float, float], ...]:
+    """XY footprint of the actor bounding-box bottom face under its real yaw."""
+
+    transform = vehicle.get_transform()
+    bbox = vehicle.bounding_box
+    yaw = math.radians(float(transform.rotation.yaw))
+    cos_yaw = math.cos(yaw)
+    sin_yaw = math.sin(yaw)
+    origin_x = float(transform.location.x)
+    origin_y = float(transform.location.y)
+    local_center = bbox.location
+    half_extent = bbox.extent
+    corners: list[tuple[float, float]] = []
+    for step_x in (-1.0, 1.0):
+        for step_y in (-1.0, 1.0):
+            local_x = float(local_center.x) + step_x * float(half_extent.x)
+            local_y = float(local_center.y) + step_y * float(half_extent.y)
+            corners.append(
+                (
+                    origin_x + cos_yaw * local_x - sin_yaw * local_y,
+                    origin_y + sin_yaw * local_x + cos_yaw * local_y,
+                )
+            )
+    return tuple(corners)
+
+
+def _footprint_outside_bay(
+    corners: tuple[tuple[float, float], ...], bay_id: str
+) -> list[tuple[float, float]]:
+    polygon = bay_entity(bay_id).polygon
+    return [
+        (round(x, 6), round(y, 6))
+        for x, y in corners
+        if not point_in_polygon(x, y, polygon)
+    ]
+
+
+def spawn_parked_vehicle(
+    session, bay_id: str, *, offset_m: tuple[float, float] | None = None
+) -> object:
     """Spawn one real vehicle inside a known bay for occupancy experiments.
 
     The exact bay centre can overlap a structural pillar in this map, and the
-    ceiling above bay03 is lower than above bay11, so a few points along the
-    bay's long axis and a few spawn heights are tried in a fixed order. Every
-    point is inside the declared polygon; the choice is reported by the
-    vehicle's real transform in the evidence.
+    ceiling above bay03 is lower than above bay11, so by default a few points
+    along the bay's long axis and a few spawn heights are tried in a fixed
+    order. Every point is inside the declared polygon; the choice is reported
+    by the vehicle's real transform in the evidence.
+
+    When ``offset_m`` is provided it is an explicit world-coordinate (x, y)
+    displacement from the bay centre. That exact placement is the only one
+    attempted; a failed or unsafe spawn raises instead of falling back.
     """
 
     if bay_id not in BAY_CENTERS:
         raise ValueError(f"unknown bay {bay_id!r}")
+    requested_offset = _explicit_obstacle_offset(offset_m)
+    if requested_offset is not None:
+        outside = _footprint_outside_bay(
+            parked_obstacle_footprint_corners(bay_id, requested_offset), bay_id
+        )
+        if outside:
+            raise BindingRoundError(
+                f"parked-obstacle offset {requested_offset} places the "
+                f"footprint outside {bay_id}: {outside}"
+            )
     center_x, center_y = BAY_CENTERS[bay_id]
     blueprint = session.world.get_blueprint_library().find(nav01b.VEHICLE_BP)
     blueprint.set_attribute("role_name", f"{PARKED_ROLE_PREFIX}{bay_id}")
     if blueprint.has_attribute("color"):
         blueprint.set_attribute("color", "235,235,235")
+    if requested_offset is None:
+        x_offsets = (0.0, 2.0, -2.0, 1.0, -1.0)
+        y_offset = 0.0
+    else:
+        x_offsets = (requested_offset[0],)
+        y_offset = requested_offset[1]
     errors = []
-    for offset_x in (0.0, 2.0, -2.0, 1.0, -1.0):
+    for offset_x in x_offsets:
         for z in (6.7, 6.3, 6.0):
             vehicle = session.world.try_spawn_actor(
                 blueprint,
                 carla.Transform(
-                    carla.Location(x=center_x + offset_x, y=center_y, z=z),
+                    carla.Location(
+                        x=center_x + offset_x, y=center_y + y_offset, z=z
+                    ),
                     carla.Rotation(yaw=180.0),
                 ),
             )
             if vehicle is not None:
                 session.actors.append(vehicle)
                 session.tick(10)
+                if requested_offset is not None:
+                    outside = _footprint_outside_bay(
+                        _actor_ground_footprint_corners(vehicle), bay_id
+                    )
+                    if outside:
+                        destroy_actor(session, vehicle)
+                        raise BindingRoundError(
+                            f"explicit parked-obstacle placement "
+                            f"{requested_offset} spawned with a footprint "
+                            f"outside {bay_id}: {outside}"
+                        )
                 return vehicle
-            errors.append((offset_x, z))
+            errors.append((offset_x, y_offset, z))
     raise BindingRoundError(
-        f"could not spawn a parked vehicle in {bay_id}; tried (x offset, z) "
-        f"{errors}"
+        f"could not spawn a parked vehicle in {bay_id}"
+        + (
+            f" at the explicit offset {requested_offset}; no fallback was tried"
+            if requested_offset is not None
+            else f"; tried (x offset, y offset, z) {errors}"
+        )
     )
 
 

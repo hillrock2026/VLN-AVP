@@ -55,6 +55,8 @@ __all__ = [
     "project_bay_volume",
     "project_cuboid",
     "polygon_area",
+    "polygon_centroid",
+    "polygon_intersection",
     "polygon_intersection_area",
     "polygon_frame_ratio",
     "corner_frame_clip_px",
@@ -391,14 +393,18 @@ def _segment_line_intersection(
     return (start[0] + t * dx, start[1] + t * dy)
 
 
-def polygon_intersection_area(
+def polygon_intersection(
     subject: Sequence[tuple[float, float]],
     clip: Sequence[tuple[float, float]],
-) -> float:
-    """Area shared by two convex polygons (Sutherland-Hodgman clipping)."""
+) -> tuple[tuple[float, float], ...]:
+    """Vertices of the area shared by two convex polygons (Sutherland-Hodgman).
+
+    ``clip`` must be convex; ``subject`` may be any simple polygon. Returns an
+    empty tuple when the polygons do not overlap.
+    """
 
     if len(subject) < 3 or len(clip) < 3:
-        return 0.0
+        return ()
     output = list(subject)
     clip_polygon = _ensure_ccw(clip)
     for index, clip_start in enumerate(clip_polygon):
@@ -427,7 +433,39 @@ def polygon_intersection_area(
                 )
             previous = point
             previous_inside = point_inside
-    return polygon_area(output)
+    if len(output) < 3:
+        return ()
+    return tuple(output)
+
+
+def polygon_intersection_area(
+    subject: Sequence[tuple[float, float]],
+    clip: Sequence[tuple[float, float]],
+) -> float:
+    """Area shared by two convex polygons (Sutherland-Hodgman clipping)."""
+
+    return polygon_area(polygon_intersection(subject, clip))
+
+
+def polygon_centroid(
+    polygon: Sequence[tuple[float, float]],
+) -> Optional[tuple[float, float]]:
+    """Area centroid of a simple polygon, or ``None`` when it is degenerate."""
+
+    if len(polygon) < 3:
+        return None
+    twice_area = 0.0
+    cx = 0.0
+    cy = 0.0
+    for index, (x0, y0) in enumerate(polygon):
+        x1, y1 = polygon[(index + 1) % len(polygon)]
+        cross = x0 * y1 - x1 * y0
+        twice_area += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    if abs(twice_area) < 1e-12:
+        return None
+    return (cx / (3.0 * twice_area), cy / (3.0 * twice_area))
 
 
 def corner_frame_clip_px(

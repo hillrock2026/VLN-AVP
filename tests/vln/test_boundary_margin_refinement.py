@@ -10,6 +10,7 @@ endpoint reaches the evidence-based margin target.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -259,7 +260,11 @@ def test_gate_rejects_unreadable_real_clearance():
 
 
 def test_margin_aware_plan_reaches_the_real_boundary_target():
-    policy = _policy()
+    # Zero execution residual keeps this endpoint-margin regression on the
+    # pre-AB-02-02-10-03 behavior: with a residual the trajectory-level floor
+    # (0.05 + residual) rejects every candidate from this recorded 0.051 m
+    # bay03 pose (pinned in test_ab02_02_10_03_trajectory_residual_floor).
+    policy = replace(_policy(), execution_residual_m=0.0)
     plan = _plan(policy=policy)
 
     assert plan.ok, plan.reasons

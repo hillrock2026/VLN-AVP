@@ -74,6 +74,21 @@ _RECOVERY_OFFSETS = (
     (-0.5, -3.0, 1.8),
 )
 
+#: Bay-mouth offsets used only by the wide-angle verification sweep. They
+#: place the camera near the open end of the bay, looking along the empty row.
+#: The approach pose sits north of the bay, so ``forward-right`` reaches the
+#: mouth; a neighbouring row's parked vehicle then stays outside the target's
+#: visual neighbourhood instead of overlapping it. Offsets are ego-local
+#: (forward, right, up), like every other candidate; all of them still pass the
+#: same projection, occlusion and independence checks.
+_VERIFICATION_MOUTH_OFFSETS = (
+    (3.5, 3.5, 1.8),
+    (4.5, 3.5, 1.8),
+    (3.5, 4.5, 2.0),
+    (5.0, 3.5, 2.0),
+    (4.0, 2.5, 2.0),
+)
+
 
 @dataclass(frozen=True)
 class CameraCandidate:
@@ -207,6 +222,28 @@ def _target_bearing_relative(ego: EgoPose2D, entity: BayEntity) -> float:
     return (bearing + 180.0) % 360.0 - 180.0
 
 
+def _camera_target_bearing(
+    ego: EgoPose2D,
+    entity: BayEntity,
+    offset: tuple[float, float, float],
+) -> float:
+    """Yaw (relative to the ego) from the composed camera position to the bay.
+
+    ``CameraCandidate.yaw`` is added to the ego yaw, so a camera offset in
+    front/behind the vehicle must aim from its own position, not from the ego.
+    """
+
+    yaw = math.radians(ego.yaw_deg)
+    forward = (math.cos(yaw), math.sin(yaw))
+    right = (-math.sin(yaw), math.cos(yaw))
+    x = ego.x + offset[0] * forward[0] + offset[1] * right[0]
+    y = ego.y + offset[0] * forward[1] + offset[1] * right[1]
+    bearing = math.degrees(
+        math.atan2(entity.center[1] - y, entity.center[0] - x)
+    )
+    return (bearing - ego.yaw_deg + 180.0) % 360.0 - 180.0
+
+
 def candidates_from_ego(
     ego: EgoPose2D,
     entity: BayEntity,
@@ -245,27 +282,41 @@ def candidates_from_ego(
 def coverage_candidates_from_ego(
     ego: EgoPose2D,
     entity: BayEntity,
+    *,
+    include_mouth: bool = False,
 ) -> tuple[CameraCandidate, ...]:
     """Wide-angle coverage candidates for close-range staging poses.
 
     The standard sweep uses 100/110 deg FOV and yaw within +-40 deg. At a
     close staging pose the bay can fill that frame even when a clear line of
-    sight exists, so the sweep returns only one independent eligible view.
-    This escalation keeps the same measured offset table, widens the FOV to
-    120 deg, extends yaw to +-50 deg and pitch down to -30 deg, so the whole
-    bay polygon stays in frame from a second, independent position. It is a
-    geometry-driven search, not an extra fixed view: every candidate is still
-    projected and occlusion-checked by the same production helpers.
+    sight exists, so the sweep only one independent eligible view. This
+    escalation keeps the measured offset table, adds bay-mouth offsets,
+    widens the FOV to 120 deg, extends yaw to +-50 deg and pitch down to
+    -30 deg, so the whole bay polygon stays in frame from a second,
+    independent position. It is a geometry-driven search, not an extra fixed
+    view: every candidate is still projected and occlusion-checked by the
+    same production helpers.
+
+    Yaw is aimed from the *composed camera position* at the bay centre, not
+    from the ego. An offset that moves several metres away from the ego must
+    not keep the ego-relative bearing, or a mouth-axis camera would point away
+    from the bay. The per-offset bearing is what makes an axial view of the
+    empty row possible; it changes no acceptance rule.
     """
 
-    target = _target_bearing_relative(ego, entity)
-    yaws = tuple(target + delta for delta in range(-50, 51, 10))
+    yaws_offset = tuple(range(-50, 51, 10))
     pitches = (-30.0, -22.0, -12.0)
     fov = 120.0
     candidates: list[CameraCandidate] = []
     index = 0
-    for offset in _RECOVERY_OFFSETS:
-        for yaw in yaws:
+    offsets = (
+        (*_RECOVERY_OFFSETS, *_VERIFICATION_MOUTH_OFFSETS)
+        if include_mouth
+        else _RECOVERY_OFFSETS
+    )
+    for offset in offsets:
+        bearing = _camera_target_bearing(ego, entity, offset)
+        for delta in yaws_offset:
             for pitch in pitches:
                 index += 1
                 candidates.append(
@@ -273,7 +324,7 @@ def coverage_candidates_from_ego(
                         name=f"coverage_{index:03d}",
                         offset=offset,
                         pitch=pitch,
-                        yaw=round(yaw, 6),
+                        yaw=round(bearing + delta, 6),
                         fov=fov,
                     )
                 )
@@ -592,6 +643,7 @@ def select_verification_views_from_ego(
     max_views: int = 2,
     edge_margin_px: float = 2.0,
     critical_limit: float = _DEFAULT_CRITICAL_LIMIT,
+    allow_mouth_views: bool = False,
 ) -> tuple[
     tuple[ViewEvaluation, ...], tuple[ViewEvaluation, ...], dict
 ]:
@@ -636,7 +688,9 @@ def select_verification_views_from_ego(
             item.camera_pose for item in selected_views
         ]
         coverage_selected, coverage_evaluations = select_recovery_views(
-            coverage_candidates_from_ego(ego, entity),
+            coverage_candidates_from_ego(
+                ego, entity, include_mouth=allow_mouth_views
+            ),
             prior_camera_poses=coverage_prior,
             max_views=max_views - len(selected_views),
             **shared,

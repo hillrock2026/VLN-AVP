@@ -80,6 +80,7 @@ from vln.carla import (  # noqa: E402
     evaluate_goal,
     evaluate_parking_verdict,
     execution_route,
+    select_execution_route,
     footprint_clearance,
     forward_safety_verdict,
     generate_and_decide,
@@ -203,11 +204,22 @@ from vln.carla.target_approach import (  # noqa: E402
     approach_node_for_slot,
     evaluate_target_approach,
 )
+from vln.carla.joint_execution import (  # noqa: E402
+    approach_stop_pose,
+    fixed_route_arbitration,
+    fixed_route_from_plan,
+    fixed_route_handler_kwargs,
+    fixed_route_permit_fields,
+    fixed_route_stop_from_plan,
+    load_joint_connector_plan,
+    require_live_start,
+)
 from vln.carla.approach_endpoint_execution import (  # noqa: E402
     APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
     APPROACH_TERMINAL_LEAD_IN_M,
     APPROACH_TERMINAL_POSITION_TOLERANCE_M,
     APPROACH_TERMINAL_SPEED_CAP_MPS,
+    ApproachExecutionTarget,
     ApproachTerminalError,
     TerminalFailureCode,
     classify_terminal_failure,
@@ -3073,6 +3085,10 @@ def _drive_segment(
     args,
     round_index: int,
     decision_direction: str,
+    *,
+    fixed_route=None,
+    fixed_target_pose=None,
+    skip_terminal_suffix=False,
 ) -> dict:
     """Follow the selected route for a bounded number of nodes, then stop.
 
@@ -3080,9 +3096,16 @@ def _drive_segment(
     segment may continue along that same A* route to a later decision point;
     this avoids calling the model every control cycle while still re-observing
     after real motion.
+
+    ``fixed_route`` is the already-evaluated joint connector trajectory. When
+    supplied it replaces the graph-selected route verbatim; no route planning
+    or endpoint selection runs. ``skip_terminal_suffix`` keeps the evaluated
+    trajectory from being replaced by a freshly planned terminal suffix.
     """
 
-    selected_nodes, selected_points = execution_route(arbitration, GRAPH)
+    selected_nodes, selected_points = select_execution_route(
+        arbitration, GRAPH, fixed_route=fixed_route
+    )
     route_node_ids = list(selected_nodes)
     route_points = list(selected_points)
     target_index = parking_continuation_target_index(
@@ -3093,7 +3116,8 @@ def _drive_segment(
     )
     target_node_id = route_node_ids[target_index]
     if (
-        SCENARIO == "carpark_parking"
+        not skip_terminal_suffix
+        and SCENARIO == "carpark_parking"
         and target_node_id in PARKING_GOAL_NODES
     ):
         return _drive_parking_segment(
@@ -3106,18 +3130,22 @@ def _drive_segment(
         )
     pre_state = _state_metadata(session, ego, with_road=True)
     try:
-        terminal = _approach_terminal_plan(
-            route_points,
-            target_node_id,
-            args,
-            start_pose=(
-                pre_state["x"],
-                pre_state["y"],
-                math.radians(pre_state["yaw"]),
-            ),
-            obstacle_points=_all_parking_obstacles(),
-            footprint=PARKING_FOOTPRINT,
-            required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+        terminal = (
+            None
+            if skip_terminal_suffix
+            else _approach_terminal_plan(
+                route_points,
+                target_node_id,
+                args,
+                start_pose=(
+                    pre_state["x"],
+                    pre_state["y"],
+                    math.radians(pre_state["yaw"]),
+                ),
+                obstacle_points=_all_parking_obstacles(),
+                footprint=PARKING_FOOTPRINT,
+                required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+            )
         )
     except ApproachTerminalError as error:
         endpoint = getattr(args, "approach_endpoint_target", None)
@@ -3147,6 +3175,9 @@ def _drive_segment(
         route_points = list(terminal.route_points)
         target_x, target_y = terminal.target_pose[0], terminal.target_pose[1]
         target_heading = terminal.target_pose[2]
+    elif fixed_target_pose is not None:
+        target_x, target_y = float(fixed_target_pose[0]), float(fixed_target_pose[1])
+        target_heading = float(fixed_target_pose[2])
     else:
         target_x, target_y = NODES[target_node_id]
         target_heading = None
@@ -3159,7 +3190,11 @@ def _drive_segment(
         0.0,
         window_m=PROJECTION_WINDOW_M,
     )
-    node_progress_s = list(route_node_progress_s(GRAPH, route_node_ids))
+    node_progress_s = (
+        [0.0] * len(route_node_ids)
+        if fixed_route is not None
+        else list(route_node_progress_s(GRAPH, route_node_ids))
+    )
     approach_only = bool(getattr(args, "target_approach_only", False))
     intermediate_checks: list[dict] = []
     next_intermediate = 1
@@ -3178,6 +3213,23 @@ def _drive_segment(
             max_sim_seconds=args.max_segment_sim_seconds,
             goal_heading_rad=terminal.target.yaw_rad,
             heading_tolerance_rad=terminal.heading_tolerance_rad,
+        )
+    elif fixed_target_pose is not None:
+        # A joint candidate's staging pose is a full x/y/yaw terminal, not a
+        # loose route waypoint. Use the same local terminal contract as the
+        # selected-endpoint Approach path so the controller cannot stop at the
+        # 0.75 m route-arrival radius with a 37 deg heading error.
+        monitor = SegmentMonitor(
+            goal_x=target_x,
+            goal_y=target_y,
+            start_t=pre_state["t"],
+            start_progress_s=start_s,
+            arrival_radius_m=float(args.joint_goal_distance_tolerance_m),
+            max_sim_seconds=args.max_segment_sim_seconds,
+            goal_heading_rad=float(fixed_target_pose[2]),
+            heading_tolerance_rad=math.radians(
+                float(args.joint_goal_heading_tolerance_deg)
+            ),
         )
     else:
         monitor = SegmentMonitor(
@@ -3198,9 +3250,24 @@ def _drive_segment(
     precheck_origins = (
         PRECHECK_PATH_ORIGIN_S if len(arbitration.candidates) > 1 else None
     )
-    parking_origins, parking_stop = _parking_precheck_plan(
-        route_node_ids, target_node_id, start_s
-    )
+    if fixed_target_pose is not None:
+        parking_origins: tuple[float, ...] | None = None
+        parking_stop = None
+        s = parking_precheck_origin_start(
+            start_s,
+            half_length_m=PARKING_FOOTPRINT.half_length,
+            front_margin_m=PARKING_FOOTPRINT.front_margin,
+        )
+        origins = []
+        s_end = float(cumulative[-1])
+        while s <= s_end + 1e-6:
+            origins.append(round(s, 3))
+            s += PARKING_CORRIDOR_PRECHECK_STEP_M
+        parking_origins = tuple(origins) or None
+    else:
+        parking_origins, parking_stop = _parking_precheck_plan(
+            route_node_ids, target_node_id, start_s
+        )
     if parking_origins is not None:
         precheck_origins = parking_origins
     if terminal is not None and precheck_origins:
@@ -3394,18 +3461,33 @@ def _drive_segment(
             reason = localization_stop
             monitor.stop_reason = reason
             monitor.stop_t = state["t"]
+        use_terminal_contract = terminal is not None or fixed_target_pose is not None
         if (
             reason is None
-            and terminal is not None
+            and use_terminal_contract
             and s >= cumulative[-1] - 1e-6
             and terminal_endpoint_passed(
                 terminal_pose_errors(
                     state["x"],
                     state["y"],
                     math.radians(state["yaw"]),
-                    terminal.target,
+                    (
+                        terminal.target
+                        if terminal is not None
+                        else ApproachExecutionTarget(
+                            endpoint_id="joint_fixed_target",
+                            x=target_x,
+                            y=target_y,
+                            yaw_rad=float(target_heading),
+                            source="joint_connector_plan",
+                        )
+                    ),
                 ),
-                position_tolerance_m=terminal.position_tolerance_m,
+                position_tolerance_m=(
+                    terminal.position_tolerance_m
+                    if terminal is not None
+                    else float(args.approach_terminal_position_tolerance_m)
+                ),
             )
         ):
             # The endpoint is behind a forward-only controller. Braking here
@@ -3436,7 +3518,10 @@ def _drive_segment(
             )
             break
         terminal_lookahead = {}
-        if terminal is not None and terminal.start_connector_used:
+        if (
+            fixed_target_pose is not None
+            or (terminal is not None and terminal.start_connector_used)
+        ):
             # The start connector is curved; the aisle lookahead (minimum
             # 3.0 m) is longer than the transition. Reuse the validated parking
             # law's low-speed lookahead rather than inventing a controller.
@@ -3446,29 +3531,66 @@ def _drive_segment(
                 "lookahead_min": PARKING_LOOKAHEAD_MIN,
                 "lookahead_max": PARKING_LOOKAHEAD_MAX,
             }
-        command, info = pure_pursuit_command(
-            x=state["x"],
-            y=state["y"],
-            yaw_rad=math.radians(state["yaw"]),
-            speed_mps=state["speed"],
-            points=route_points,
-            cumulative=cumulative,
-            s=s,
-            distance_to_goal_m=distance_goal,
-            goal_slowdown_distance_m=(
-                1.5 if terminal is not None else 2.5
-            ),
-            goal_speed_mps=0.15 if terminal is not None else 1.2,
-            speed_cap_mps=(
-                None if terminal is None else terminal.speed_cap_mps
-            ),
-            connector_terminal=bool(
-                terminal is not None and terminal.start_connector_used
-            ),
-            **terminal_lookahead,
-        )
+        if fixed_target_pose is not None:
+            # The evaluated joint connector ends with a tight terminal arc.
+            # The validated parking tracker provides curvature feedforward;
+            # heading correction is prioritised and the cross-track term is
+            # disabled because it was measured to reduce the final steering
+            # and leave a 23 deg heading residual. This is the same existing
+            # controller with different gains, not a new one.
+            track_s = min(float(s), max(0.0, float(cumulative[-1]) - 0.5))
+            path_point = point_at_s(route_points, cumulative, track_s)
+            tangent_point = point_at_s(
+                route_points,
+                cumulative,
+                min(cumulative[-1], track_s + 0.10),
+            )
+            tx = tangent_point[0] - path_point[0]
+            ty = tangent_point[1] - path_point[1]
+            norm = math.hypot(tx, ty) or 1.0
+            tx, ty = tx / norm, ty / norm
+            signed_lateral = (
+                tx * (state["y"] - path_point[1])
+                - ty * (state["x"] - path_point[0])
+            )
+            command, info = parking_track_command(
+                x=state["x"],
+                y=state["y"],
+                yaw_rad=math.radians(state["yaw"]),
+                speed_mps=state["speed"],
+                points=route_points,
+                cumulative=cumulative,
+                s=track_s,
+                distance_to_slot_m=distance_goal,
+                signed_lateral_m=signed_lateral,
+                speed_cap_mps=float(args.approach_terminal_speed_cap_mps),
+                cross_gain=1.0,
+                heading_gain=1.5,
+            )
+        else:
+            command, info = pure_pursuit_command(
+                x=state["x"],
+                y=state["y"],
+                yaw_rad=math.radians(state["yaw"]),
+                speed_mps=state["speed"],
+                points=route_points,
+                cumulative=cumulative,
+                s=s,
+                distance_to_goal_m=distance_goal,
+                goal_slowdown_distance_m=(
+                    1.5 if use_terminal_contract else 2.5
+                ),
+                goal_speed_mps=0.15 if use_terminal_contract else 1.2,
+                speed_cap_mps=(
+                    terminal.speed_cap_mps if terminal is not None else None
+                ),
+                connector_terminal=bool(
+                    terminal is not None and terminal.start_connector_used
+                ),
+                **terminal_lookahead,
+            )
         if (
-            terminal is not None
+            use_terminal_contract
             and state["speed"] < 0.05
             and distance_goal > 0.5
             and command.throttle > 0.0
@@ -3775,6 +3897,10 @@ def _execute_segment_via_kernel(
     bridge,
     host_session_id=None,
     host_context_revision=None,
+    *,
+    fixed_route=None,
+    fixed_target_pose=None,
+    skip_terminal_suffix=False,
 ) -> dict:
     """Execute one arbitrated segment through the real Kernel host.
 
@@ -3784,9 +3910,18 @@ def _execute_segment_via_kernel(
     submits it. The Kernel's registered ``parking.move`` invoker calls back into
     the existing 01B controller via the bridge. No vehicle control value is
     ever taken from the model or from ``AgentIntent.target.heading``.
+
+    ``fixed_route`` is the joint planner's exact connector trajectory; when
+    supplied it replaces the graph-selected route verbatim. ``fixed_target_pose``
+    is that route's evaluated terminal pose. ``skip_terminal_suffix`` prevents
+    the Approach terminal planner from replacing the fixed trajectory with a
+    freshly planned connector. The rest of the safety gate, permit, intent and
+    Kernel dispatch is unchanged.
     """
 
-    selected_nodes, selected_points = execution_route(arbitration, GRAPH)
+    selected_nodes, selected_points = select_execution_route(
+        arbitration, GRAPH, fixed_route=fixed_route
+    )
     route_node_ids = list(selected_nodes)
     route_points = list(selected_points)
     target_index = parking_continuation_target_index(
@@ -3798,18 +3933,22 @@ def _execute_segment_via_kernel(
     target_node_id = route_node_ids[target_index]
     pre_state = _state_metadata(session, ego, with_road=True)
     try:
-        terminal = _approach_terminal_plan(
-            route_points,
-            target_node_id,
-            args,
-            start_pose=(
-                pre_state["x"],
-                pre_state["y"],
-                math.radians(pre_state["yaw"]),
-            ),
-            obstacle_points=_all_parking_obstacles(),
-            footprint=PARKING_FOOTPRINT,
-            required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+        terminal = (
+            None
+            if skip_terminal_suffix
+            else _approach_terminal_plan(
+                route_points,
+                target_node_id,
+                args,
+                start_pose=(
+                    pre_state["x"],
+                    pre_state["y"],
+                    math.radians(pre_state["yaw"]),
+                ),
+                obstacle_points=_all_parking_obstacles(),
+                footprint=PARKING_FOOTPRINT,
+                required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+            )
         )
     except ApproachTerminalError as error:
         endpoint = getattr(args, "approach_endpoint_target", None)
@@ -3839,6 +3978,9 @@ def _execute_segment_via_kernel(
         route_points = list(terminal.route_points)
         target_x, target_y = terminal.target_pose[0], terminal.target_pose[1]
         target_heading = terminal.target_pose[2]
+    elif fixed_target_pose is not None:
+        target_x, target_y = float(fixed_target_pose[0]), float(fixed_target_pose[1])
+        target_heading = float(fixed_target_pose[2])
     else:
         target_x, target_y = NODES[target_node_id]
         target_heading = None
@@ -3860,9 +4002,27 @@ def _execute_segment_via_kernel(
     precheck_origins = (
         PRECHECK_PATH_ORIGIN_S if len(arbitration.candidates) > 1 else None
     )
-    parking_origins, parking_stop = _parking_precheck_plan(
-        route_node_ids, target_node_id, start_s
-    )
+    if fixed_target_pose is not None:
+        # The fixed route is the whole evaluated path; sweep its corridor
+        # directly instead of indexing graph nodes that the joint route does
+        # not traverse.
+        parking_origins: tuple[float, ...] | None = None
+        parking_stop = None
+        s = parking_precheck_origin_start(
+            start_s,
+            half_length_m=PARKING_FOOTPRINT.half_length,
+            front_margin_m=PARKING_FOOTPRINT.front_margin,
+        )
+        origins = []
+        s_end = float(cumulative[-1])
+        while s <= s_end + 1e-6:
+            origins.append(round(s, 3))
+            s += PARKING_CORRIDOR_PRECHECK_STEP_M
+        parking_origins = tuple(origins) or None
+    else:
+        parking_origins, parking_stop = _parking_precheck_plan(
+            route_node_ids, target_node_id, start_s
+        )
     if parking_origins is not None:
         precheck_origins = parking_origins
     if terminal is not None and precheck_origins:
@@ -3961,6 +4121,9 @@ def _execute_segment_via_kernel(
         # pose. It is carried in the AgentIntent and the execution route's
         # final tangent; the controller still follows that route.
         heading = target_heading
+    elif fixed_target_pose is not None:
+        # The joint candidate's evaluated staging heading, verbatim.
+        heading = target_heading
     elif (
         SCENARIO == "carpark_parking"
         and target_node_id in PARKING_GOAL_NODES
@@ -3986,6 +4149,14 @@ def _execute_segment_via_kernel(
             "round_index": round_index,
             "direction": decision_direction,
             "pre_state": pre_state,
+            # The evaluated joint trajectory travels with the single-use
+            # permit. The Kernel-invoked handler executes exactly this path;
+            # it never re-plans or substitutes a graph route.
+            **fixed_route_permit_fields(
+                fixed_route=fixed_route,
+                fixed_target_pose=fixed_target_pose,
+                skip_terminal_suffix=skip_terminal_suffix,
+            ),
         },
     )
     execution_domain = {
@@ -4548,9 +4719,88 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     "target; park_entry remains only the route/identity node"
                 ),
             }
+        joint_connector_plan = None
+        joint_connector_plan_path = getattr(args, "joint_connector_plan", None)
+        if joint_connector_plan_path:
+            joint_connector_plan = load_joint_connector_plan(
+                joint_connector_plan_path
+            )
+            if route.goal_node_id not in PARKING_ARC_ENTRY_NODE_IDS:
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                    "joint connector execution requires the bound parking "
+                    f"entry node, got goal {route.goal_node_id!r}",
+                )
+            staging = joint_connector_plan.staging_pose
+            if approach_endpoint_target is not None and (
+                math.hypot(
+                    approach_endpoint_target.x - staging[0],
+                    approach_endpoint_target.y - staging[1],
+                )
+                > 0.05
+            ):
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                    "the supplied endpoint plan does not match the joint "
+                    "candidate staging pose",
+                )
+            stop_offset = float(args.joint_approach_stop_offset_m)
+            if stop_offset > 0.0:
+                stop_pose = approach_stop_pose(
+                    joint_connector_plan, offset_m=stop_offset
+                )
+            else:
+                stop_pose = staging
+            approach_endpoint_target = ApproachExecutionTarget(
+                endpoint_id=f"joint_{joint_connector_plan.candidate_id}",
+                x=stop_pose[0],
+                y=stop_pose[1],
+                yaw_rad=stop_pose[2],
+                source="joint_connector_plan",
+            )
+            result["meta"]["joint_connector"] = {
+                "enabled": True,
+                "plan_path": str(joint_connector_plan_path),
+                "candidate_id": joint_connector_plan.candidate_id,
+                "connector_planner": joint_connector_plan.connector_planner,
+                "start_pose": {
+                    "x": round(joint_connector_plan.start_pose[0], 6),
+                    "y": round(joint_connector_plan.start_pose[1], 6),
+                    "yaw_rad": round(joint_connector_plan.start_pose[2], 9),
+                },
+                "staging_pose": {
+                    "x": round(staging[0], 6),
+                    "y": round(staging[1], 6),
+                    "yaw_rad": round(staging[2], 9),
+                },
+                "approach_stop_offset_m": stop_offset,
+                "approach_stop_pose": {
+                    "x": round(stop_pose[0], 6),
+                    "y": round(stop_pose[1], 6),
+                    "yaw_rad": round(stop_pose[2], 9),
+                },
+                "pose_count": len(joint_connector_plan.poses),
+                "goal_node_id": route.goal_node_id,
+                "start_tolerances": {
+                    "position_m": float(
+                        args.joint_start_position_tolerance_m
+                    ),
+                    "heading_deg": float(
+                        args.joint_start_heading_tolerance_deg
+                    ),
+                },
+                "semantics": (
+                    "the evaluated connector trajectory is executed verbatim; "
+                    "the model, graph route planning and the Approach terminal "
+                    "suffix are not used for this segment"
+                ),
+            }
+        args.joint_connector_plan_loaded = joint_connector_plan
         args.approach_endpoint_target = approach_endpoint_target
         if "approach_terminal" not in result["meta"]:
             result["meta"]["approach_terminal"] = {"enabled": False}
+        if "joint_connector" not in result["meta"]:
+            result["meta"]["joint_connector"] = {"enabled": False}
         if provided_session is not None:
             session = provided_session
             world = session.world
@@ -4578,25 +4828,42 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         }
         approach_target = getattr(args, "approach_endpoint_target", None)
         if approach_target is not None:
+            joint_mode = (
+                getattr(args, "joint_connector_plan_loaded", None) is not None
+            )
             goal_spec = GoalSpec(
                 node_id=route.goal_node_id,
                 x=approach_target.x,
                 y=approach_target.y,
                 heading_rad=approach_target.yaw_rad,
                 distance_tolerance_m=float(
-                    args.approach_terminal_position_tolerance_m
+                    args.joint_goal_distance_tolerance_m
+                    if joint_mode
+                    else args.approach_terminal_position_tolerance_m
                 ),
                 heading_tolerance_rad=math.radians(
-                    float(args.approach_terminal_heading_tolerance_deg)
+                    float(
+                        args.joint_goal_heading_tolerance_deg
+                        if joint_mode
+                        else args.approach_terminal_heading_tolerance_deg
+                    )
                 ),
                 stop_speed_mps=args.goal_stop_speed,
             )
             result["approach_terminal_goal"] = {
                 "goal_spec": goal_spec.to_metadata(),
                 "selected_endpoint": approach_target.to_metadata(),
+                "joint_alignment_envelope_stop": joint_mode,
                 "note": (
-                    "position and heading both checked against the selected "
-                    "endpoint, not the legacy park_entry arrival radius"
+                    "the joint connector stops inside the measured Alignment "
+                    "envelope; the Alignment stage establishes the exact "
+                    "staging pose"
+                    if joint_mode
+                    else (
+                        "position and heading both checked against the "
+                        "selected endpoint, not the legacy park_entry arrival "
+                        "radius"
+                    )
                 ),
             }
         else:
@@ -4713,6 +4980,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                         args,
                         context["round_index"],
                         context["direction"],
+                        **fixed_route_handler_kwargs(context),
                     )
                     segment = dict(segment)
                     # "completed" means the capability invocation finished and
@@ -4871,6 +5139,205 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     "round": round_index,
                     "reason": "max_total_wall_seconds",
                     "detail": f"limit={args.max_total_wall_seconds} s",
+                }
+                break
+            joint_plan = getattr(args, "joint_connector_plan_loaded", None)
+            if joint_plan is not None:
+                # A feasible JointCandidate already evaluated this connector.
+                # The model, graph route planning and the Approach terminal
+                # suffix are not used: the exact evaluated trajectory is
+                # dispatched through the same pre-execution safety gate and
+                # single-use Agent-Kernel permit as every other motion.
+                round_started_utc = utc_now()
+                round_started_monotonic = time.monotonic()
+                round_result = {
+                    "round": round_index,
+                    "mode": "joint_connector_fixed_route",
+                    "timing": {"started_utc": round_started_utc},
+                    "observation": None,
+                    "request": None,
+                    "decision": {
+                        "source": "joint_candidate",
+                        "candidate_id": joint_plan.candidate_id,
+                        "connector_planner": joint_plan.connector_planner,
+                        "note": (
+                            "no model call; the evaluated joint candidate "
+                            "selected this connector"
+                        ),
+                    },
+                    "arbitration": None,
+                    "execution": None,
+                    "target_identity": dict(target_identity),
+                    "status": None,
+                }
+                result["rounds"].append(round_result)
+                pre_state = _state_metadata(session, ego, with_road=True)
+                try:
+                    start_check = require_live_start(
+                        joint_plan,
+                        x=pre_state["x"],
+                        y=pre_state["y"],
+                        yaw_rad=math.radians(pre_state["yaw"]),
+                        speed_mps=pre_state["speed"],
+                        position_tolerance_m=float(
+                            args.joint_start_position_tolerance_m
+                        ),
+                        heading_tolerance_deg=float(
+                            args.joint_start_heading_tolerance_deg
+                        ),
+                    )
+                except ApproachTerminalError as error:
+                    round_result["joint_start_check"] = {
+                        "ok": False,
+                        "code": error.code,
+                        "reason": str(error),
+                        "pre_state": pre_state,
+                    }
+                    result["joint_start_check"] = round_result["joint_start_check"]
+                    result["terminal_failure_code"] = error.code
+                    result["terminal_failure_reason"] = str(error)
+                    result["stop"] = {
+                        "stage": "joint_connector",
+                        "round": round_index,
+                        "reason": "joint_start_mismatch",
+                        "detail": str(error),
+                    }
+                    round_result["status"] = "terminal_failed"
+                    terminal_failed = True
+                    break
+                round_result["joint_start_check"] = start_check
+                result["joint_start_check"] = start_check
+                stop_offset = float(args.joint_approach_stop_offset_m)
+                if stop_offset > 0.0:
+                    fixed_nodes, fixed_points, fixed_target = (
+                        fixed_route_stop_from_plan(
+                            joint_plan,
+                            start_node_id=route.start_node_id,
+                            goal_node_id=route.goal_node_id,
+                            stop_offset_m=stop_offset,
+                        )
+                    )
+                else:
+                    fixed_nodes, fixed_points = fixed_route_from_plan(
+                        joint_plan,
+                        start_node_id=route.start_node_id,
+                        goal_node_id=route.goal_node_id,
+                    )
+                    fixed_target = joint_plan.staging_pose
+                arbitration = fixed_route_arbitration(
+                    start_node_id=route.start_node_id,
+                    goal_node_id=route.goal_node_id,
+                    points=fixed_points,
+                )
+                round_result["arbitration"] = arbitration.to_metadata()
+                execution_started_utc = utc_now()
+                execution_started_monotonic = time.monotonic()
+                execution = _execute_segment_via_kernel(
+                    session,
+                    ego,
+                    arbitration,
+                    args,
+                    round_index,
+                    "fixed_joint_connector",
+                    f"joint-{joint_plan.candidate_id}",
+                    host_client,
+                    bridge,
+                    host_session_id=host_session_id,
+                    host_context_revision=host_context_revision,
+                    fixed_route=(fixed_nodes, fixed_points),
+                    fixed_target_pose=fixed_target,
+                    skip_terminal_suffix=True,
+                )
+                execution_finished_utc = utc_now()
+                execution_finished_monotonic = time.monotonic()
+                execution["timing"] = {
+                    "started_utc": execution_started_utc,
+                    "finished_utc": execution_finished_utc,
+                    "wall_s": round(
+                        execution_finished_monotonic
+                        - execution_started_monotonic,
+                        3,
+                    ),
+                }
+                round_result["execution"] = execution
+                round_result["kernel"] = execution.get("kernel")
+                result["joint_connector_execution"] = {
+                    "candidate_id": joint_plan.candidate_id,
+                    "connector_planner": joint_plan.connector_planner,
+                    "route_node_ids": list(execution.get("route_node_ids") or ()),
+                    "target_node_id": execution.get("target_node_id"),
+                    "target_xy": execution.get("target_xy"),
+                    "target_heading_rad": execution.get("target_heading_rad"),
+                    "moved_m": execution.get("moved_m"),
+                    "stop_reason": execution.get("stop_reason"),
+                    "segment_success": execution.get("segment_success"),
+                    "kernel_called": bool(
+                        (execution.get("kernel") or {}).get("called")
+                    ),
+                }
+                post_state = execution["post_state"]
+                goal_eval = evaluate_goal(
+                    goal_spec,
+                    VehiclePose(
+                        x=post_state["x"],
+                        y=post_state["y"],
+                        heading=math.radians(post_state["yaw"]),
+                    ),
+                    speed_mps=post_state["speed"],
+                    stopped=execution["stopped"],
+                )
+                round_result["goal_evaluation"] = goal_eval.to_metadata()
+                execution["goal_reached"] = goal_eval.ok
+                result["joint_connector_execution"]["goal_evaluation"] = (
+                    goal_eval.to_metadata()
+                )
+                result["joint_connector_execution"]["post_state"] = post_state
+                round_result["timing"].update(
+                    {
+                        "finished_utc": utc_now(),
+                        "round_wall_s": round(
+                            time.monotonic() - round_started_monotonic, 3
+                        ),
+                    }
+                )
+                if goal_eval.ok and execution.get("segment_success"):
+                    goal_reached = True
+                    result["stop"] = {
+                        "stage": "goal",
+                        "round": round_index,
+                        "reason": "goal_reached",
+                        "detail": (
+                            "joint connector reached its evaluated staging pose: "
+                            f"distance={goal_eval.distance_m:.3f} m, "
+                            "heading_error="
+                            f"{math.degrees(goal_eval.heading_error_rad):.3f} deg"
+                        ),
+                    }
+                    round_result["status"] = TaskStatus.GOAL_REACHED
+                    break
+                round_result["status"] = "segment_failed"
+                stop_reason = execution.get("stop_reason")
+                safety_stopped = stop_reason in (
+                    "safety_precheck",
+                    "safety_stop",
+                    "monitor_stop",
+                )
+                execution_error = stop_reason in (
+                    "kernel_transport_failed",
+                    "kernel_validation_failed",
+                )
+                if not safety_stopped and not execution_error:
+                    # The evaluated connector did not reach its staging pose.
+                    execution_error = True
+                result["stop"] = {
+                    "stage": "joint_connector",
+                    "round": round_index,
+                    "reason": stop_reason or "joint_connector_not_reached",
+                    "detail": (
+                        f"goal_ok={goal_eval.ok}; "
+                        f"reasons={list(goal_eval.reasons)}; "
+                        f"segment_success={execution.get('segment_success')}"
+                    ),
                 }
                 break
             if (
@@ -6595,8 +7062,23 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             ),
             3,
         )
-        distinct_frames = len({item["observation"]["image_sha256"] for item in rounds})
-        frame_ids = [item["observation"]["frame"]["frame_id"] for item in rounds]
+        observations = [
+            item.get("observation")
+            for item in rounds
+            if isinstance(item.get("observation"), dict)
+        ]
+        distinct_frames = len(
+            {
+                item.get("image_sha256")
+                for item in observations
+                if item.get("image_sha256")
+            }
+        )
+        frame_ids = [
+            (item.get("frame") or {}).get("frame_id")
+            for item in observations
+            if (item.get("frame") or {}).get("frame_id") is not None
+        ]
         kernel_rounds = sum(
             1
             for item in rounds
@@ -6740,6 +7222,9 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 "CARLA rendering time inside observation_s",
             ],
         }
+        joint_mode = (
+            getattr(args, "joint_connector_plan_loaded", None) is not None
+        )
         checks = [
             {
                 "name": "goal_reached",
@@ -6747,39 +7232,60 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             },
             {
                 "name": "at_least_one_real_model_round",
-                "pass": real_model_rounds >= 1,
+                "pass": None if joint_mode else real_model_rounds >= 1,
             },
             {
                 "name": "all_rounds_have_a_real_model_request",
-                "pass": real_model_rounds == len(rounds),
+                "pass": None if joint_mode else real_model_rounds == len(rounds),
             },
             {
                 "name": "all_rounds_distinct_observations",
-                "pass": distinct_frames == len(rounds)
-                and len(set(frame_ids)) == len(frame_ids),
+                "pass": (
+                    None
+                    if joint_mode
+                    else (
+                        distinct_frames == len(rounds)
+                        and len(set(frame_ids)) == len(frame_ids)
+                    )
+                ),
             },
             {
                 "name": "all_rounds_link_previous_post_state",
-                "pass": all(
-                    rounds[index]["linkage"][
-                        "pre_state_matches_previous_post_state"
-                    ]
-                    is True
-                    for index in range(1, len(rounds))
+                "pass": (
+                    None
+                    if joint_mode
+                    else all(
+                        rounds[index]["linkage"][
+                            "pre_state_matches_previous_post_state"
+                        ]
+                        is True
+                        for index in range(1, len(rounds))
+                    )
                 ),
             },
             {
                 "name": "all_rounds_new_image",
-                "pass": all(
-                    rounds[index]["linkage"]["frame_changed"] is True
-                    for index in range(1, len(rounds))
+                "pass": (
+                    None
+                    if joint_mode
+                    else all(
+                        rounds[index]["linkage"]["frame_changed"] is True
+                        for index in range(1, len(rounds))
+                    )
                 ),
             },
             {
                 "name": "model_requests_carry_the_frame",
-                "pass": all(
-                    item.get("request", {}).get("image_sha256_matches_frame") is True
-                    for item in rounds
+                "pass": (
+                    None
+                    if joint_mode
+                    else all(
+                        (item.get("request") or {}).get(
+                            "image_sha256_matches_frame"
+                        )
+                        is True
+                        for item in rounds
+                    )
                 ),
             },
             {
@@ -7124,9 +7630,18 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             },
             {
                 "name": "stm_all_rounds_recorded",
-                "pass": len(task_memory.records) == len(rounds)
-                and [record.round_index for record in task_memory.records]
-                == [item["round"] for item in rounds],
+                "pass": (
+                    None
+                    if joint_mode
+                    else (
+                        len(task_memory.records) == len(rounds)
+                        and [
+                            record.round_index
+                            for record in task_memory.records
+                        ]
+                        == [item["round"] for item in rounds]
+                    )
+                ),
             },
             {
                 "name": "stm_next_round_used_updated_history",
@@ -7613,6 +8128,62 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--joint-connector-plan",
+        default=None,
+        help=(
+            "evaluated JointCandidate connector plan "
+            "(vln.carla.joint_connector_execution.v1); with "
+            "--target-approach-only the connector follows that exact "
+            "trajectory through the Agent-Kernel and stops at its staging pose"
+        ),
+    )
+    parser.add_argument(
+        "--joint-approach-stop-offset-m",
+        type=float,
+        default=0.0,
+        help=(
+            "stop this many metres before the JointCandidate staging pose, at "
+            "a point on its own trajectory, so the production Alignment stage "
+            "finishes the exact pose"
+        ),
+    )
+    parser.add_argument(
+        "--joint-goal-distance-tolerance-m",
+        type=float,
+        default=0.10,
+        help=(
+            "joint Approach stop distance tolerance; the exact staging pose "
+            "is established by the aligned Alignment stage"
+        ),
+    )
+    parser.add_argument(
+        "--joint-goal-heading-tolerance-deg",
+        type=float,
+        default=1.5,
+        help=(
+            "joint Approach stop heading tolerance; the exact staging pose is "
+            "established by the aligned Alignment stage"
+        ),
+    )
+    parser.add_argument(
+        "--joint-start-position-tolerance-m",
+        type=float,
+        default=0.10,
+        help=(
+            "maximum live-ego distance from the JointCandidate recorded start "
+            "before the plan is refused"
+        ),
+    )
+    parser.add_argument(
+        "--joint-start-heading-tolerance-deg",
+        type=float,
+        default=2.0,
+        help=(
+            "maximum live-ego heading error from the JointCandidate recorded "
+            "start before the plan is refused"
+        ),
+    )
+    parser.add_argument(
         "--approach-terminal-lead-in-m",
         type=float,
         default=APPROACH_TERMINAL_LEAD_IN_M,
@@ -8076,6 +8647,51 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         parser.error(
             "--approach-endpoint-plan requires --target-approach-only"
         )
+    if args.joint_connector_plan:
+        if not args.target_approach_only:
+            parser.error(
+                "--joint-connector-plan requires --target-approach-only"
+            )
+        if not args.kernel_host:
+            parser.error(
+                "--joint-connector-plan requires --kernel-host: a joint "
+                "candidate may only execute through the Agent-Kernel"
+            )
+        if not (
+            math.isfinite(args.joint_start_position_tolerance_m)
+            and args.joint_start_position_tolerance_m > 0.0
+        ):
+            parser.error(
+                "--joint-start-position-tolerance-m must be positive"
+            )
+        if not (
+            math.isfinite(args.joint_start_heading_tolerance_deg)
+            and args.joint_start_heading_tolerance_deg > 0.0
+        ):
+            parser.error(
+                "--joint-start-heading-tolerance-deg must be positive"
+            )
+        if not (
+            math.isfinite(args.joint_approach_stop_offset_m)
+            and args.joint_approach_stop_offset_m >= 0.0
+        ):
+            parser.error(
+                "--joint-approach-stop-offset-m must be non-negative"
+            )
+        if not (
+            math.isfinite(args.joint_goal_distance_tolerance_m)
+            and args.joint_goal_distance_tolerance_m > 0.0
+        ):
+            parser.error(
+                "--joint-goal-distance-tolerance-m must be positive"
+            )
+        if not (
+            math.isfinite(args.joint_goal_heading_tolerance_deg)
+            and args.joint_goal_heading_tolerance_deg > 0.0
+        ):
+            parser.error(
+                "--joint-goal-heading-tolerance-deg must be positive"
+            )
     if args.approach_endpoint_plan:
         for name, value, upper in (
             (

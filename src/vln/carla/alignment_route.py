@@ -45,6 +45,12 @@ __all__ = [
 
 ALIGNMENT_STEP_M = 0.05
 WHEELBASE_M = 3.0
+#: Completion criteria of the production forward phase controller
+#: (``alignment_control.alignment_phase_command``). The planned forward path
+#: must cover the whole distance the controller may travel, including its
+#: 0.04 m overshoot allowance past the staging line.
+FORWARD_STOP_LONGITUDINAL_M = 0.02
+FORWARD_STOP_HEADING_DEG = 0.3
 
 
 class AlignmentRouteStatus:
@@ -89,6 +95,14 @@ def _longitudinal_error_m(
     return -(
         (x - target.reference_xy[0]) * forward[0]
         + (y - target.reference_xy[1]) * forward[1]
+    )
+
+
+def _lateral_error_m(target: AlignmentTarget, x: float, y: float) -> float:
+    left = target.left
+    return (
+        (x - target.reference_xy[0]) * left[0]
+        + (y - target.reference_xy[1]) * left[1]
     )
 
 
@@ -189,6 +203,7 @@ def validate_alignment_poses(
     poses: Sequence[Sequence[float]],
     *,
     footprint: Footprint | None = None,
+    region_margin_m: float = 0.0,
 ) -> tuple[str, ...]:
     """Return every geometric violation in a sequence of ``(x, y, yaw)`` poses.
 
@@ -198,6 +213,13 @@ def validate_alignment_poses(
 
     if not isinstance(target, AlignmentTarget):
         raise TypeError("target must be an AlignmentTarget")
+    if type(region_margin_m) not in (int, float) or not math.isfinite(
+        float(region_margin_m)
+    ):
+        raise ValueError("region_margin_m must be a finite number")
+    margin = float(region_margin_m)
+    if margin < 0.0:
+        raise ValueError("region_margin_m must be non-negative")
     footprint = footprint or target.footprint
     tolerance = target.tolerances
     reasons: list[str] = []
@@ -212,6 +234,13 @@ def validate_alignment_poses(
             continue
         if not target.region_contains(x, y):
             reasons.append(f"pose_{index}_outside_region")
+        elif margin > 0.0 and (
+            x < target.region_x_min + margin - 1e-9
+            or x > target.region_x_max - margin + 1e-9
+            or y < target.region_y_min + margin - 1e-9
+            or y > target.region_y_max - margin + 1e-9
+        ):
+            reasons.append(f"pose_{index}_outside_region_margin")
         if y < south_limit:
             reasons.append(f"pose_{index}_south_of_staging_line")
         clearance = footprint_polygon_clearance(
@@ -286,7 +315,12 @@ def _integrate_forward(
         poses.append((x_next, y_next, yaw_next))
         travelled += step
         x, y, yaw = x_next, y_next, yaw_next
-        if abs(_longitudinal_error_m(target, x, y)) <= 0.02:
+        if (
+            abs(_longitudinal_error_m(target, x, y))
+            <= FORWARD_STOP_LONGITUDINAL_M
+            and abs(math.degrees(_heading_error_rad(target, yaw)))
+            <= FORWARD_STOP_HEADING_DEG
+        ):
             break
     return points, poses, travelled
 
@@ -298,6 +332,8 @@ def _plan(
     phase: str,
     round_index: int,
     budget: AlignmentBudget,
+    region_margin_m: float = 0.0,
+    max_lateral_worsening_m: Optional[float] = None,
 ) -> AlignmentRouteResult:
     max_distance = min(
         budget.max_phase_distance_m, budget.remaining_distance_m()
@@ -325,14 +361,16 @@ def _plan(
             max_sim_seconds=budget.max_phase_sim_seconds,
         )
         speed_cap = budget.forward_speed_cap_mps
-    if length < 0.15:
+    if length < min(0.15, float(target.tolerances.longitudinal_m)):
         return AlignmentRouteResult(
             AlignmentRouteStatus.REFUSED_NO_PHASE,
             f"{phase} produced no usable displacement",
             None,
         )
 
-    violations = validate_alignment_poses(target, poses)
+    violations = validate_alignment_poses(
+        target, poses, region_margin_m=region_margin_m
+    )
     if violations:
         status = (
             AlignmentRouteStatus.REFUSED_REGION
@@ -360,6 +398,19 @@ def _plan(
             f"{phase} would not reduce the measured error",
             None,
         )
+    lateral_after = _lateral_error_m(target, end[0], end[1])
+    if max_lateral_worsening_m is not None:
+        bound = max(
+            abs(measurement.lateral_error_m), target.tolerances.lateral_m
+        ) + float(max_lateral_worsening_m)
+        if abs(lateral_after) > bound + 1e-9:
+            return AlignmentRouteResult(
+                AlignmentRouteStatus.REFUSED_NO_IMPROVEMENT,
+                "lateral_worsened_beyond_policy:"
+                f"before={measurement.lateral_error_m:.4f},"
+                f"after={lateral_after:.4f},bound={bound:.4f}",
+                None,
+            )
 
     plan = AlignmentPlan(
         phase=phase,
@@ -387,6 +438,7 @@ def _plan(
             ),
             "heading_after_deg": round(heading_after_deg, 4),
             "longitudinal_after_m": round(longitudinal_after, 4),
+            "lateral_after_m": round(lateral_after, 4),
             "stays_north_of_staging_line": all(
                 y >= target.reference_xy[1] - 0.10 for x, y, _ in poses
             ),
@@ -405,6 +457,8 @@ def plan_alignment_round(
     *,
     budget: AlignmentBudget,
     round_index: int,
+    region_margin_m: float = 0.0,
+    max_lateral_worsening_m: Optional[float] = None,
 ) -> AlignmentRouteResult:
     """Choose and validate exactly one bounded alignment phase."""
 
@@ -439,25 +493,61 @@ def plan_alignment_round(
         )
 
     north_room = target.region_y_max - measurement.y
+    preferred: Optional[str] = None
+    alternate: Optional[str] = None
     if heading_abs > 0.6 and north_room >= 0.35:
-        return _plan(
-            target,
-            measurement,
-            phase=AlignmentPhase.REVERSE_ALIGN,
-            round_index=round_index,
-            budget=budget,
+        preferred, alternate = (
+            AlignmentPhase.REVERSE_ALIGN,
+            AlignmentPhase.FORWARD_TO_STAGING,
         )
-    if longitudinal_abs > 0.03 or heading_abs > 0.6:
-        return _plan(
-            target,
-            measurement,
-            phase=AlignmentPhase.FORWARD_TO_STAGING,
-            round_index=round_index,
-            budget=budget,
+    elif longitudinal_abs > 0.03 or heading_abs > 0.6:
+        preferred, alternate = (
+            AlignmentPhase.FORWARD_TO_STAGING,
+            AlignmentPhase.REVERSE_ALIGN,
         )
+    else:
+        return AlignmentRouteResult(
+            AlignmentRouteStatus.REFUSED_NO_PHASE,
+            "only the lateral error is outside tolerance; no bounded phase can "
+            "correct it without entering the bay",
+            None,
+        )
+    first = _plan(
+        target,
+        measurement,
+        phase=preferred,
+        round_index=round_index,
+        budget=budget,
+        region_margin_m=region_margin_m,
+        max_lateral_worsening_m=max_lateral_worsening_m,
+    )
+    if first.status in (
+        AlignmentRouteStatus.SELECTED,
+        AlignmentRouteStatus.ALREADY_ALIGNED,
+    ):
+        return first
+    second = _plan(
+        target,
+        measurement,
+        phase=alternate,
+        round_index=round_index,
+        budget=budget,
+        region_margin_m=region_margin_m,
+        max_lateral_worsening_m=max_lateral_worsening_m,
+    )
+    if second.status in (
+        AlignmentRouteStatus.SELECTED,
+        AlignmentRouteStatus.ALREADY_ALIGNED,
+    ):
+        return second
+    status = (
+        first.status
+        if first.status in AlignmentRouteStatus.REFUSED
+        else second.status
+    )
     return AlignmentRouteResult(
-        AlignmentRouteStatus.REFUSED_NO_PHASE,
-        "only the lateral error is outside tolerance; no bounded phase can "
-        "correct it without entering the bay",
+        status,
+        f"preferred {preferred}: {first.reason}; "
+        f"alternate {alternate}: {second.reason}",
         None,
     )

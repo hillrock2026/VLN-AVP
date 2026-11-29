@@ -52,23 +52,24 @@ from vln.carla.entry_control import entry_segment_command  # noqa: E402
 from vln.carla.entry_route import route_geometry_audit  # noqa: E402
 from vln.carla.entry_terminal import (  # noqa: E402
     BoundaryFloorGuard,
-    TerminalCorrectionConfig,
     TerminalPhase,
     boundary_floor_guard,
+    footprint_bay_penetration_m,
+    terminal_correction_config_for_bay,
     terminal_footprint_in_buffer,
     terminal_phase_command,
     terminal_phase_improved,
     terminal_phase_plan,
     terminal_reference_in_box,
 )
-from vln.carla.entry_scene import bay03_entry_route  # noqa: E402
+from vln.carla.target_profiles import require_target_profile  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
 from vln.carla.parking_geometry import (  # noqa: E402
     footprint_clearance,
     footprint_polygon_clearance,
+    point_in_polygon,
 )
 from vln.carla.parking_verdict import (  # noqa: E402
-    BAY03_POLYGON,
     PARKING_FOOTPRINT,
 )
 from vln.carla.route_control import (  # noqa: E402
@@ -119,6 +120,12 @@ FLOOR_PROBE_Z = 7.0
 SAFETY_RAY_Z_OFFSET = 0.35
 PARKING_STOP_DISTANCE_M = 1.0
 PARKING_STATIC_CLEARANCE_M = 0.20
+# The entry opening is intentionally crossed, so a footprint outside the bay
+# is normal before the reference point enters. On the final leg the bounded
+# terminal correction can recover the 0.695 m exit measured in full-joint-02;
+# stop before a further excursion leaves that correction envelope.
+ENTRY_BAY_PENETRATION_LIMIT_M = 0.75
+ENTRY_BAY_PENETRATION_LOOKAHEAD_M = 0.30
 
 
 def _utc_now() -> str:
@@ -286,10 +293,17 @@ def _load_alignment_completion(
         raise ValueError("alignment result has no final state/measurement")
     if getattr(binding, "status", None) != "bound":
         raise ValueError("binding is not bound")
-    if getattr(binding, "bay_id", None) != "bay03" or getattr(
+    profile = require_target_profile(
+        getattr(binding, "bay_id", ""),
+        getattr(binding, "slot_node_id", ""),
+    )
+    if getattr(binding, "bay_id", None) != profile.bay_id or getattr(
         binding, "slot_node_id", None
-    ) != "park_slot":
-        raise ValueError("binding is not bay03/park_slot")
+    ) != profile.slot_node_id:
+        raise ValueError(
+            "binding does not match the measured target profile "
+            f"{profile.bay_id}/{profile.slot_node_id}"
+        )
     if auth.get("decision") != "ALIGNMENT_AUTHORIZED":
         raise ValueError("alignment authorization is not ALIGNMENT_AUTHORIZED")
     if auth.get("permits_alignment") is not True:
@@ -302,9 +316,12 @@ def _load_alignment_completion(
         raise ValueError("alignment authorization was not consumed")
     if auth.get("task_id") != "cap07b-03":
         raise ValueError("alignment authorization task mismatch")
-    if auth.get("bay_id") != "bay03" or auth.get("slot_node_id") != "park_slot":
+    if (
+        auth.get("bay_id") != profile.bay_id
+        or auth.get("slot_node_id") != profile.slot_node_id
+    ):
         raise ValueError("alignment authorization identity mismatch")
-    if auth.get("approach_node_id") != "park_entry":
+    if auth.get("approach_node_id") != profile.approach_node_id:
         raise ValueError("alignment authorization approach mismatch")
     alignment_authorization_id = auth.get("authorization_id")
     if type(alignment_authorization_id) is not str or not alignment_authorization_id:
@@ -319,10 +336,10 @@ def _load_alignment_completion(
     )
     completion_id = compute_alignment_completion_id(
         task_id="cap07b-03",
-        target_id="bay03",
-        bay_id="bay03",
-        slot_node_id="park_slot",
-        approach_node_id="park_entry",
+        target_id=profile.target_id,
+        bay_id=profile.bay_id,
+        slot_node_id=profile.slot_node_id,
+        approach_node_id=profile.approach_node_id,
         final_pose={"x": final_pose[0], "y": final_pose[1], "yaw": final_pose[2]},
         final_speed_mps=float(final_state.get("speed", 0.0)),
         verification_stage=ALIGNMENT_COMPLETED_STAGE,
@@ -332,10 +349,10 @@ def _load_alignment_completion(
     )
     completion = AlignmentCompletion(
         task_id="cap07b-03",
-        target_id="bay03",
-        bay_id="bay03",
-        slot_node_id="park_slot",
-        approach_node_id="park_entry",
+        target_id=profile.target_id,
+        bay_id=profile.bay_id,
+        slot_node_id=profile.slot_node_id,
+        approach_node_id=profile.approach_node_id,
         final_pose=final_pose,
         final_speed_mps=float(final_state.get("speed", 0.0)),
         verification_stage=ALIGNMENT_COMPLETED_STAGE,
@@ -499,6 +516,58 @@ def _drive_entry_segment(
                 stop_reason = "outside_entry_corridor"
                 safety_stop = True
                 break
+            bay_penetration = None
+            bay_predicted_penetration = None
+            if segment.index == len(route.segments) and point_in_polygon(
+                state["x"], state["y"], route.bay_polygon
+            ):
+                bay_penetration = footprint_bay_penetration_m(
+                    state["x"],
+                    state["y"],
+                    state["yaw_rad"],
+                    route.footprint,
+                    route.bay_polygon,
+                )
+                # Predict along the planned route with the current lateral
+                # offset and the route tangent. Using the current heading here
+                # would double-count the residual heading the controller is
+                # already correcting and stop a recoverable approach.
+                route_x, route_y = route.point_at_s(s)
+                look_s = min(
+                    route.length_m, s + ENTRY_BAY_PENETRATION_LOOKAHEAD_M
+                )
+                look_x, look_y = route.point_at_s(look_s)
+                bay_predicted_penetration = footprint_bay_penetration_m(
+                    look_x + (state["x"] - route_x),
+                    look_y + (state["y"] - route_y),
+                    route.tangent_at_s(look_s),
+                    route.footprint,
+                    route.bay_polygon,
+                )
+                if (
+                    max(bay_penetration, bay_predicted_penetration)
+                    > ENTRY_BAY_PENETRATION_LIMIT_M
+                ):
+                    records.append(
+                        {
+                            "step": step,
+                            "t": state["sim_time"],
+                            "x": state["x"],
+                            "y": state["y"],
+                            "yaw_deg": state["yaw_deg"],
+                            "speed": state["speed"],
+                            "route_s": round(s, 4),
+                            "bay_penetration_m": round(bay_penetration, 4),
+                            "bay_predicted_penetration_m": round(
+                                bay_predicted_penetration, 4
+                            ),
+                            "bay_penetration_limit_m": ENTRY_BAY_PENETRATION_LIMIT_M,
+                            "travelled_m": round(travelled, 4),
+                        }
+                    )
+                    stop_reason = "bay_boundary_prediction"
+                    safety_stop = True
+                    break
             safety_blocked, safety_min, safety_ground = nav01b.safety_check(
                 session,
                 ego,
@@ -567,6 +636,12 @@ def _drive_entry_segment(
                     "obstacle_clearance_m": measurement.obstacle_clearance_m,
                     "footprint_inside_bay": measurement.footprint_inside_bay,
                     "corridor_ok": measurement.footprint_corners_inside_corridor,
+                    "bay_penetration_m": None
+                    if bay_penetration is None
+                    else round(bay_penetration, 4),
+                    "bay_predicted_penetration_m": None
+                    if bay_predicted_penetration is None
+                    else round(bay_predicted_penetration, 4),
                     "safety_min_hit_m": None
                     if safety_min is None
                     else round(safety_min, 4),
@@ -691,6 +766,7 @@ def _drive_terminal_phase(
     baseline_collisions: int,
     collision_events: list[dict],
     min_boundary_clearance: float | None = None,
+    max_bay_penetration_m: float | None = None,
 ) -> dict:
     pre = _state(session, ego)
     records: list[dict] = []
@@ -723,6 +799,32 @@ def _drive_terminal_phase(
                 stability=EntryStability(0, state["speed"], 0.0, False),
                 collision_count=len(collision_events) - baseline_collisions,
             )
+            bay_penetration = None
+            if max_bay_penetration_m is not None:
+                bay_penetration = footprint_bay_penetration_m(
+                    state["x"],
+                    state["y"],
+                    state["yaw_rad"],
+                    route.footprint,
+                    route.bay_polygon,
+                )
+                if bay_penetration > max_bay_penetration_m:
+                    records.append(
+                        {
+                            "step": step,
+                            "t": state["sim_time"],
+                            "x": state["x"],
+                            "y": state["y"],
+                            "yaw_deg": state["yaw_deg"],
+                            "speed": state["speed"],
+                            "bay_penetration_m": round(bay_penetration, 4),
+                            "bay_penetration_limit_m": max_bay_penetration_m,
+                            "travelled_m": round(travelled, 4),
+                        }
+                    )
+                    stop_reason = "terminal_bay_penetration"
+                    safety_stop = True
+                    break
             guard = None
             if boundary_floor_enabled:
                 # Read the real bounding box on this tick. A sensor/actor
@@ -862,6 +964,9 @@ def _drive_terminal_phase(
                     "boundary_floor_guard": None
                     if guard is None
                     else guard.to_metadata(),
+                    "bay_penetration_m": None
+                    if bay_penetration is None
+                    else round(bay_penetration, 4),
                     "command": command.to_metadata(),
                     "travelled_m": round(travelled, 4),
                 }
@@ -955,6 +1060,26 @@ def _run_terminal_phase_via_kernel(
 ) -> dict:
     global CONTEXT_REVISION
     pre = _state(session, ego)
+    bounding_box = ego.bounding_box
+    pre_guard = boundary_floor_guard(
+        floor_m=0.0,
+        x=pre["x"],
+        y=pre["y"],
+        yaw_rad=pre["yaw_rad"],
+        frame=pre["frame"],
+        half_length=float(bounding_box.extent.x),
+        half_width=float(bounding_box.extent.y),
+        bbox_offset_x=float(bounding_box.location.x),
+        bbox_offset_y=float(bounding_box.location.y),
+        bay_polygon=route.bay_polygon,
+    )
+    min_boundary_clearance = (
+        route.tolerances.boundary_clearance_m
+        if pre_guard.footprint_inside_bay is True
+        and pre_guard.clearance_m is not None
+        and pre_guard.clearance_m >= route.tolerances.boundary_clearance_m
+        else None
+    )
     intent_id = f"{TASK_ID}-t{round_index:02d}-{pre['frame']}"
     intent = AgentIntent(
         intent_id=intent_id,
@@ -993,6 +1118,8 @@ def _run_terminal_phase_via_kernel(
             "baseline_collisions": baseline_collisions,
             "collision_events": collision_events,
             "pre_state": pre,
+            "min_boundary_clearance": min_boundary_clearance,
+            "max_bay_penetration_m": ENTRY_BAY_PENETRATION_LIMIT_M,
         },
     )
     kernel_record = {
@@ -1315,6 +1442,10 @@ def main(
     budget = EntryBudget(max_segments=args.max_segments)
     try:
         binding = load_binding_artifact(args.binding_json)
+        profile = require_target_profile(
+            getattr(binding, "bay_id", ""),
+            getattr(binding, "slot_node_id", ""),
+        )
         completion, alignment_evidence = _load_alignment_completion(
             Path(args.alignment_result),
             Path(args.alignment_authorization),
@@ -1331,7 +1462,7 @@ def main(
         obstacles = _load_obstacles(Path(args.geometry_probe))
         base["obstacle_point_count"] = len(obstacles)
         base["obstacles"] = [list(point) for point in obstacles]
-        terminal_config = TerminalCorrectionConfig()
+        terminal_config = terminal_correction_config_for_bay(profile.bay_polygon)
         base["terminal_correction_policy"] = terminal_config.to_metadata()
     except Exception as error:
         base["status"] = "ENTRY_REJECTED"
@@ -1423,7 +1554,7 @@ def main(
                 alignment_authorization_id=completion.alignment_authorization_id,
             )
         try:
-            route, route_audit = bay03_entry_route(
+            route, route_audit = profile.entry_route(
                 task_id=TASK_ID,
                 actual_pose=(actual["x"], actual["y"], actual["yaw_rad"]),
                 obstacle_points=obstacles,
@@ -1597,6 +1728,7 @@ def main(
                     baseline_collisions=context["baseline_collisions"],
                     collision_events=context["collision_events"],
                     min_boundary_clearance=context.get("min_boundary_clearance"),
+                    max_bay_penetration_m=context.get("max_bay_penetration_m"),
                 )
             return _drive_entry_segment(
                 session,
@@ -2252,7 +2384,9 @@ def main(
                         handle.write(json.dumps(transaction, ensure_ascii=False) + "\n")
             except Exception as error:
                 print(f"bridge evidence error: {type(error).__name__}: {error}", file=sys.stderr)
-        if host_client is not None:
+        # A shared runtime host/bridge belongs to the caller: closing it here
+        # makes the caller's session.close fail with session-not-found.
+        if host_client is not None and provided_host is None:
             try:
                 with span("kernel.host.stop"):
                     (out_dir / "kernel_host_stderr.log").write_text(
@@ -2261,7 +2395,7 @@ def main(
                     host_client.close()
             except Exception as error:
                 print(f"host cleanup error: {type(error).__name__}: {error}", file=sys.stderr)
-        if bridge is not None:
+        if bridge is not None and provided_bridge is None:
             try:
                 with span("carla.execution_bridge.stop"):
                     bridge.close()
@@ -2375,7 +2509,7 @@ def _trace_geometry_audit(route, poses) -> dict:
             reasons.append(f"pose_{index}_route_deviation={cross:.3f}")
         corners = route.footprint.corners(x, y, yaw)
         inside = all(
-            -14.4 <= cx <= -4.0 and -22.39 <= cy <= -19.89 for cx, cy in corners
+            point_in_polygon(cx, cy, route.bay_polygon) for cx, cy in corners
         )
         if not inside:
             if not all(
@@ -2414,7 +2548,7 @@ def _trace_geometry_audit(route, poses) -> dict:
         else round(min_obstacle, 4),
         "corridor_violations": corridor_violations,
         "final_footprint_inside_bay": all(
-            -14.4 <= cx <= -4.0 and -22.39 <= cy <= -19.89
+            point_in_polygon(cx, cy, route.bay_polygon)
             for cx, cy in route.footprint.corners(*poses[-1])
         )
         if poses

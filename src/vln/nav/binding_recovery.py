@@ -52,6 +52,11 @@ __all__ = [
     "RECOVERY_UNKNOWN",
     "EVIDENCE_SOURCE_NORMAL",
     "EVIDENCE_SOURCE_RECOVERY",
+    "EVIDENCE_SOURCE_ACTIVE_OBSERVATION",
+    "TARGETED_OBSERVATION_KIND",
+    "TARGETED_LINK_SCHEMA",
+    "TARGETED_POSE_TOLERANCE_M",
+    "TARGETED_POSE_TOLERANCE_DEG",
     "ACCEPTANCE_ACCEPTED",
     "ACCEPTANCE_DEGRADED",
     "ACCEPTANCE_EXCLUDED",
@@ -75,6 +80,24 @@ __all__ = [
     "REASON_INSUFFICIENT_VACANT",
     "REASON_CONFLICT",
     "REASON_UNRESOLVED_OCCUPIED",
+    "REASON_TARGETED_RESOLVED",
+    "REASON_TARGETED_LINK_MISSING",
+    "REASON_TARGETED_LINK_INVALID",
+    "REASON_TARGETED_CLAIM_MISMATCH",
+    "REASON_TARGETED_NOT_NEWER",
+    "REASON_TARGETED_DUPLICATE_IMAGE",
+    "REASON_TARGETED_NOT_ACCEPTED",
+    "REASON_TARGETED_NOT_VACANT",
+    "REASON_TARGETED_NOT_CLEARLY_VISIBLE",
+    "REASON_TARGETED_IDENTITY_UNCONFIRMED",
+    "REASON_TARGETED_OCCLUSION_UNVERIFIED",
+    "REASON_TARGETED_OCCLUSION_UNCHANGED",
+    "REASON_TARGETED_NOT_INDEPENDENT",
+    "REASON_TARGETED_POSE_MISMATCH",
+    "REASON_TARGETED_OCCLUDER_MISMATCH",
+    "REASON_TARGETED_STALE",
+    "REASON_TARGETED_INSUFFICIENT_VIEWS",
+    "REASON_TARGETED_CLAIM_NOT_OCCLUSION_ATTRIBUTED",
     "CRITICAL_OCCLUSION_EXCLUDE_RATIO",
     "CRITICAL_OCCLUSION_OCCLUDED_RATIO",
     "BOUNDARY_OCCLUSION_NOTE_RATIO",
@@ -110,7 +133,30 @@ _OCCUPANCIES = frozenset({INTERNAL_VACANT, INTERNAL_OCCUPIED, INTERNAL_UNKNOWN})
 
 EVIDENCE_SOURCE_NORMAL = "NORMAL_BINDING"
 EVIDENCE_SOURCE_RECOVERY = "RECOVERY"
-EVIDENCE_SOURCES = frozenset({EVIDENCE_SOURCE_NORMAL, EVIDENCE_SOURCE_RECOVERY})
+#: Evidence acquired by a directed active-observation acquisition. It is a
+#: distinct source so a targeted re-observation is never confused with an
+#: ordinary recovery view when the evidence is summarised.
+EVIDENCE_SOURCE_ACTIVE_OBSERVATION = "ACTIVE_OBSERVATION"
+EVIDENCE_SOURCES = frozenset(
+    {
+        EVIDENCE_SOURCE_NORMAL,
+        EVIDENCE_SOURCE_RECOVERY,
+        EVIDENCE_SOURCE_ACTIVE_OBSERVATION,
+    }
+)
+
+#: Provenance contract for a directed observation that targets one unresolved
+#: OCCUPIED claim. A record without this link can never retire the claim.
+TARGETED_OBSERVATION_KIND = "TARGETED_ACTIVE_OBSERVATION"
+TARGETED_LINK_SCHEMA = "vln.nav.targeted_observation_link.v1"
+#: The acquired camera must be at the pose whose line of sight was evaluated.
+TARGETED_POSE_TOLERANCE_M = 0.15
+TARGETED_POSE_TOLERANCE_DEG = 1.5
+#: Camera-pose independence rule. These mirror the production values in
+#: ``vln.carla.target_view_selection`` / ``vln.parking.autonomous``; they are
+#: repeated here only to keep the fusion layer free of a CARLA-side import.
+_INDEPENDENCE_MIN_DISTANCE_M = 0.5
+_INDEPENDENCE_MIN_ANGLE_DEG = 8.0
 
 ACCEPTANCE_ACCEPTED = "ACCEPTED"
 ACCEPTANCE_DEGRADED = "DEGRADED"
@@ -149,6 +195,30 @@ REASON_INSUFFICIENT_VACANT = "INSUFFICIENT_INDEPENDENT_VACANT_VIEWS"
 REASON_CONFLICT = "CONFLICTING_OCCUPANCY"
 REASON_UNRESOLVED_OCCUPIED = "UNRESOLVED_OCCUPIED_SIGNAL"
 REASON_EXCLUDED = "EXCLUDED"
+
+#: Targeted-claim resolution codes. They describe why a directed observation
+#: did or did not retire one unresolved OCCUPIED claim; the claim itself stays
+#: in the evidence set either way.
+REASON_TARGETED_RESOLVED = "RESOLVED_BY_TARGETED_OBSERVATION"
+REASON_TARGETED_LINK_MISSING = "TARGETED_LINK_MISSING"
+REASON_TARGETED_LINK_INVALID = "TARGETED_LINK_INVALID"
+REASON_TARGETED_CLAIM_MISMATCH = "TARGETED_CLAIM_MISMATCH"
+REASON_TARGETED_NOT_NEWER = "TARGETED_VIEW_NOT_NEWER"
+REASON_TARGETED_DUPLICATE_IMAGE = "TARGETED_DUPLICATE_IMAGE"
+REASON_TARGETED_NOT_ACCEPTED = "TARGETED_VIEW_NOT_ACCEPTED"
+REASON_TARGETED_NOT_VACANT = "TARGETED_VIEW_NOT_VACANT"
+REASON_TARGETED_NOT_CLEARLY_VISIBLE = "TARGETED_VIEW_NOT_CLEARLY_VISIBLE"
+REASON_TARGETED_IDENTITY_UNCONFIRMED = "TARGETED_IDENTITY_UNCONFIRMED"
+REASON_TARGETED_OCCLUSION_UNVERIFIED = "TARGETED_OCCLUSION_UNVERIFIED"
+REASON_TARGETED_OCCLUSION_UNCHANGED = "TARGETED_OCCLUSION_NOT_IMPROVED"
+REASON_TARGETED_NOT_INDEPENDENT = "TARGETED_VIEW_NOT_INDEPENDENT"
+REASON_TARGETED_POSE_MISMATCH = "TARGETED_POSE_MISMATCH"
+REASON_TARGETED_OCCLUDER_MISMATCH = "TARGETED_OCCLUDER_MISMATCH"
+REASON_TARGETED_STALE = "TARGETED_VIEW_STALE"
+REASON_TARGETED_INSUFFICIENT_VIEWS = "TARGETED_INDEPENDENT_VIEWS_INSUFFICIENT"
+REASON_TARGETED_CLAIM_NOT_OCCLUSION_ATTRIBUTED = (
+    "TARGETED_CLAIM_NOT_OCCLUSION_ATTRIBUTED"
+)
 
 # CAP-10B-01C policy thresholds. They apply only to measured geometric
 # line-of-sight ratios (never to a raw 2D bbox overlap):
@@ -338,6 +408,13 @@ def assess_evidence_acceptance(
     occupancy-critical region (or physical volume intrusion) does. The default
     ``False`` keeps the CAP-10B-01B behaviour byte-for-byte for callers that
     have no geometric measurement.
+
+    An OCCUPIED answer is accepted as positive evidence unless the same
+    measurement attributes the projection to a known neighbour outside the
+    target volume: verified geometry, no unreadable occluder, zero measured 3D
+    intrusion, and a nonzero 2D projection overlap. Such an answer cannot prove
+    that the target's 3D space is occupied, so it is excluded as an unresolved
+    OCCUPIED signal rather than accepted or converted to VACANT.
     """
 
     if occupancy not in _OCCUPANCIES:
@@ -436,6 +513,19 @@ def assess_evidence_acceptance(
         if target_visibility == VISIBILITY_NOT_VISIBLE:
             acceptance = ACCEPTANCE_EXCLUDED
             reasons.append(REASON_TARGET_NOT_VISIBLE)
+        elif (
+            occlusion_verified
+            and not occluder_unknown
+            and intrusion_3d_ratio == 0.0
+            and visual_overlap_2d_ratio >= 0.05
+        ):
+            # Verified geometry finds no object inside the target volume while
+            # a known neighbour's measured cuboid projects over the bay. The
+            # OCCUPIED answer is then attributable to that neighbour and cannot
+            # prove the target's 3D space is occupied; keep it as an
+            # unresolved signal instead of accepting or rejecting the target.
+            acceptance = ACCEPTANCE_EXCLUDED
+            reasons.append(REASON_UNRESOLVED_OCCUPIED)
         else:
             acceptance = ACCEPTANCE_ACCEPTED
     elif occupancy == INTERNAL_VACANT:
@@ -518,6 +608,10 @@ class TargetOccupancyEvidence:
     independence_group: str = ""
     correlation_note: str = ""
     occlusion_metrics: Optional[Mapping[str, Any]] = None
+    #: Provenance of a directed active observation. Present only on evidence
+    #: acquired to re-observe one specific unresolved OCCUPIED claim; it is
+    #: what allows that claim to be retired (never the image alone).
+    targeted_observation: Optional[Mapping[str, Any]] = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -567,6 +661,10 @@ class TargetOccupancyEvidence:
             self.occlusion_metrics, Mapping
         ):
             raise ValueError("occlusion_metrics must be an object or None")
+        if self.targeted_observation is not None and not isinstance(
+            self.targeted_observation, Mapping
+        ):
+            raise ValueError("targeted_observation must be an object or None")
         target_visibility = self.target_visibility or self.visibility
         if target_visibility not in _VISIBILITIES:
             raise ValueError(f"unknown target_visibility {target_visibility!r}")
@@ -634,6 +732,11 @@ class TargetOccupancyEvidence:
             "quality_score": self.quality_score,
             "independence_group": self.independence_group,
             "correlation_note": self.correlation_note,
+            "targeted_observation": (
+                dict(self.targeted_observation)
+                if self.targeted_observation is not None
+                else None
+            ),
         }
 
 
@@ -667,6 +770,12 @@ class TargetOccupancyAssessment:
     correlated_groups: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     excluded: tuple[Mapping[str, Any], ...] = ()
     duplicate_evidence: tuple[Mapping[str, Any], ...] = ()
+    #: Unresolved OCCUPIED claims retired by a verified directed observation.
+    #: The claim records remain in ``evidence``/``excluded``; these ids only
+    #: stop them from blocking the decision.
+    resolved_occupied_claim_ids: tuple[str, ...] = ()
+    claim_resolutions: tuple[Mapping[str, Any], ...] = ()
+    targeted_resolution_checks: tuple[Mapping[str, Any], ...] = ()
 
     def to_summary(self) -> dict:
         """Compact, Context-safe view of the assessment.
@@ -698,6 +807,12 @@ class TargetOccupancyAssessment:
             "identity_uncertain_ids": list(self.identity_uncertain_ids),
             "quality_issue_ids": list(self.quality_issue_ids),
             "unresolved_occupied_ids": list(self.unresolved_occupied_ids),
+            "resolved_occupied_claim_ids": list(
+                self.resolved_occupied_claim_ids
+            ),
+            "targeted_resolution_checks": [
+                dict(item) for item in self.targeted_resolution_checks
+            ],
             "cross_stage_conflict": self.cross_stage_conflict,
             "cross_view_conflict": self.cross_view_conflict,
             "correlated_groups": {
@@ -770,6 +885,15 @@ class TargetOccupancyAssessment:
             "identity_uncertain_ids": list(self.identity_uncertain_ids),
             "quality_issue_ids": list(self.quality_issue_ids),
             "unresolved_occupied_ids": list(self.unresolved_occupied_ids),
+            "resolved_occupied_claim_ids": list(
+                self.resolved_occupied_claim_ids
+            ),
+            "claim_resolutions": [
+                dict(item) for item in self.claim_resolutions
+            ],
+            "targeted_resolution_checks": [
+                dict(item) for item in self.targeted_resolution_checks
+            ],
             "cross_stage_conflict": self.cross_stage_conflict,
             "cross_view_conflict": self.cross_view_conflict,
             "correlated_groups": {
@@ -885,6 +1009,358 @@ def _visibility_exclusion_reason(
     if evidence.target_visibility == VISIBILITY_PARTIALLY_VISIBLE:
         return REASON_VISUAL_ADJACENCY
     return None
+
+
+def _pose_values(
+    pose: Mapping[str, Any],
+) -> Optional[tuple[float, float, float, float, float]]:
+    try:
+        return (
+            float(pose["x"]),
+            float(pose["y"]),
+            float(pose["z"]),
+            float(pose.get("yaw", 0.0)),
+            float(pose.get("pitch", 0.0)),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _camera_poses_are_independent(
+    first: Mapping[str, Any], second: Mapping[str, Any]
+) -> bool:
+    first_values = _pose_values(first)
+    second_values = _pose_values(second)
+    if first_values is None or second_values is None:
+        return False
+    distance = math.sqrt(
+        sum(
+            (a - b) ** 2
+            for a, b in zip(first_values[:3], second_values[:3])
+        )
+    )
+    yaw_delta = _angle_delta(first_values[3], second_values[3])
+    pitch_delta = abs(first_values[4] - second_values[4])
+    return not (
+        distance <= _INDEPENDENCE_MIN_DISTANCE_M
+        and yaw_delta <= _INDEPENDENCE_MIN_ANGLE_DEG
+        and pitch_delta <= _INDEPENDENCE_MIN_ANGLE_DEG
+    )
+
+
+def _claim_occluder_ids(claim: TargetOccupancyEvidence) -> tuple[int, ...]:
+    metrics = claim.occlusion_metrics or {}
+    ids: set[int] = set()
+    for occluder in metrics.get("occluders") or ():
+        if not isinstance(occluder, Mapping):
+            continue
+        actor_id = occluder.get("actor_id")
+        if type(actor_id) is int and actor_id >= 0:
+            ids.add(actor_id)
+    return tuple(sorted(ids))
+
+
+def _verified_critical_ratio(
+    evidence: TargetOccupancyEvidence,
+) -> Optional[float]:
+    metrics = evidence.occlusion_metrics or {}
+    if metrics.get("verified") is not True:
+        return None
+    value = metrics.get("critical_occluded_ratio")
+    if type(value) not in (int, float) or not math.isfinite(float(value)):
+        return None
+    return float(value)
+
+
+def _targeted_link_proof(
+    claim: TargetOccupancyEvidence,
+    candidate: TargetOccupancyEvidence,
+    *,
+    accepted_ids: set[str],
+    identity_status_by_id: Mapping[str, str],
+    current_frame: int,
+    max_frame_age: int,
+    claim_ratio: float,
+) -> tuple[Optional[dict], dict]:
+    """Validate one directed observation against one unresolved claim.
+
+    Everything is checked from the records themselves: the link, the newer
+    frame, the accepted VACANT verdict, the measured line of sight, the
+    acquired camera pose and the occluder attribution. Any missing or
+    inconsistent item keeps the claim blocking.
+    """
+
+    link = candidate.targeted_observation
+    if not isinstance(link, Mapping):
+        return None, {
+            "reason_codes": [REASON_TARGETED_LINK_MISSING],
+        }
+    if (
+        str(link.get("schema") or "") != TARGETED_LINK_SCHEMA
+        or str(link.get("observation_kind") or "")
+        != TARGETED_OBSERVATION_KIND
+        or candidate.evidence_source != EVIDENCE_SOURCE_ACTIVE_OBSERVATION
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_LINK_INVALID],
+        }
+    if (
+        str(link.get("claim_evidence_id") or "") != claim.evidence_id
+        or str(link.get("target_bay_id") or "") != claim.parking_bay_id
+        or str(link.get("target_slot_node_id") or "") != claim.slot_node_id
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_CLAIM_MISMATCH],
+        }
+    link_frames = (
+        link.get("claim_frame_id"),
+        link.get("actual_frame_id"),
+    )
+    if (
+        type(link_frames[0]) is not int
+        or link_frames[0] != claim.frame_id
+        or type(link_frames[1]) is not int
+        or link_frames[1] != candidate.frame_id
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_CLAIM_MISMATCH],
+        }
+    if str(link.get("selected_view") or "").strip() == "" or str(
+        link.get("plan_id") or ""
+    ).strip() == "":
+        return None, {
+            "reason_codes": [REASON_TARGETED_LINK_INVALID],
+        }
+
+    claim_occluders = set(_claim_occluder_ids(claim))
+    linked_occluders = {
+        int(value)
+        for value in (link.get("occluder_actor_ids") or ())
+        if type(value) is int and value >= 0
+    }
+    if not claim_occluders <= linked_occluders:
+        return None, {
+            "reason_codes": [REASON_TARGETED_OCCLUDER_MISMATCH],
+            "claim_occluder_actor_ids": sorted(claim_occluders),
+            "link_occluder_actor_ids": sorted(linked_occluders),
+        }
+
+    evaluated = link.get("evaluated")
+    evaluated_ratio = (
+        evaluated.get("critical_occluded_ratio")
+        if isinstance(evaluated, Mapping)
+        else None
+    )
+    if (
+        type(evaluated_ratio) not in (int, float)
+        or not math.isfinite(float(evaluated_ratio))
+        or float(evaluated_ratio) > CRITICAL_OCCLUSION_EXCLUDE_RATIO
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_LINK_INVALID],
+        }
+
+    planned_pose = link.get("planned_camera_pose")
+    actual_pose = candidate.camera_pose
+    if not isinstance(planned_pose, Mapping):
+        return None, {
+            "reason_codes": [REASON_TARGETED_POSE_MISMATCH],
+        }
+    planned_values = _pose_values(planned_pose)
+    actual_values = _pose_values(actual_pose)
+    if planned_values is None or actual_values is None:
+        return None, {
+            "reason_codes": [REASON_TARGETED_POSE_MISMATCH],
+        }
+    pose_distance = math.sqrt(
+        sum((a - b) ** 2 for a, b in zip(planned_values[:3], actual_values[:3]))
+    )
+    yaw_gap = _angle_delta(planned_values[3], actual_values[3])
+    pitch_gap = abs(planned_values[4] - actual_values[4])
+    if (
+        pose_distance > TARGETED_POSE_TOLERANCE_M
+        or yaw_gap > TARGETED_POSE_TOLERANCE_DEG
+        or pitch_gap > TARGETED_POSE_TOLERANCE_DEG
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_POSE_MISMATCH],
+            "planned_camera_pose": dict(planned_pose),
+            "actual_camera_pose": dict(actual_pose),
+            "pose_distance_m": round(pose_distance, 4),
+            "yaw_gap_deg": round(yaw_gap, 4),
+            "pitch_gap_deg": round(pitch_gap, 4),
+        }
+
+    if candidate.frame_id <= claim.frame_id:
+        return None, {
+            "reason_codes": [REASON_TARGETED_NOT_NEWER],
+        }
+    if current_frame - candidate.frame_id > max_frame_age:
+        return None, {
+            "reason_codes": [REASON_TARGETED_STALE],
+        }
+    if (
+        candidate.image_sha256 == claim.image_sha256
+        or int(candidate.frame_id) == int(claim.frame_id)
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_DUPLICATE_IMAGE],
+        }
+    if identity_status_by_id.get(candidate.evidence_id) != IDENTITY_CONFIRMED:
+        return None, {
+            "reason_codes": [REASON_TARGETED_IDENTITY_UNCONFIRMED],
+        }
+    if candidate.occupancy != INTERNAL_VACANT:
+        return None, {
+            "reason_codes": [REASON_TARGETED_NOT_VACANT],
+        }
+    if (
+        candidate.target_visibility != VISIBILITY_VISIBLE
+        or candidate.occupancy_observability != OBSERVABILITY_OBSERVABLE
+    ):
+        return None, {
+            "reason_codes": [REASON_TARGETED_NOT_CLEARLY_VISIBLE],
+        }
+    if candidate.evidence_id not in accepted_ids:
+        return None, {
+            "reason_codes": [REASON_TARGETED_NOT_ACCEPTED],
+        }
+    resolver_ratio = _verified_critical_ratio(candidate)
+    if resolver_ratio is None:
+        return None, {
+            "reason_codes": [REASON_TARGETED_OCCLUSION_UNVERIFIED],
+        }
+    if resolver_ratio > CRITICAL_OCCLUSION_EXCLUDE_RATIO:
+        return None, {
+            "reason_codes": [REASON_TARGETED_OCCLUSION_UNVERIFIED],
+            "measured_critical_occluded_ratio": round(resolver_ratio, 6),
+        }
+    if resolver_ratio >= claim_ratio:
+        return None, {
+            "reason_codes": [REASON_TARGETED_OCCLUSION_UNCHANGED],
+            "measured_critical_occluded_ratio": round(resolver_ratio, 6),
+            "claim_critical_occluded_ratio": round(claim_ratio, 6),
+        }
+    if not _camera_poses_are_independent(claim.camera_pose, actual_pose):
+        return None, {
+            "reason_codes": [REASON_TARGETED_NOT_INDEPENDENT],
+        }
+
+    proof = {
+        "claim_evidence_id": claim.evidence_id,
+        "claim_frame_id": claim.frame_id,
+        "claim_critical_occluded_ratio": round(claim_ratio, 6),
+        "resolving_evidence_id": candidate.evidence_id,
+        "resolving_frame_id": candidate.frame_id,
+        "resolving_critical_occluded_ratio": round(resolver_ratio, 6),
+        "resolving_camera_pose": dict(actual_pose),
+        "plan_id": str(link.get("plan_id")),
+        "request_id": str(link.get("request_id") or ""),
+        "selected_view": str(link.get("selected_view")),
+        "occluder_actor_ids": sorted(claim_occluders),
+        "planned_critical_occluded_ratio": round(float(evaluated_ratio), 6),
+        "pose_distance_m": round(pose_distance, 4),
+        "reason_codes": [REASON_TARGETED_RESOLVED],
+    }
+    return proof, {"reason_codes": [REASON_TARGETED_RESOLVED]}
+
+
+def _targeted_claim_resolution(
+    claim: TargetOccupancyEvidence,
+    candidates: Sequence[TargetOccupancyEvidence],
+    *,
+    accepted_ids: set[str],
+    identity_status_by_id: Mapping[str, str],
+    current_frame: int,
+    max_frame_age: int,
+) -> tuple[Optional[dict], list[dict]]:
+    """Try to retire one unresolved OCCUPIED claim with directed evidence."""
+
+    claim_ratio = _verified_critical_ratio(claim)
+    claim_occluders = _claim_occluder_ids(claim)
+    if (
+        REASON_UNRESOLVED_OCCUPIED not in claim.exclusion_reasons
+        or claim.occupancy != INTERNAL_OCCUPIED
+        or claim_ratio is None
+        or claim_ratio <= CRITICAL_OCCLUSION_EXCLUDE_RATIO
+        or not claim_occluders
+    ):
+        return None, [
+            {
+                "claim_evidence_id": claim.evidence_id,
+                "resolvable": False,
+                "reason_codes": [REASON_TARGETED_CLAIM_NOT_OCCLUSION_ATTRIBUTED],
+            }
+        ]
+
+    checks: list[dict] = []
+    proofs: list[tuple[int, dict]] = []
+    for candidate in candidates:
+        link = candidate.targeted_observation
+        if not isinstance(link, Mapping) or str(
+            link.get("claim_evidence_id") or ""
+        ) != claim.evidence_id:
+            continue
+        proof, check = _targeted_link_proof(
+            claim,
+            candidate,
+            accepted_ids=accepted_ids,
+            identity_status_by_id=identity_status_by_id,
+            current_frame=current_frame,
+            max_frame_age=max_frame_age,
+            claim_ratio=claim_ratio,
+        )
+        checks.append(
+            {
+                "claim_evidence_id": claim.evidence_id,
+                "evidence_id": candidate.evidence_id,
+                **check,
+            }
+        )
+        if proof is not None:
+            proofs.append((candidate.frame_id, proof))
+
+    if not proofs:
+        if not checks:
+            checks.append(
+                {
+                    "claim_evidence_id": claim.evidence_id,
+                    "evidence_id": None,
+                    "reason_codes": [REASON_TARGETED_LINK_MISSING],
+                }
+            )
+        return None, checks
+    # A claim that rests on a model OCCUPIED answer is retired only by two
+    # independent directed views; one new picture cannot outvote it.
+    independent_poses: list[Mapping[str, Any]] = []
+    for _, proof in sorted(proofs, key=lambda item: item[0]):
+        pose = proof["resolving_camera_pose"]
+        if all(
+            _camera_poses_are_independent(pose, prior)
+            for prior in independent_poses
+        ):
+            independent_poses.append(pose)
+    if len(independent_poses) < 2:
+        checks.append(
+            {
+                "claim_evidence_id": claim.evidence_id,
+                "evidence_id": None,
+                "reason_codes": [REASON_TARGETED_INSUFFICIENT_VIEWS],
+                "valid_proof_count": len(proofs),
+                "independent_view_count": len(independent_poses),
+            }
+        )
+        return None, checks
+    proofs.sort(key=lambda item: item[0])
+    primary = proofs[-1][1]
+    primary["resolving_evidence_ids"] = [
+        proof["resolving_evidence_id"] for _, proof in proofs
+    ]
+    primary["resolving_frame_ids"] = [
+        proof["resolving_frame_id"] for _, proof in proofs
+    ]
+    primary["independent_view_count"] = len(independent_poses)
+    return primary, checks
 
 
 def assess_target_occupancy(
@@ -1124,6 +1600,27 @@ def assess_target_occupancy(
         and item.evidence_id not in accepted_ids
         and item.evidence_id in excluded_ids
     ]
+    claim_resolutions: list[dict] = []
+    resolution_checks: list[dict] = []
+    remaining_unresolved: list[TargetOccupancyEvidence] = []
+    for claim in unresolved_occupied:
+        proof, checks = _targeted_claim_resolution(
+            claim,
+            unique,
+            accepted_ids=accepted_ids,
+            identity_status_by_id=identity_status_by_id,
+            current_frame=current_frame,
+            max_frame_age=max_frame_age,
+        )
+        resolution_checks.extend(checks)
+        if proof is not None:
+            claim_resolutions.append(proof)
+        else:
+            remaining_unresolved.append(claim)
+    resolved_claim_ids = {
+        item["claim_evidence_id"] for item in claim_resolutions
+    }
+    unresolved_occupied = remaining_unresolved
 
     vacant_groups = {group_assignment[item.evidence_id] for item in accepted_vacant}
     occupied_groups = {group_assignment[item.evidence_id] for item in accepted_occupied}
@@ -1150,8 +1647,13 @@ def assess_target_occupancy(
             ),
         }
 
+    # A retired claim stays in the evidence/excluded records but no longer
+    # counts as live disagreement: the directed observation explained it.
+    conflict_evidence = [
+        item for item in unique if item.evidence_id not in resolved_claim_ids
+    ]
     source_occupancies: dict[str, set[str]] = {}
-    for item in unique:
+    for item in conflict_evidence:
         source_occupancies.setdefault(item.evidence_source, set()).add(
             item.occupancy
         )
@@ -1170,6 +1672,19 @@ def assess_target_occupancy(
             ):
                 cross_stage_conflict = True
                 break
+
+    if claim_resolutions:
+        reasons.append(
+            "unresolved OCCUPIED claim(s) retired by directed observation: "
+            f"{len(claim_resolutions)}"
+        )
+        resolution_by_claim = {
+            item["claim_evidence_id"]: item for item in claim_resolutions
+        }
+        for entry in excluded_entries:
+            proof = resolution_by_claim.get(str(entry.get("evidence_id")))
+            if proof is not None:
+                entry["resolution"] = dict(proof)
 
     if accepted_occupied:
         occupancy = RECOVERY_OCCUPIED
@@ -1271,6 +1786,11 @@ def assess_target_occupancy(
         correlated_groups=correlated_groups,
         excluded=tuple(excluded_entries),
         duplicate_evidence=tuple(duplicate_entries),
+        resolved_occupied_claim_ids=tuple(
+            item["claim_evidence_id"] for item in claim_resolutions
+        ),
+        claim_resolutions=tuple(claim_resolutions),
+        targeted_resolution_checks=tuple(resolution_checks),
     )
 
 

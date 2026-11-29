@@ -54,6 +54,7 @@ __all__ = [
     "verify_refinement",
     "verify_phase_refinement",
     "refinement_phase_improved",
+    "refinement_bias_improved",
     "no_safe_refinement_result",
     "compute_entry_completion_id",
     "authorize_refinement",
@@ -1165,6 +1166,56 @@ def refinement_phase_improved(
             and after.distance_to_center_m > tolerances.target_position_m
         ):
             reasons.append("phase_forward_did_not_reduce_position")
+    return (not reasons, tuple(reasons))
+
+
+def refinement_bias_improved(
+    *,
+    before: RefinementMeasurement,
+    after: RefinementMeasurement,
+    boundary_floor_m: float,
+    bias_distance_m: float,
+    tolerances: Optional[RefinementTolerances] = None,
+) -> tuple[bool, tuple[str, ...]]:
+    """Check one executed forward clearance-bias phase.
+
+    The bias intentionally moves away from the bay centre so the following
+    reverse rotation has room; it is not scored as position improvement. It
+    must keep the same safety envelope and make real forward progress along
+    the planned bias, without worsening heading.
+    """
+
+    if not isinstance(before, RefinementMeasurement) or not isinstance(
+        after, RefinementMeasurement
+    ):
+        raise TypeError("before/after must be RefinementMeasurements")
+    tolerance = tolerances or RefinementTolerances()
+    bias = _finite(bias_distance_m, "bias_distance_m")
+    if bias <= 0.0:
+        raise ValueError("bias_distance_m must be positive")
+    floor = _finite(boundary_floor_m, "boundary_floor_m")
+    reasons: list[str] = []
+    if not after.footprint_inside_bay:
+        reasons.append("phase_footprint_outside_bay")
+    if (
+        after.boundary_clearance_m is None
+        or after.boundary_clearance_m < floor - 1e-9
+    ):
+        reasons.append("phase_boundary_clearance_below_floor")
+    if (
+        after.obstacle_clearance_m is not None
+        and after.obstacle_clearance_m < tolerance.target_obstacle_clearance_m
+    ):
+        reasons.append("phase_obstacle_clearance")
+    if not after.stopped or after.speed_mps >= tolerance.stop_speed_mps:
+        reasons.append("phase_not_stopped")
+    if after.collision_count:
+        reasons.append("phase_collision")
+    if abs(after.heading_error_deg) > abs(before.heading_error_deg) + 0.5:
+        reasons.append("phase_bias_heading_worsened")
+    moved = math.hypot(after.x - before.x, after.y - before.y)
+    if moved < 0.5 * bias:
+        reasons.append("phase_bias_did_not_progress")
     return (not reasons, tuple(reasons))
 
 

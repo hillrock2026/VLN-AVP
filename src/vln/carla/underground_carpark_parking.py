@@ -72,6 +72,8 @@ __all__ = [
     "BAY11_TURN_XY",
     "BAY11_SLOT_XY",
     "BAY11_ARC_RADIUS_M",
+    "BAY11_ARC_POINTS",
+    "BAY11_ARC_START_XY",
     "underground_carpark_parking_graph",
 ]
 
@@ -155,6 +157,11 @@ _BAY11_ARC_POINTS = tuple(
 )
 BAY11_TURN_XY = (_BAY11_CENTRE_X, BAY11_SLOT_XY[1])
 _BAY11_ENTRY_POINTS = ((_W7.x, _W7.y),) + _BAY11_ARC_POINTS
+#: The validated bay-11 arc. The first point is the measured aisle tangent;
+#: the last point is the westbound arc exit ``BAY11_TURN_XY``. The straight
+#: from that exit to ``BAY11_SLOT_XY`` is the second validated edge.
+BAY11_ARC_POINTS = _BAY11_ARC_POINTS
+BAY11_ARC_START_XY = _BAY11_ARC_POINTS[0]
 _BAY11_SLOT_POINTS = (BAY11_TURN_XY, BAY11_SLOT_XY)
 _PARKING_ARC_POINTS = build_forward_right_arc(
     PARKING_ENTRY_XY[0],

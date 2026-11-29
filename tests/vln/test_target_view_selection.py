@@ -14,6 +14,7 @@ from vln.carla.target_view_selection import (
     evaluate_candidate,
     select_recovery_views,
     select_recovery_views_from_ego,
+    select_verification_views_from_ego,
 )
 
 EAST_EGO = EgoPose2D(-3.9847, -17.1479, -91.2341)
@@ -371,3 +372,71 @@ def test_left_side_and_existing_left_offsets_are_independent_at_same_heading() -
     assert distance > 0.5
     assert _poses_are_independent(left_pose, existing_pose) is True
 
+
+
+REAL03_EGO = EgoPose2D(-5.1375, -12.1246, -91.0306)
+REAL03_EGO_Z = 5.7854
+REAL03_FLOOR_Z = 5.78
+REAL03_EGO_PITCH = 0.2269
+REAL03_EGO_ROLL = -0.0358
+
+
+def _real03_occluders() -> tuple[OccluderBox, OccluderBox]:
+    # CAP-12-03-05-03A real-03: the ego at the bay11 approach stop and the
+    # parked bay03 vehicle five metres away in the neighbouring row.
+    return (
+        OccluderBox.from_pose(
+            actor_id=1257,
+            role_name="vln_cap07a_parked_bay03",
+            type_id="vehicle.dodge.charger",
+            center=(-9.4923, -21.14, 6.5475),
+            yaw_deg=180.0,
+            half_extents=(2.503, 0.9405, 0.7702),
+            distance_m=5.0,
+        ),
+        OccluderBox.from_pose(
+            actor_id=1256,
+            role_name="vln_ego_01e",
+            type_id="vehicle.dodge.charger",
+            center=(-5.1372, -12.1164, 6.5489),
+            yaw_deg=-91.03,
+            half_extents=(2.503, 0.9405, 0.7702),
+            distance_m=5.935,
+        ),
+    )
+
+
+def _real03_select(*, allow_mouth_views: bool):
+    return select_verification_views_from_ego(
+        ego=REAL03_EGO,
+        entity=bay_entity("bay11"),
+        ego_z=REAL03_EGO_Z,
+        floor_z=REAL03_FLOOR_Z,
+        width=WIDTH,
+        height=HEIGHT,
+        occluders=_real03_occluders(),
+        ego_pitch=REAL03_EGO_PITCH,
+        ego_roll=REAL03_EGO_ROLL,
+        max_views=3,
+        edge_margin_px=2.0,
+        critical_limit=0.10,
+        allow_mouth_views=allow_mouth_views,
+    )
+
+
+def test_mouth_escalation_is_opt_in_and_keeps_the_attached_view_rule() -> None:
+    default_selected, _, _ = _real03_select(allow_mouth_views=False)
+    assert default_selected
+    for item in default_selected:
+        assert item.candidate.offset[0] <= 0.0
+        assert abs(item.candidate.offset[1]) <= 6.0
+
+    mouth_selected, _, coverage = _real03_select(allow_mouth_views=True)
+    assert coverage["used"] is True
+    axial = [item for item in mouth_selected if item.candidate.offset[0] > 0.0]
+    assert axial, "the bay-mouth escalation must supply an axial row view"
+    for item in axial:
+        assert item.eligible is True
+        assert item.reasons == ()
+        assert item.projected.all_in_frame is True
+        assert item.critical_occluded_ratio < 0.10

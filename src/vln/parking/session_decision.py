@@ -34,6 +34,8 @@ from vln.vlm.verification_prompt import (
 
 __all__ = [
     "AUTONOMOUS_VALET_PARKING",
+    "TASK_TARGET_SELECTIONS",
+    "TASK_ENTRY_SIDES",
     "TaskUnderstandingAction",
     "TaskUnderstanding",
     "TaskUnderstandingParseError",
@@ -56,6 +58,19 @@ __all__ = [
 ]
 
 AUTONOMOUS_VALET_PARKING = "AUTONOMOUS_VALET_PARKING"
+
+#: Task-intent vocabulary; values match ``vln.parking.goal_understanding``
+#: without importing it (that module imports this one).
+TASK_TARGET_SELECTIONS = frozenset(
+    {
+        "explicit_bay",
+        "any_available",
+        "nearest_available",
+        "constraints",
+        "unspecified",
+    }
+)
+TASK_ENTRY_SIDES = frozenset({"LEFT", "RIGHT", "FRONT", "BACK", "UNKNOWN", ""})
 
 _FIELD_LINE_TEMPLATE = r"^[ \t>*`#\-\u2022]*{field}[ \t>*`]*[:：][ \t]*(.*?)[ \t]*$"
 _VALUE_STRIP = "`*\"'。 "
@@ -98,6 +113,39 @@ def _required_value(
     return value
 
 
+def _optional_value(
+    raw_text: str,
+    field: str,
+    error_cls=None,
+) -> str:
+    """Return one optional field value, or an empty string when absent."""
+
+    if error_cls is None:
+        error_cls = GoalUnderstandingParseError
+    values = _field_values(raw_text, field)
+    if not values:
+        return ""
+    if len(values) > 1:
+        raise error_cls(f"duplicate field {field!r}: the answer is ambiguous")
+    return values[0]
+
+
+def _optional_list(
+    raw_text: str,
+    field: str,
+    error_cls=None,
+) -> tuple[str, ...]:
+    value = _optional_value(raw_text, field, error_cls)
+    if not value:
+        return ()
+    items = [
+        item.strip()
+        for item in re.split(r"[;；]", value)
+        if item.strip()
+    ]
+    return tuple(dict.fromkeys(items))
+
+
 class TaskUnderstandingAction:
     START_TASK = "START_TASK"
     REQUEST_OBSERVATION = "REQUEST_OBSERVATION"
@@ -116,6 +164,14 @@ class TaskUnderstanding:
     decision: str
     evidence: str
     raw_text: str
+    target_selection: str = ""
+    target_bay_id: str = ""
+    floor_requirement: str = ""
+    preferred_entry_side: str = ""
+    area_intent: str = ""
+    required_evidence: tuple[str, ...] = ()
+    confirmed: tuple[str, ...] = ()
+    unconfirmed: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.task_type != AUTONOMOUS_VALET_PARKING:
@@ -126,6 +182,27 @@ class TaskUnderstanding:
             raise TaskUnderstandingParseError(
                 f"unsupported task decision {self.decision!r}"
             )
+        if (
+            self.target_selection
+            and self.target_selection not in TASK_TARGET_SELECTIONS
+        ):
+            raise TaskUnderstandingParseError(
+                f"unsupported target selection {self.target_selection!r}"
+            )
+        if self.preferred_entry_side not in TASK_ENTRY_SIDES:
+            raise TaskUnderstandingParseError(
+                f"unsupported entry side {self.preferred_entry_side!r}"
+            )
+        for name in (
+            "target_bay_id",
+            "floor_requirement",
+            "area_intent",
+        ):
+            value = getattr(self, name)
+            if value != "" and not value.strip():
+                raise TaskUnderstandingParseError(
+                    f"{name} must be blank or non-blank text"
+                )
 
     def to_metadata(self) -> dict:
         return {
@@ -133,6 +210,14 @@ class TaskUnderstanding:
             "constraints": self.constraints,
             "decision": self.decision,
             "evidence": self.evidence,
+            "target_selection": self.target_selection,
+            "target_bay_id": self.target_bay_id,
+            "floor_requirement": self.floor_requirement,
+            "preferred_entry_side": self.preferred_entry_side,
+            "area_intent": self.area_intent,
+            "required_evidence": list(self.required_evidence),
+            "confirmed": list(self.confirmed),
+            "unconfirmed": list(self.unconfirmed),
             "raw_text": self.raw_text,
         }
 
@@ -206,12 +291,54 @@ def parse_task_understanding(raw_text: str) -> TaskUnderstanding:
     evidence = evidence_values[0]
     if evidence == "":
         raise TaskUnderstandingParseError("field 'Evidence' is empty")
+
+    target_selection = _optional_value(
+        raw_text, "TargetSelection", TaskUnderstandingParseError
+    )
+    if target_selection and target_selection not in TASK_TARGET_SELECTIONS:
+        raise TaskUnderstandingParseError(
+            f"unsupported TargetSelection {target_selection!r}"
+        )
+    target_bay_id = _optional_value(
+        raw_text, "TargetBayId", TaskUnderstandingParseError
+    )
+    if target_bay_id.upper() in ("NONE", "UNKNOWN"):
+        target_bay_id = ""
+    floor_requirement = _optional_value(
+        raw_text, "FloorRequirement", TaskUnderstandingParseError
+    )
+    if floor_requirement.upper() in ("NONE", "ANY"):
+        floor_requirement = ""
+    preferred_entry_side = _optional_value(
+        raw_text, "PreferredEntrySide", TaskUnderstandingParseError
+    )
+    if preferred_entry_side.upper() == "NONE":
+        preferred_entry_side = ""
+    else:
+        preferred_entry_side = preferred_entry_side.upper()
+    area_intent = _optional_value(
+        raw_text, "AreaIntent", TaskUnderstandingParseError
+    )
     return TaskUnderstanding(
         task_type=task_type,
         constraints=constraints,
         decision=decision,
         evidence=evidence,
         raw_text=raw_text,
+        target_selection=target_selection,
+        target_bay_id=target_bay_id,
+        floor_requirement=floor_requirement,
+        preferred_entry_side=preferred_entry_side,
+        area_intent=area_intent,
+        required_evidence=_optional_list(
+            raw_text, "RequiredEvidence", TaskUnderstandingParseError
+        ),
+        confirmed=_optional_list(
+            raw_text, "Confirmed", TaskUnderstandingParseError
+        ),
+        unconfirmed=_optional_list(
+            raw_text, "Unconfirmed", TaskUnderstandingParseError
+        ),
     )
 
 
