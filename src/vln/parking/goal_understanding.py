@@ -445,6 +445,16 @@ _ZH_CONSTRAINTS_RE = re.compile(
     _ZH_PARK_PREFIX + r"(?P<modifiers>.*?)车位"
 )
 
+# A floor qualifier ("L5.785 层", "B1", "3层") is not a side/occupancy/landmark
+# modifier. It is parsed into the explicit floor constraint separately; for the
+# deterministic side/occupancy/landmark goal it is removed before the audited
+# modifier check so a legal floor wording cannot fall back as unsupported.
+_ZH_FLOOR_MODIFIER_RE = re.compile(
+    r"(?:[Ll]\s*-?\s*\d+(?:\.\d+)?|[Bb]\s*-?\s*\d+"
+    r"|\d+(?:\.\d+)?\s*(?:层|樓|楼)"
+    r"|地下一层|地下二层|负一层|负1层|负二层|负2层)\s*(?:层|樓|楼)?"
+)
+
 #: Only these Chinese modifiers may appear between the parking verb and
 #: ``车位``.  Anything else is outside the audited grammar and falls back.
 _ZH_MODIFIER_TOKENS = tuple(
@@ -878,7 +888,7 @@ def _parse_deterministic_goal_impl(raw: str) -> DeterministicGoalParse:
     zh_match = _ZH_CONSTRAINTS_RE.fullmatch(compact)
     if zh_match is not None:
         modifiers = zh_match.group("modifiers")
-        remaining = modifiers
+        remaining = _ZH_FLOOR_MODIFIER_RE.sub("", modifiers)
         for token in _ZH_MODIFIER_TOKENS:
             remaining = remaining.replace(token, "")
         if remaining:

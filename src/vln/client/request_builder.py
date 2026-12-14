@@ -21,10 +21,13 @@ The bridge owns no idempotency, deduplication, retry or exactly-once claim;
 
 from __future__ import annotations
 
+import json
+from typing import Mapping
+
 from vln.intent import AgentIntent
 from vln.ipc.envelope import Request
 
-__all__ = ["build_request"]
+__all__ = ["build_request", "build_experimental_request"]
 
 
 def build_request(
@@ -57,6 +60,53 @@ def build_request(
         request_id=request_id,
         capability_id=intent.action,
         payload=intent.to_payload(),
+        session_id=session_id,
+        expected_context_revision=expected_context_revision,
+        domain=domain,
+    )
+
+
+def build_experimental_request(
+    intent: AgentIntent,
+    *,
+    request_id: str,
+    experimental_authorization: Mapping[str, object],
+    session_id: str,
+    expected_context_revision: int,
+    domain: dict | None = None,
+) -> Request:
+    """Map a validated intent plus a signed experiment envelope to IPC v2.
+
+    The envelope is produced by
+    :func:`vln.carla.steering_experiment_runtime.build_experiment_envelope` and
+    is serialized verbatim into the AgentIntent v2 payload. The Kernel signs
+    the resulting payload string; this builder performs no signing and never
+    invents experiment fields.
+    """
+
+    if not isinstance(intent, AgentIntent):
+        raise TypeError(
+            "build_experimental_request expects a validated AgentIntent, "
+            f"got {type(intent).__name__}"
+        )
+    if not isinstance(experimental_authorization, Mapping):
+        raise TypeError("experimental_authorization must be a mapping")
+    if type(session_id) is not str or session_id.strip() == "":
+        raise ValueError("session_id must be a non-blank string")
+    if type(expected_context_revision) is not int or expected_context_revision < 0:
+        raise ValueError("expected_context_revision must be a non-negative int")
+
+    payload_object = {
+        "contract_version": "2",
+        "intent_id": intent.intent_id,
+        "action": intent.action,
+        "target": intent.target.to_object(),
+        "experimental_authorization": dict(experimental_authorization),
+    }
+    return Request(
+        request_id=request_id,
+        capability_id=intent.action,
+        payload=json.dumps(payload_object, separators=(",", ":")),
         session_id=session_id,
         expected_context_revision=expected_context_revision,
         domain=domain,

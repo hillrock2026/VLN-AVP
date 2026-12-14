@@ -27,7 +27,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from vln.nav.binding_recovery import (
     ACCEPTANCE_ACCEPTED,
@@ -59,7 +59,10 @@ __all__ = [
     "approach_state_from_result",
     "observations_still_needed",
     "verify_target",
+    "verification_continuation_decision",
     "authorize_entry",
+    "post_alignment_reobservation_reasons",
+    "reobservation_frame_evidence",
     "refusal_authorization",
     "authorization_is_usable",
     "require_entry_authorization",
@@ -1093,6 +1096,63 @@ def verify_target(
     )
 
 
+def verification_continuation_decision(
+    verification: TargetVerificationResult,
+    actions: Sequence[Mapping[str, Any]],
+) -> tuple[bool, str]:
+    """Whether a verification attempt may authorize continuation.
+
+    The authoritative aggregate is ``TargetVerificationResult``. A model
+    action on an invalid/occluded view (for example
+    ``continue_session=false`` because that single view was occluded) does not
+    veto a confirmed aggregate built from enough independent valid views. A
+    genuine safety/identity contradiction, an explicit action safe-stop, or an
+    aggregate that is not a confirmed two-view verdict still stops.
+    """
+
+    if not isinstance(verification, TargetVerificationResult):
+        raise TypeError("verification must be a TargetVerificationResult")
+    for action in actions:
+        if not isinstance(action, Mapping):
+            raise TypeError("actions must contain mappings")
+        if action.get("safe_stop") is True:
+            return False, "action_safe_stop"
+
+    if verification.stage != AutonomousParkingStage.TARGET_CONFIRMED:
+        if verification.conflict:
+            return False, "aggregate_conflict"
+        return False, f"aggregate_{verification.stage}"
+
+    if verification.conflict:
+        return False, "aggregate_conflict"
+    if not (
+        verification.target_confirmed
+        and verification.evidence_sufficient
+        and verification.identity_verified
+        and verification.occupancy_verified
+    ):
+        return False, "aggregate_not_authoritative"
+
+    for action in actions:
+        checks = action.get("checks")
+        checks = checks if isinstance(checks, Mapping) else {}
+        # An invalid/occluded view is not positive evidence and must not veto.
+        # A *valid* action whose own checks contradict the aggregate is a
+        # genuine conflict and still stops.
+        if action.get("valid") is True and any(
+            checks.get(name) is False
+            for name in (
+                "bay_identity_matches",
+                "occupancy_vacant",
+                "boundary_clear",
+                "not_occluded",
+                "evidence_sufficient",
+            )
+        ):
+            return False, "action_valid_checks_conflict"
+    return True, "aggregate_target_confirmed"
+
+
 def _authorization_id(
     *,
     task_id: str,
@@ -1186,6 +1246,89 @@ def authorize_entry(
     )
 
 
+def reobservation_frame_evidence(
+    attempts: Sequence[Mapping[str, Any]],
+) -> tuple[tuple[int, ...], tuple[str, ...]]:
+    """Collect measured frames and observation ids from verification attempts.
+
+    A verification attempt record keeps ``views`` as view-name strings; the
+    measured frame, observation id and request status live in the paired
+    ``requests`` records. Reading ``views`` as mappings crashed the mandatory
+    post-Alignment reobservation after a successful TARGET_CONFIRMED verdict.
+    """
+
+    frames: list[int] = []
+    observation_ids: list[str] = []
+    for attempt in attempts or ():
+        if not isinstance(attempt, Mapping):
+            continue
+        for request in attempt.get("requests") or ():
+            if not isinstance(request, Mapping):
+                continue
+            frame_id = request.get("frame_id")
+            if isinstance(frame_id, int) and not isinstance(frame_id, bool):
+                if frame_id not in frames:
+                    frames.append(frame_id)
+            observation_id = request.get("observation_id")
+            if isinstance(observation_id, str) and observation_id:
+                observation_ids.append(observation_id)
+    return tuple(frames), tuple(dict.fromkeys(observation_ids))
+
+
+def post_alignment_reobservation_reasons(
+    *,
+    verification: Optional[TargetVerificationResult],
+    frame_ids: Sequence[int],
+    alignment_final_frame: Optional[int],
+    bay_id: str,
+    slot_node_id: str,
+    authorization: Optional[EntryAuthorization] = None,
+) -> tuple[str, ...]:
+    """Fail-closed checks for the mandatory post-Alignment reobservation.
+
+    The evidence frames must be newer than the Alignment final frame, the
+    grounded target must match the bound target, and Entry must be authorized
+    from the fresh verdict. Missing or stale evidence is never accepted.
+    """
+
+    reasons: list[str] = []
+    if verification is None:
+        reasons.append("post_alignment_verification_missing")
+    else:
+        if verification.stage != AutonomousParkingStage.TARGET_CONFIRMED:
+            reasons.append(
+                f"post_alignment_verification_stage:{verification.stage}"
+            )
+        if verification.conflict:
+            reasons.append("post_alignment_occupancy_conflict")
+        if verification.bay_id != bay_id or (
+            verification.slot_node_id != slot_node_id
+        ):
+            reasons.append("post_alignment_target_identity_mismatch")
+    frames = tuple(
+        int(value)
+        for value in frame_ids
+        if isinstance(value, int) and not isinstance(value, bool)
+    )
+    if not frames:
+        reasons.append("post_alignment_no_fresh_frame")
+    elif alignment_final_frame is not None and any(
+        frame_id <= int(alignment_final_frame) for frame_id in frames
+    ):
+        reasons.append(
+            "post_alignment_frame_not_after_alignment:"
+            f"{min(frames)}<={int(alignment_final_frame)}"
+        )
+    if authorization is None:
+        reasons.append("post_alignment_entry_authorization_missing")
+    elif authorization.decision != "ENTRY_AUTHORIZED":
+        reasons.append(
+            "post_alignment_entry_authorization:"
+            f"{authorization.decision}"
+        )
+    return tuple(dict.fromkeys(reasons))
+
+
 def refusal_authorization(
     approach: ApproachState,
     decision: str,
@@ -1200,7 +1343,7 @@ def refusal_authorization(
         AutonomousParkingStage.REJECTED,
         AutonomousParkingStage.SAFE_STOP,
     ):
-        raise ValueError(f"refusal decision must be UNVERIFIED/REJECTED/SAFE_STOP")
+        raise ValueError("refusal decision must be UNVERIFIED/REJECTED/SAFE_STOP")
     verification = TargetVerificationResult(
         stage=decision,
         task_id=approach.task_id,

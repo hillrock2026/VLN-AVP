@@ -1,0 +1,31 @@
+{
+  "scenario_id": "ab03_08_02a_w7_ahead",
+  "description": "AB-03-08-02A grounding-ready W7 scene. Same validated w7 spawn and registered bay03/park_slot pair as cap12_w7_yaw90, with the instruction phrased as ahead (the measured bay03 bearing is inside both the binding 30 deg and grounding 45 deg ahead cones). The instruction names no bay; AB-03 grounding still selects the target from the live scene and the runner asserts it matches this registered pair. The parked bay11 vehicle is placed 1.5 m west of the bay centre so it still occupies bay11 but no longer projects into the bay03 ROI in the low binding view. No endpoint, connector or entry direction is configured.",
+  "start_node": "w7",
+  "start_previous_node": "w6",
+  "start_yaw_deg": -90.0,
+  "spawn": {
+    "x": -4.2,
+    "y": -11.7,
+    "z": 6.7,
+    "yaw_deg": -90.0
+  },
+  "target_bay": "bay03",
+  "target_slot_node": "park_slot",
+  "parked_obstacle_bay": "bay11",
+  "parked_obstacle_offset_m": [-1.5, 0.0],
+  "instruction": "请将车辆停入前方靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w7",
+    "w8",
+    "park_entry",
+    "park_slot"
+  ],
+  "success_conditions": [
+    "PARKING_COMPLETED",
+    "FinalParkingVerifier 30/30",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

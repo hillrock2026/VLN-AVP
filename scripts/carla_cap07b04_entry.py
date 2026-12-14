@@ -48,13 +48,52 @@ import carla  # noqa: E402
 
 import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
-from vln.carla.entry_control import entry_segment_command  # noqa: E402
+from vln.carla import steering_telemetry  # noqa: E402
+from vln.carla.steering_experiment_runtime import (  # noqa: E402
+    production_experiment_from_permit,
+    schedule_digest as experiment_schedule_digest,
+    spec_digest as experiment_spec_digest,
+)
+from vln.carla.entry_control import (  # noqa: E402
+    ENTRY_SPEED_CAP_MPS,
+    entry_segment_command,
+)
+from vln.carla.experiment_integration import (  # noqa: E402
+    EXPERIMENT_MAX_SEGMENTS,
+    ExperimentIntegrationError,
+    effective_speed_cap,
+    validate_experiment_budget,
+    validate_schedule_for_segment,
+)
+from vln.carla.parking_control import (  # noqa: E402
+    PARKING_CROSS_TRACK_GAIN,
+    PARKING_FEEDFORWARD_GAIN,
+    PARKING_HEADING_GAIN,
+    PARKING_LOOKAHEAD_GAIN,
+)
+from vln.carla.entry_reachability import (  # noqa: E402
+    DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+    SteeringEvidenceExpectation,
+    closed_loop_evidence_from_analysis,
+)
+from vln.carla.entry_maneuvers import (  # noqa: E402
+    find_executable_entry_staging_pose,
+)
+from vln.carla import steering_response_analysis  # noqa: E402
 from vln.carla.entry_route import route_geometry_audit  # noqa: E402
+from vln.carla.entry_scene import (  # noqa: E402
+    ENTRY_ROUTE_SELECTORS,
+    select_profile_entry_route,
+)
+from vln.carla.bay_boundary import (  # noqa: E402
+    entry_bay_boundary_for_route,
+    evaluate_entry_boundary_guard,
+    evaluate_footprint_wall_penetration,
+)
 from vln.carla.entry_terminal import (  # noqa: E402
     BoundaryFloorGuard,
     TerminalPhase,
     boundary_floor_guard,
-    footprint_bay_penetration_m,
     terminal_correction_config_for_bay,
     terminal_footprint_in_buffer,
     terminal_phase_command,
@@ -64,6 +103,10 @@ from vln.carla.entry_terminal import (  # noqa: E402
 )
 from vln.carla.target_profiles import require_target_profile  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
+from vln.carla.authorization import (  # noqa: E402
+    load_authorization_config_from_env,
+    optional_authorization_config_from_env,
+)
 from vln.carla.parking_geometry import (  # noqa: E402
     footprint_clearance,
     footprint_polygon_clearance,
@@ -73,9 +116,20 @@ from vln.carla.parking_verdict import (  # noqa: E402
     PARKING_FOOTPRINT,
 )
 from vln.carla.route_control import (  # noqa: E402
+    MAX_STEER_EFF,
+    STEER_COMMAND_LIMIT,
+    WHEELBASE,
     cumulative_lengths,
     point_at_s,
     project_to_path,
+)
+from vln.carla.experiment_driver import (  # noqa: E402
+    DriverExperiment,
+    ExperimentDriverError,
+    build_driver_request,
+    capture_driver_configuration,
+    load_driver_experiment,
+    register_driver_permit,
 )
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
 from vln.client import HostClient, build_request  # noqa: E402
@@ -98,6 +152,13 @@ from vln.parking.entry import (  # noqa: E402
     revoke_entry_authorization,
     verify_entry,
 )
+from vln.parking.entry_restaging import (  # noqa: E402
+    ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG,
+    ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M,
+    ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M,
+    ENTRY_STAGING_SEARCH_MAX_POSES,
+    ENTRY_STAGING_SEARCH_MAX_SELECTOR_INVOCATIONS,
+)
 
 TASK_ID = "cap07b-04"
 SKILL_ID = "vln.parking.entry"
@@ -112,6 +173,22 @@ EGO_ROLE = "vln_cap07b04_ego"
 COLLISION_ROLE = "vln_cap07b04_collision"
 FIXED_DT = 0.05
 STOP_SPEED_MPS = 0.05
+# Recorded once per authorized execution as CONFIGURATION_ONLY provenance for
+# the shared command law. These are the production source constants, not
+# measured vehicle responses.
+ENTRY_CONTROLLER_PARAMETERS = {
+    "law": "entry_segment_command -> parking_track_command",
+    "wheelbase_m": WHEELBASE,
+    "max_steer_eff_rad": MAX_STEER_EFF,
+    "max_steer_eff_deg": round(math.degrees(MAX_STEER_EFF), 4),
+    "steer_command_limit": STEER_COMMAND_LIMIT,
+    "parking_lookahead_gain": PARKING_LOOKAHEAD_GAIN,
+    "parking_feedforward_gain": PARKING_FEEDFORWARD_GAIN,
+    "parking_cross_track_gain": PARKING_CROSS_TRACK_GAIN,
+    "parking_heading_gain": PARKING_HEADING_GAIN,
+    "entry_speed_cap_mps": ENTRY_SPEED_CAP_MPS,
+    "source": "vln.carla.entry_control / vln.carla.parking_control constants",
+}
 DEFAULT_KERNEL_HOST = (
     "/home/gaosong/workspace/Agentic_Program/m1-vln-carla-02-build/kernel_host"
 )
@@ -121,9 +198,11 @@ SAFETY_RAY_Z_OFFSET = 0.35
 PARKING_STOP_DISTANCE_M = 1.0
 PARKING_STATIC_CLEARANCE_M = 0.20
 # The entry opening is intentionally crossed, so a footprint outside the bay
-# is normal before the reference point enters. On the final leg the bounded
-# terminal correction can recover the 0.695 m exit measured in full-joint-02;
-# stop before a further excursion leaves that correction envelope.
+# is normal before the reference point enters. The depth is measured only
+# against the bay's wall edges (the authorised opening edges are excluded by
+# vln.carla.bay_boundary); on the final leg the bounded terminal correction can
+# recover the 0.695 m exit measured in full-joint-02, so stop before a further
+# excursion leaves that correction envelope.
 ENTRY_BAY_PENETRATION_LIMIT_M = 0.75
 ENTRY_BAY_PENETRATION_LOOKAHEAD_M = 0.30
 
@@ -182,6 +261,93 @@ def _settings_dict(settings) -> dict:
         "substepping": settings.substepping,
         "max_substeps": settings.max_substeps,
         "max_substep_delta_time": settings.max_substep_delta_time,
+    }
+
+
+def _experiment_from_permit(permit):
+    """Return a runtime built from a Kernel-verified experiment permit, or None.
+
+    The bridge attaches ``permit.authorization`` only after verifying the
+    Kernel HMAC over the exact raw payload and matching the four experiment
+    fields, session and context revision. ``production_experiment_from_permit``
+    then rebuilds the binding from the trusted driver context and applies the
+    existing authorization gate. A v1 permit (or a forged/plain object) yields
+    None; it never enables experiment mode locally.
+    """
+    return production_experiment_from_permit(permit)
+
+
+def _telemetry_abort_stop(
+    health, *, stop_confirmed: bool, confirmation_source: str
+) -> dict:
+    """Describe the three separate experiment-abort/safety-stop events."""
+
+    return {
+        "schedule_aborted": True,
+        "abort_reason": "experiment_telemetry_unhealthy",
+        "safety_stop_requested": True,
+        "safety_stop_mechanism": (
+            "existing production handler brake control plus its bounded tick "
+            "stop loop; no Kernel bypass and no new controller"
+        ),
+        "stop_confirmed": bool(stop_confirmed),
+        "stop_status": "STOP_CONFIRMED" if stop_confirmed else "STOP_UNCONFIRMED",
+        "stop_confirmation_source": confirmation_source,
+        "telemetry_health": health,
+    }
+
+
+def _entry_budget_for_run(
+    *,
+    max_segments,
+    route_max_segments=None,
+    experiment: bool,
+) -> EntryBudget:
+    """Build the Entry budget with planning and execution limits separated.
+
+    ``max_segments`` is the legacy single limit and still bounds both stages
+    in an ordinary production run. In experiment mode it is only the legacy
+    fallback: the complete route is planned with the production route budget
+    (or the explicit ``--route-max-segments``) and execution is pinned to one
+    segment. This prevents an experiment execution cap from truncating a legal
+    two-segment route at planning time.
+    """
+
+    if type(max_segments) is not int or max_segments < 1:
+        raise ValueError("max_segments must be a positive int")
+    if route_max_segments is not None and (
+        type(route_max_segments) is not int or route_max_segments < 1
+    ):
+        raise ValueError("route_max_segments must be a positive int or None")
+    if route_max_segments is not None:
+        route_limit = route_max_segments
+    elif experiment:
+        route_limit = EntryBudget().max_segments
+    else:
+        route_limit = max_segments
+    kwargs = {
+        "max_segments": max_segments,
+        "route_max_segments": route_limit,
+    }
+    if experiment:
+        kwargs["experiment_max_segments"] = EXPERIMENT_MAX_SEGMENTS
+    return EntryBudget(**kwargs)
+
+
+def _experiment_execution_boundary(route, progress_s: float, budget) -> dict:
+    """Record the executed remainder after an experiment reaches its cap."""
+
+    return {
+        "route_max_segments": budget.effective_route_max_segments,
+        "experiment_max_segments": budget.effective_execution_max_segments,
+        "segments_planned": len(route.segments),
+        "segments_executed": budget.segments_used,
+        "segments_remaining": max(0, len(route.segments) - budget.segments_used),
+        "route_length_m": round(float(route.length_m), 4),
+        "route_progress_s": round(float(progress_s), 4),
+        "remaining_route_m": round(
+            max(0.0, float(route.length_m) - float(progress_s)), 4
+        ),
     }
 
 
@@ -466,17 +632,105 @@ def _drive_entry_segment(
     budget: EntryBudget,
     baseline_collisions: int,
     collision_events: list[dict],
+    experiment=None,
+    association_context: dict | None = None,
 ) -> dict:
     pre = _state(session, ego)
+    if experiment is not None and not experiment.executable:
+        # Fail closed before any command. Production never passes an experiment
+        # object until the authorization contract can bind one (see
+        # _experiment_from_permit).
+        ego.apply_control(
+            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+        )
+        return {
+            "status": "failed",
+            "stop_reason": "experiment_authorization_blocked",
+            "error": {
+                "type": "ExperimentAuthorizationError",
+                "message": "experiment runtime is not authorized",
+            },
+            "safety_stop": True,
+            "phase_success": False,
+            "pre_state": {"x": pre["x"], "y": pre["y"], "speed": pre["speed"]},
+            "post_state": {"x": pre["x"], "y": pre["y"], "speed": pre["speed"]},
+            "stopped": False,
+            "moved_m": 0.0,
+            "travelled_m": 0.0,
+            "records": [],
+        }
+    execution_limit = int(budget.effective_execution_max_segments)
+    if experiment is not None and (
+        int(segment.index) > execution_limit
+        or budget.segments_used >= execution_limit
+    ):
+        # Execution boundary, enforced at the handler as well as the caller.
+        # A planned route may contain more segments than this run may execute.
+        ego.apply_control(
+            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+        )
+        return {
+            "status": "failed",
+            "stop_reason": "experiment_segment_budget_reached",
+            "error": {
+                "type": "ExperimentExecutionBudgetError",
+                "message": (
+                    f"segment {segment.index} is outside the experiment "
+                    f"execution budget of {execution_limit} segment(s)"
+                ),
+            },
+            "safety_stop": True,
+            "phase_success": False,
+            "pre_state": {"x": pre["x"], "y": pre["y"], "speed": pre["speed"]},
+            "post_state": {"x": pre["x"], "y": pre["y"], "speed": pre["speed"]},
+            "stopped": False,
+            "moved_m": 0.0,
+            "travelled_m": 0.0,
+            "records": [],
+        }
+    experiment_budget = None
+    if experiment is not None:
+        try:
+            experiment_budget = validate_schedule_for_segment(
+                experiment.spec, segment=segment, budget=budget
+            )
+        except ExperimentIntegrationError as error:
+            ego.apply_control(
+                carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+            )
+            return {
+                "status": "failed",
+                "stop_reason": "experiment_segment_budget_rejected",
+                "error": {
+                    "type": type(error).__name__,
+                    "message": str(error),
+                },
+                "safety_stop": True,
+                "phase_success": False,
+                "pre_state": {"x": pre["x"], "y": pre["y"], "speed": pre["speed"]},
+                "post_state": {"x": pre["x"], "y": pre["y"], "speed": pre["speed"]},
+                "stopped": False,
+                "moved_m": 0.0,
+                "travelled_m": 0.0,
+                "experiment_budget": None,
+                "records": [],
+            }
     records: list[dict] = []
     last_s = start_s
     travelled = 0.0
+    telemetry_failure = None
+    last_telemetry_frame = None
+    last_telemetry_sim_time = None
     started_sim = pre["sim_time"]
     started_wall = time.monotonic()
     stop_reason = "step_limit"
     safety_stop = False
     max_steps = int(round(budget.max_segment_sim_seconds / FIXED_DT)) + 100
     max_distance = segment.length_m + 0.60
+    # Directional boundary model: the opening edges the authorised route is
+    # allowed to cross are not wall penetrations; the back wall and row ends
+    # still are. Any insufficient evidence falls back to the strict metric.
+    boundary_model = entry_bay_boundary_for_route(route)
     try:
         for step in range(max_steps):
             state = _state(session, ego)
@@ -521,13 +775,6 @@ def _drive_entry_segment(
             if segment.index == len(route.segments) and point_in_polygon(
                 state["x"], state["y"], route.bay_polygon
             ):
-                bay_penetration = footprint_bay_penetration_m(
-                    state["x"],
-                    state["y"],
-                    state["yaw_rad"],
-                    route.footprint,
-                    route.bay_polygon,
-                )
                 # Predict along the planned route with the current lateral
                 # offset and the route tangent. Using the current heading here
                 # would double-count the residual heading the controller is
@@ -537,19 +784,23 @@ def _drive_entry_segment(
                     route.length_m, s + ENTRY_BAY_PENETRATION_LOOKAHEAD_M
                 )
                 look_x, look_y = route.point_at_s(look_s)
-                bay_predicted_penetration = footprint_bay_penetration_m(
-                    look_x + (state["x"] - route_x),
-                    look_y + (state["y"] - route_y),
-                    route.tangent_at_s(look_s),
-                    route.footprint,
-                    route.bay_polygon,
+                boundary_guard = evaluate_entry_boundary_guard(
+                    boundary_model,
+                    x=state["x"],
+                    y=state["y"],
+                    yaw_rad=state["yaw_rad"],
+                    footprint=route.footprint,
+                    predicted_x=look_x + (state["x"] - route_x),
+                    predicted_y=look_y + (state["y"] - route_y),
+                    predicted_yaw_rad=route.tangent_at_s(look_s),
+                    limit_m=ENTRY_BAY_PENETRATION_LIMIT_M,
                 )
-                if (
-                    max(bay_penetration, bay_predicted_penetration)
-                    > ENTRY_BAY_PENETRATION_LIMIT_M
-                ):
+                bay_penetration = boundary_guard.current.depth_m
+                bay_predicted_penetration = boundary_guard.predicted.depth_m
+                if boundary_guard.triggered:
                     records.append(
                         {
+                            "record_kind": "safety_stop_no_command",
                             "step": step,
                             "t": state["sim_time"],
                             "x": state["x"],
@@ -562,6 +813,8 @@ def _drive_entry_segment(
                                 bay_predicted_penetration, 4
                             ),
                             "bay_penetration_limit_m": ENTRY_BAY_PENETRATION_LIMIT_M,
+                            "bay_boundary_guard": boundary_guard.to_metadata(),
+                            "bay_boundary_model": boundary_model.to_metadata(),
                             "travelled_m": round(travelled, 4),
                         }
                     )
@@ -600,6 +853,27 @@ def _drive_entry_segment(
             if state["sim_time"] - started_sim > budget.max_segment_sim_seconds:
                 stop_reason = "time_limit"
                 break
+            experiment_decision = None
+            experiment_tags = None
+            step_speed_cap = None
+            production_speed_cap = float(budget.speed_cap_mps)
+            effective_cap = production_speed_cap
+            if experiment is not None:
+                experiment_decision = experiment.observe(
+                    state["sim_time"] - started_sim, travelled
+                )
+                if experiment_decision.done:
+                    stop_reason = (
+                        experiment_decision.done_reason or "experiment_stopped"
+                    )
+                    break
+                step_speed_cap = experiment_decision.speed_cap_mps
+                # The experiment may only lower the existing production cap,
+                # and the effective value is applied here, at the command
+                # generation boundary, not merely recorded.
+                effective_cap = effective_speed_cap(
+                    production_speed_cap, step_speed_cap
+                )
             command = entry_segment_command(
                 route,
                 segment,
@@ -609,51 +883,119 @@ def _drive_entry_segment(
                 speed_mps=state["speed"],
                 s=s,
                 cross_track_m=cross,
-                speed_cap_mps=budget.speed_cap_mps,
+                speed_cap_mps=effective_cap,
             )
+            applied_steer = float(command.command.steer)
+            if experiment_decision is not None:
+                applied_steer = float(experiment_decision.steer_override)
+                experiment_tags = experiment.telemetry_tags(experiment_decision)
+                experiment_tags["production_speed_cap_mps"] = round(
+                    production_speed_cap, 6
+                )
+                experiment_tags["effective_speed_cap_mps"] = round(
+                    effective_cap, 6
+                )
+            command_submission_ns = time.monotonic_ns()
             ego.apply_control(
                 carla.VehicleControl(
                     throttle=float(command.command.throttle),
-                    steer=float(command.command.steer),
+                    steer=applied_steer,
                     brake=float(command.command.brake),
                 )
             )
             session.tick()
             nxt = _state(session, ego)
             travelled = max(travelled, s - start_s)
-            records.append(
-                {
-                    "step": step,
-                    "t": nxt["sim_time"],
-                    "x": nxt["x"],
-                    "y": nxt["y"],
-                    "yaw_deg": nxt["yaw_deg"],
-                    "speed": nxt["speed"],
-                    "route_s": round(s, 4),
-                    "cross_track_m": round(cross, 4),
-                    "distance_to_slot_m": round(distance_to_slot, 4),
-                    "boundary_clearance_m": measurement.boundary_clearance_m,
-                    "obstacle_clearance_m": measurement.obstacle_clearance_m,
-                    "footprint_inside_bay": measurement.footprint_inside_bay,
-                    "corridor_ok": measurement.footprint_corners_inside_corridor,
-                    "bay_penetration_m": None
-                    if bay_penetration is None
-                    else round(bay_penetration, 4),
-                    "bay_predicted_penetration_m": None
-                    if bay_predicted_penetration is None
-                    else round(bay_predicted_penetration, 4),
-                    "safety_min_hit_m": None
-                    if safety_min is None
-                    else round(safety_min, 4),
-                    "command": command.to_metadata(),
-                    "travelled_m": round(travelled, 4),
-                }
+            command_metadata = command.to_metadata()
+            if experiment_decision is not None:
+                command_metadata["steer_law"] = command_metadata["steer"]
+                command_metadata["steer"] = round(applied_steer, 4)
+                command_metadata["steer_source"] = "experiment_schedule"
+                command_metadata["experiment_step_id"] = (
+                    experiment_decision.step_id
+                )
+                command_metadata["experiment_speed_cap_mps"] = round(
+                    float(step_speed_cap), 6
+                )
+                command_metadata["production_speed_cap_mps"] = round(
+                    production_speed_cap, 6
+                )
+                command_metadata["effective_speed_cap_mps"] = round(
+                    effective_cap, 6
+                )
+            record = {
+                "step": step,
+                "t": nxt["sim_time"],
+                "x": nxt["x"],
+                "y": nxt["y"],
+                "yaw_deg": nxt["yaw_deg"],
+                "speed": nxt["speed"],
+                "route_s": round(s, 4),
+                "cross_track_m": round(cross, 4),
+                "distance_to_slot_m": round(distance_to_slot, 4),
+                "boundary_clearance_m": measurement.boundary_clearance_m,
+                "obstacle_clearance_m": measurement.obstacle_clearance_m,
+                "footprint_inside_bay": measurement.footprint_inside_bay,
+                "corridor_ok": measurement.footprint_corners_inside_corridor,
+                "bay_penetration_m": None
+                if bay_penetration is None
+                else round(bay_penetration, 4),
+                "bay_predicted_penetration_m": None
+                if bay_predicted_penetration is None
+                else round(bay_predicted_penetration, 4),
+                "safety_min_hit_m": None
+                if safety_min is None
+                else round(safety_min, 4),
+                "command": command_metadata,
+                "travelled_m": round(travelled, 4),
+            }
+            record.update(
+                steering_telemetry.safe_step_telemetry(
+                    carla_module=carla,
+                    world=session.world,
+                    ego=ego,
+                    pre_state=state,
+                    route_s=s,
+                    cross_track_m=cross,
+                    extra_context={
+                        "distance_to_slot_m": round(distance_to_slot, 4),
+                        "segment_phase": segment.phase,
+                        "segment_index": segment.index,
+                    },
+                    command_submission_monotonic_ns=command_submission_ns,
+                    experiment=experiment_tags,
+                    association_context=association_context,
+                )
             )
+            records.append(record)
+            if experiment is not None:
+                health = steering_telemetry.evaluate_step_telemetry_health(
+                    record,
+                    experiment_required=True,
+                    previous_frame=last_telemetry_frame,
+                    previous_sim_time_s=last_telemetry_sim_time,
+                    expected_experiment_id=experiment.experiment_id,
+                    expected_request_id=experiment.binding.request_id,
+                    expected_session_id=experiment.binding.session_id,
+                    expected_vehicle_configuration_hash=(
+                        experiment.binding.vehicle_configuration_hash
+                    ),
+                    expected_step_id=experiment_decision.step_id,
+                )
+                record["telemetry_health"] = health.to_metadata()
+                if not health.healthy:
+                    telemetry_failure = health.to_metadata()
+                    stop_reason = "experiment_telemetry_unhealthy"
+                    safety_stop = True
+                    experiment.request_abort()
+                    break
+                last_telemetry_frame = health.frame
+                last_telemetry_sim_time = health.sim_time_s
     except Exception as error:
         ego.apply_control(
             carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
         )
-        return {
+        result = {
             "status": "failed",
             "stop_reason": "controller_exception",
             "error": {"type": type(error).__name__, "message": str(error)},
@@ -666,6 +1008,17 @@ def _drive_entry_segment(
             "travelled_m": round(travelled, 4),
             "records": records,
         }
+        if telemetry_failure is not None:
+            result["experiment_status"] = "ABORTED_TELEMETRY_UNHEALTHY"
+            result["experiment_stop"] = _telemetry_abort_stop(
+                telemetry_failure,
+                stop_confirmed=False,
+                confirmation_source=(
+                    "STOP_UNCONFIRMED: an exception interrupted the production "
+                    "brake/tick stop loop after the telemetry health failure"
+                ),
+            )
+        return result
 
     ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
     for _ in range(120):
@@ -674,7 +1027,8 @@ def _drive_entry_segment(
             break
     post = _state(session, ego)
     moved = math.hypot(post["x"] - pre["x"], post["y"] - pre["y"])
-    return {
+    stopped = post["speed"] < 0.03
+    result = {
         "status": "completed",
         "phase": segment.phase,
         "segment_index": segment.index,
@@ -687,7 +1041,7 @@ def _drive_entry_segment(
         "post_state": {"x": post["x"], "y": post["y"], "speed": post["speed"]},
         "pre_full": pre,
         "post_full": post,
-        "stopped": post["speed"] < 0.03,
+        "stopped": stopped,
         "moved_m": round(moved, 4),
         "travelled_m": round(travelled, 4),
         "wall_seconds": round(time.monotonic() - started_wall, 3),
@@ -695,6 +1049,19 @@ def _drive_entry_segment(
         "collision_count": len(collision_events) - baseline_collisions,
         "records": records,
     }
+    if experiment_budget is not None:
+        result["experiment_budget"] = experiment_budget
+    if telemetry_failure is not None:
+        result["experiment_status"] = "ABORTED_TELEMETRY_UNHEALTHY"
+        result["experiment_stop"] = _telemetry_abort_stop(
+            telemetry_failure,
+            stop_confirmed=stopped,
+            confirmation_source=(
+                "independent handler _state reads after the production "
+                "brake/tick stop loop (not the unhealthy telemetry envelope)"
+            ),
+        )
+    return result
 
 
 def _terminal_preflight(session, ego, route, plan, config, collision_count: int) -> dict:
@@ -780,6 +1147,7 @@ def _drive_terminal_phase(
     boundary_trigger = None
     last_s = _project(route, pre["x"], pre["y"], 0.0)[0]
     max_steps = int(round(plan.max_sim_seconds / FIXED_DT)) + 100
+    boundary_model = entry_bay_boundary_for_route(route)
     try:
         for step in range(max_steps):
             state = _state(session, ego)
@@ -801,16 +1169,18 @@ def _drive_terminal_phase(
             )
             bay_penetration = None
             if max_bay_penetration_m is not None:
-                bay_penetration = footprint_bay_penetration_m(
+                penetration = evaluate_footprint_wall_penetration(
                     state["x"],
                     state["y"],
                     state["yaw_rad"],
                     route.footprint,
-                    route.bay_polygon,
+                    boundary_model,
                 )
+                bay_penetration = penetration.depth_m
                 if bay_penetration > max_bay_penetration_m:
                     records.append(
                         {
+                            "record_kind": "safety_stop_no_command",
                             "step": step,
                             "t": state["sim_time"],
                             "x": state["x"],
@@ -819,6 +1189,8 @@ def _drive_terminal_phase(
                             "speed": state["speed"],
                             "bay_penetration_m": round(bay_penetration, 4),
                             "bay_penetration_limit_m": max_bay_penetration_m,
+                            "bay_penetration_attribution": penetration.to_metadata(),
+                            "bay_boundary_model": boundary_model.to_metadata(),
                             "travelled_m": round(travelled, 4),
                         }
                     )
@@ -864,6 +1236,7 @@ def _drive_terminal_phase(
                     safety_stop = True
                     records.append(
                         {
+                            "record_kind": "safety_stop_no_command",
                             "step": step,
                             "t": state["sim_time"],
                             "x": state["x"],
@@ -933,6 +1306,7 @@ def _drive_terminal_phase(
             if command.done:
                 stop_reason = command.done_reason
                 break
+            command_submission_ns = time.monotonic_ns()
             ego.apply_control(
                 carla.VehicleControl(
                     throttle=float(command.command.throttle),
@@ -944,33 +1318,48 @@ def _drive_terminal_phase(
             session.tick()
             nxt = _state(session, ego)
             travelled += math.hypot(nxt["x"] - state["x"], nxt["y"] - state["y"])
-            records.append(
-                {
-                    "step": step,
-                    "t": nxt["sim_time"],
-                    "x": nxt["x"],
-                    "y": nxt["y"],
-                    "yaw_deg": nxt["yaw_deg"],
-                    "speed": nxt["speed"],
-                    "route_s": round(s, 4),
-                    "distance_to_slot_m": round(command.distance_to_slot_m, 4),
-                    "heading_error_deg": round(command.heading_error_deg, 4),
-                    "boundary_clearance_m": measurement.boundary_clearance_m,
-                    "obstacle_clearance_m": measurement.obstacle_clearance_m,
-                    "footprint_inside_bay": measurement.footprint_inside_bay,
-                    "safety_min_hit_m": None
-                    if safety_min is None
-                    else round(safety_min, 4),
-                    "boundary_floor_guard": None
-                    if guard is None
-                    else guard.to_metadata(),
-                    "bay_penetration_m": None
-                    if bay_penetration is None
-                    else round(bay_penetration, 4),
-                    "command": command.to_metadata(),
-                    "travelled_m": round(travelled, 4),
-                }
+            record = {
+                "step": step,
+                "t": nxt["sim_time"],
+                "x": nxt["x"],
+                "y": nxt["y"],
+                "yaw_deg": nxt["yaw_deg"],
+                "speed": nxt["speed"],
+                "route_s": round(s, 4),
+                "distance_to_slot_m": round(command.distance_to_slot_m, 4),
+                "heading_error_deg": round(command.heading_error_deg, 4),
+                "boundary_clearance_m": measurement.boundary_clearance_m,
+                "obstacle_clearance_m": measurement.obstacle_clearance_m,
+                "footprint_inside_bay": measurement.footprint_inside_bay,
+                "safety_min_hit_m": None
+                if safety_min is None
+                else round(safety_min, 4),
+                "boundary_floor_guard": None
+                if guard is None
+                else guard.to_metadata(),
+                "bay_penetration_m": None
+                if bay_penetration is None
+                else round(bay_penetration, 4),
+                "command": command.to_metadata(),
+                "travelled_m": round(travelled, 4),
+            }
+            record.update(
+                steering_telemetry.safe_step_telemetry(
+                    carla_module=carla,
+                    world=session.world,
+                    ego=ego,
+                    pre_state=state,
+                    route_s=s,
+                    cross_track_m=cross,
+                    extra_context={
+                        "distance_to_slot_m": round(command.distance_to_slot_m, 4),
+                        "terminal_phase": plan.phase,
+                        "reverse": bool(command.reverse),
+                    },
+                    command_submission_monotonic_ns=command_submission_ns,
+                )
             )
+            records.append(record)
             if travelled > plan.max_distance_m + 0.10:
                 stop_reason = "terminal_distance_overshoot"
                 safety_stop = True
@@ -1057,8 +1446,21 @@ def _run_terminal_phase_via_kernel(
     round_index,
     baseline_collisions,
     collision_events,
+    experiment: DriverExperiment | None = None,
 ) -> dict:
     global CONTEXT_REVISION
+    if experiment is not None:
+        return {
+            "ok": False,
+            "error": (
+                "steering experiment does not support the Entry terminal "
+                "phase; refusing before any request"
+            ),
+            "kernel": {
+                "called": False,
+                "reason": "experiment_terminal_phase_unsupported",
+            },
+        }
     pre = _state(session, ego)
     bounding_box = ego.bounding_box
     pre_guard = boundary_floor_guard(
@@ -1205,6 +1607,7 @@ def _run_segment_via_kernel(
     round_index,
     baseline_collisions,
     collision_events,
+    experiment: DriverExperiment | None = None,
 ) -> dict:
     global CONTEXT_REVISION
     pre = _state(session, ego)
@@ -1218,47 +1621,73 @@ def _run_segment_via_kernel(
         ),
     )
     request_id = f"{TASK_ID}-s{segment.index:02d}-req-{pre['frame']}"
-    request = build_request(
-        intent,
-        request_id=request_id,
-        session_id=SESSION_ID,
-        expected_context_revision=CONTEXT_REVISION,
-        domain={
-            "parking_session_id": SESSION_ID or TASK_ID,
-            "parking": PARKING_CONTEXT,
-            "skill_execution_id": request_id,
-            "phase": segment.phase,
-            "segment_index": segment.index,
-            "bay_id": route.bay_id,
-            "route_id": route.route_id,
-        },
-    )
-    bridge.register_permit(
-        request_id=request_id,
-        intent_id=intent.intent_id,
-        target=intent.target.to_object(),
-        payload=intent.to_payload(),
-        context={
-            "route": route,
-            "segment": segment,
-            "start_s": start_s,
-            "budget": budget,
-            "baseline_collisions": baseline_collisions,
-            "collision_events": collision_events,
-            "pre_state": pre,
-        },
-    )
+    base_context = {
+        "route": route,
+        "segment": segment,
+        "start_s": start_s,
+        "budget": budget,
+        "baseline_collisions": baseline_collisions,
+        "collision_events": collision_events,
+        "pre_state": pre,
+    }
+    experimental_authorization = None
+    if experiment is not None:
+        materials = build_driver_request(
+            experiment,
+            intent=intent,
+            request_id=request_id,
+            session_id=SESSION_ID,
+            context_revision=CONTEXT_REVISION,
+        )
+        request = materials.request
+        register_driver_permit(bridge, materials, base_context=base_context)
+        authorization_path = (
+            "Host-signed AgentIntent v2 -> Bridge HMAC verification -> "
+            "single-use permit -> production Entry handler"
+        )
+        experimental_authorization = {
+            "experiment_id": materials.expectation.experiment_id,
+            "schedule_digest": materials.expectation.schedule_digest,
+            "binding_digest": materials.expectation.binding_digest,
+            "session_id": materials.expectation.session_id,
+            "context_revision": materials.expectation.context_revision,
+        }
+    else:
+        request = build_request(
+            intent,
+            request_id=request_id,
+            session_id=SESSION_ID,
+            expected_context_revision=CONTEXT_REVISION,
+            domain={
+                "parking_session_id": SESSION_ID or TASK_ID,
+                "parking": PARKING_CONTEXT,
+                "skill_execution_id": request_id,
+                "phase": segment.phase,
+                "segment_index": segment.index,
+                "bay_id": route.bay_id,
+                "route_id": route.route_id,
+            },
+        )
+        bridge.register_permit(
+            request_id=request_id,
+            intent_id=intent.intent_id,
+            target=intent.target.to_object(),
+            payload=intent.to_payload(),
+            context=base_context,
+        )
+        authorization_path = (
+            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
+            "Runtime::Run -> registered parking.move invoker"
+        )
     kernel_record = {
         "called": True,
         "capability_id": request.capability_id,
         "request_id": request_id,
         "intent_id": intent.intent_id,
-        "intent_payload": intent.to_payload(),
+        "intent_payload": request.payload,
         "target": intent.target.to_object(),
-        "authorization": (
-            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
-            "Runtime::Run -> registered parking.move invoker"
-        ),
+        "authorization": authorization_path,
+        "experimental_authorization": experimental_authorization,
         "segment_index": segment.index,
         "segment_phase": segment.phase,
         "single_use_permit": True,
@@ -1398,6 +1827,28 @@ def main(
     parser.add_argument("--kernel-host", default=DEFAULT_KERNEL_HOST)
     parser.add_argument("--kernel-exec-timeout-ms", type=int, default=180000)
     parser.add_argument("--max-segments", type=int, default=8)
+    parser.add_argument(
+        "--route-max-segments",
+        type=int,
+        default=None,
+        help=(
+            "complete-route planning budget; defaults to --max-segments in "
+            "production and to the production default (8) in experiment mode"
+        ),
+    )
+    parser.add_argument(
+        "--experiment-spec",
+        default=None,
+        help=(
+            "path to a vln.carla.steering_experiment spec; enables the "
+            "Host-signed experiment path for every Entry segment"
+        ),
+    )
+    parser.add_argument(
+        "--experiment-id",
+        default=None,
+        help="experiment identity override (default: the spec's spec_id)",
+    )
     parser.add_argument("--ttl-s", type=float, default=600.0)
     parser.add_argument(
         "--keep-vehicle",
@@ -1439,8 +1890,66 @@ def main(
     route = None
     route_audit = None
     ego = None
-    budget = EntryBudget(max_segments=args.max_segments)
+    experiment = None
+    budget = None
     try:
+        if args.experiment_spec is not None:
+            experiment = load_driver_experiment(
+                args.experiment_spec, experiment_id=args.experiment_id
+            )
+            if not SESSION_ID:
+                raise ExperimentDriverError(
+                    "experiment mode requires the current parking session id"
+                )
+            if CONTEXT_REVISION is None:
+                raise ExperimentDriverError(
+                    "experiment mode requires the current context revision"
+                )
+            base["experiment"] = {
+                "mode": "steering_experiment",
+                "spec_id": experiment.spec.spec_id,
+                "experiment_id": experiment.experiment_id,
+                "spec_digest": experiment_spec_digest(experiment.spec),
+                "schedule_digest": experiment_schedule_digest(experiment.spec),
+                "session_id": SESSION_ID,
+                "context_revision": CONTEXT_REVISION,
+                "runtime_lifecycle": {
+                    "max_segments": EXPERIMENT_MAX_SEGMENTS,
+                    "one_runtime_per_permit": True,
+                    "permit_count": 1,
+                    "schedule_step_count": len(experiment.spec.steps),
+                },
+            }
+            if provided_host is None or provided_bridge is None:
+                authorization_key, authorization_key_id = (
+                    load_authorization_config_from_env()
+                )
+                if authorization_key is None or authorization_key_id is None:
+                    raise ExperimentDriverError(
+                        "experiment mode requires "
+                        "VLN_KERNEL_AUTHORIZATION_KEY and "
+                        "VLN_KERNEL_AUTHORIZATION_KEY_ID"
+                    )
+        # Route planning and experiment execution are separate stages. The
+        # complete route is planned with the route budget; only this run's
+        # execution is capped by experiment_max_segments.
+        budget = _entry_budget_for_run(
+            max_segments=args.max_segments,
+            route_max_segments=args.route_max_segments,
+            experiment=experiment is not None,
+        )
+        if experiment is not None:
+            base["experiment"]["runtime_lifecycle"].update(
+                {
+                    "route_max_segments": budget.effective_route_max_segments,
+                    "experiment_max_segments": (
+                        budget.effective_execution_max_segments
+                    ),
+                }
+            )
+            base["experiment"]["execution_budget"] = (
+                validate_experiment_budget(budget)
+            )
         binding = load_binding_artifact(args.binding_json)
         profile = require_target_profile(
             getattr(binding, "bay_id", ""),
@@ -1514,6 +2023,19 @@ def main(
                 math.degrees(completion.final_pose[2]),
             )
             session.tick(40)
+        if experiment is not None:
+            experiment = capture_driver_configuration(
+                experiment,
+                session=session,
+                ego=ego,
+                carla_module=carla,
+                fixed_dt=FIXED_DT,
+                controller_parameters=ENTRY_CONTROLLER_PARAMETERS,
+                run_id=out_dir.name,
+            )
+            base["experiment"]["vehicle_configuration_hash"] = (
+                experiment.vehicle_configuration_hash
+            )
         ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))
         session.tick(10)
         actual = _state(session, ego)
@@ -1553,12 +2075,74 @@ def main(
                 completion_id=completion.completion_id,
                 alignment_authorization_id=completion.alignment_authorization_id,
             )
+        steering_evidence = None
         try:
-            route, route_audit = profile.entry_route(
+            run_root = Path(out_dir).parent
+            alignment_tx = (
+                run_root / "alignment" / "kernel_bridge_transactions.jsonl"
+            )
+            approach_tx = (
+                run_root / "approach" / "kernel_bridge_transactions.jsonl"
+            )
+            if alignment_tx.is_file():
+                evidence_inputs = [alignment_tx]
+            elif approach_tx.is_file():
+                evidence_inputs = [approach_tx]
+            else:
+                evidence_inputs = [run_root]
+            analysis_report = steering_response_analysis.analyze_paths(
+                evidence_inputs
+            )
+            steering_evidence = closed_loop_evidence_from_analysis(
+                analysis_report,
+                vehicle_id=ego.type_id,
+                map_name=session.world.get_map().name,
+                source_episode_id=str(Path(out_dir).parent.name),
+                source_telemetry_ref=str(Path(out_dir).parent),
+                require_forward_phases=True,
+                max_phase_age_s=(
+                    DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
+                ),
+                now_utc=datetime.now(timezone.utc),
+            )
+            base["steering_evidence"] = {
+                "source": "fresh_live_transactions",
+                "captured_at": steering_evidence.captured_at,
+                "sample_count": steering_evidence.sample_count,
+                "high_command_sample_count": (
+                    steering_evidence.high_command_sample_count
+                ),
+                "max_observed_command": (
+                    steering_evidence.max_observed_command
+                ),
+                "support_envelope_deg": (
+                    steering_evidence.support_envelope_deg
+                ),
+                "response_ratio_low": (
+                    steering_evidence.response_ratio_low
+                ),
+                "phase_qualification": (
+                    steering_evidence.phase_qualification
+                ),
+            }
+        except Exception as error:  # noqa: BLE001 - fail closed to static record
+            base["steering_evidence"] = {
+                "source": "unavailable",
+                "error": f"{type(error).__name__}: {error}",
+            }
+        try:
+            route, route_audit = select_profile_entry_route(
+                profile,
                 task_id=TASK_ID,
                 actual_pose=(actual["x"], actual["y"], actual["yaw_rad"]),
                 obstacle_points=obstacles,
                 budget=budget,
+                recover_from_rejection=True,
+                recovery_closed_loop_evidence=steering_evidence,
+                recovery_evidence_expectation=SteeringEvidenceExpectation(
+                    vehicle_id=ego.type_id,
+                    map_name=session.world.get_map().name,
+                ),
             )
         except Exception as error:
             return _refusal(
@@ -1574,6 +2158,161 @@ def main(
         base["route"] = route.to_metadata()
         base["route_geometry_audit"] = route_audit
         _write_json(out_dir / "entry_route.json", route.to_metadata())
+        staging_suggestion = None
+        if (
+            route_audit.get("execution_ready") is not True
+            and steering_evidence is not None
+        ):
+            try:
+                # The staging search is centered on the measured Alignment
+                # reference, not on the (possibly off-line) current pose, so
+                # the known production staging line is always in the grid.
+                staging_reference = profile.alignment_target(
+                    task_id=TASK_ID, obstacle_points=obstacles
+                )
+                staging_suggestion = find_executable_entry_staging_pose(
+                    task_id=TASK_ID,
+                    current_pose=(
+                        actual["x"],
+                        actual["y"],
+                        actual["yaw_rad"],
+                    ),
+                    production_route=route,
+                    entry_xy=profile.entry_xy,
+                    target_pose=profile.slot_pose[:2],
+                    target_heading_rad=profile.slot_pose[2],
+                    bay_polygon=profile.bay_polygon,
+                    footprint=PARKING_FOOTPRINT,
+                    obstacle_points=obstacles,
+                    tolerances=EntryTolerances(),
+                    budget=budget,
+                    alignment_reference_xy=staging_reference.reference_xy,
+                    alignment_reference_heading_rad=(
+                        staging_reference.reference_heading_rad
+                    ),
+                    closed_loop_evidence=steering_evidence,
+                    entry_route_selector=ENTRY_ROUTE_SELECTORS[
+                        (profile.bay_id, profile.slot_node_id)
+                    ],
+                    entry_route_selector_source="ENTRY_ROUTE_SELECTORS",
+                    evidence_expectation=SteeringEvidenceExpectation(
+                        vehicle_id=ego.type_id,
+                        map_name=session.world.get_map().name,
+                    ),
+                    # Same fine grid and bounded selector budget as the
+                    # Alignment recovery path: one discovery policy, not an
+                    # accidental 105/63 and 20/6 asymmetry.
+                    lateral_offsets=ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M,
+                    longitudinal_offsets=(
+                        ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M
+                    ),
+                    heading_offsets_deg=(
+                        ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG
+                    ),
+                    max_poses=ENTRY_STAGING_SEARCH_MAX_POSES,
+                    max_scene_maneuvers=0,
+                    max_reachable_maneuvers=0,
+                    max_selector_invocations=(
+                        ENTRY_STAGING_SEARCH_MAX_SELECTOR_INVOCATIONS
+                    ),
+                    require_tracking_preview=True,
+                )
+                base["entry_staging_suggestion"] = staging_suggestion
+                _write_json(
+                    out_dir / "entry_staging_suggestion.json",
+                    staging_suggestion,
+                )
+            except Exception as error:  # noqa: BLE001 - diagnostic only
+                base["entry_staging_suggestion"] = {
+                    "status": "ERROR",
+                    "error": f"{type(error).__name__}: {error}",
+                }
+        if route_audit.get("ok") is not True:
+            # Candidate generation/selection is never an execution
+            # authorization: a route that failed the production geometry
+            # audit must not reach authorize_entry/consume_entry_authorization.
+            selection = route_audit.get("candidate_selection") or {}
+            reasons = list(route_audit.get("reasons") or ())
+            reasons.extend(selection.get("reasons") or ())
+            refusal_reason = "entry route audit rejected: " + "; ".join(
+                dict.fromkeys(str(item) for item in reasons)
+            )
+            if (
+                staging_suggestion is not None
+                and staging_suggestion.get("status")
+                == "EXECUTABLE_STAGING_FOUND"
+            ):
+                selected = staging_suggestion.get("selected") or {}
+                refusal_reason += (
+                    "; EXECUTABLE_ENTRY_STAGING_FOUND:"
+                    f"{json.dumps(selected.get('pose'))},"
+                    f"candidate={selected.get('candidate_id')},"
+                    "repositioning_executor_unavailable"
+                )
+            elif staging_suggestion is not None:
+                refusal_reason += (
+                    "; ENTRY_STAGING_"
+                    f"{staging_suggestion.get('status')}:"
+                    "selector_invocations="
+                    f"{staging_suggestion.get('selector_invocations')},"
+                    "bounds="
+                    f"{json.dumps(staging_suggestion.get('search_bounds'))}"
+                )
+            elif staging_suggestion is not None:
+                refusal_reason += (
+                    "; ENTRY_STAGING_"
+                    f"{staging_suggestion.get('status')}:"
+                    "selector_invocations="
+                    f"{staging_suggestion.get('selector_invocations')},"
+                    "bounds="
+                    f"{json.dumps(staging_suggestion.get('search_bounds'))}"
+                )
+            return _refusal(
+                route=route,
+                decision=EntryStage.REJECTED,
+                reason=refusal_reason,
+                out_dir=out_dir,
+                base=base,
+                exit_code=2,
+                completion_id=completion.completion_id,
+                alignment_authorization_id=completion.alignment_authorization_id,
+            )
+        if route_audit.get("execution_ready") is not True:
+            # Fail-closed (CAP-16-02-03-01 P3-4): only an explicit boolean True
+            # may reach authorize_entry. A missing/None/malformed field is not
+            # evidence of readiness - a geometrically valid candidate can still
+            # be impossible for the frozen 45 deg / +/-0.9 command law or
+            # unproven by the real response evidence.
+            reachability = route_audit.get("reachability") or {}
+            reasons = list(route_audit.get("execution_reasons") or ())
+            refusal_reason = (
+                "entry route actuator reachability not ready: "
+                + str(reachability.get("overall_reachability"))
+                + ": "
+                + "; ".join(dict.fromkeys(str(item) for item in reasons))
+            )
+            if (
+                staging_suggestion is not None
+                and staging_suggestion.get("status")
+                == "EXECUTABLE_STAGING_FOUND"
+            ):
+                selected = staging_suggestion.get("selected") or {}
+                refusal_reason += (
+                    "; EXECUTABLE_ENTRY_STAGING_FOUND:"
+                    f"{json.dumps(selected.get('pose'))},"
+                    f"candidate={selected.get('candidate_id')},"
+                    "repositioning_executor_unavailable"
+                )
+            return _refusal(
+                route=route,
+                decision=EntryStage.REJECTED,
+                reason=refusal_reason,
+                out_dir=out_dir,
+                base=base,
+                exit_code=2,
+                completion_id=completion.completion_id,
+                alignment_authorization_id=completion.alignment_authorization_id,
+            )
         try:
             authorization = authorize_entry(
                 completion,
@@ -1717,8 +2456,13 @@ def main(
 
         def _handle_kernel_execution(permit):
             context = permit.context
+            experiment = _experiment_from_permit(permit)
             if context.get("kind") == "terminal":
-                return _drive_terminal_phase(
+                if experiment is not None:
+                    raise RuntimeError(
+                        "steering experiment is not supported on the terminal phase"
+                    )
+                result = _drive_terminal_phase(
                     session,
                     ego,
                     context["route"],
@@ -1730,23 +2474,51 @@ def main(
                     min_boundary_clearance=context.get("min_boundary_clearance"),
                     max_bay_penetration_m=context.get("max_bay_penetration_m"),
                 )
-            return _drive_entry_segment(
-                session,
-                ego,
-                context["route"],
-                context["segment"],
-                start_s=context["start_s"],
-                budget=context["budget"],
-                baseline_collisions=context["baseline_collisions"],
-                collision_events=context["collision_events"],
+            else:
+                result = _drive_entry_segment(
+                    session,
+                    ego,
+                    context["route"],
+                    context["segment"],
+                    start_s=context["start_s"],
+                    budget=context["budget"],
+                    baseline_collisions=context["baseline_collisions"],
+                    collision_events=context["collision_events"],
+                    experiment=experiment,
+                    association_context={
+                        "context_revision": CONTEXT_REVISION
+                    },
+                )
+            return steering_telemetry.record_configuration(
+                result,
+                session=session,
+                ego=ego,
+                carla_module=carla,
+                fixed_dt=FIXED_DT,
+                controller_parameters=ENTRY_CONTROLLER_PARAMETERS,
+                run_id=out_dir.name,
+                experiment=(
+                    experiment.configuration_tags()
+                    if experiment is not None
+                    else None
+                ),
             )
 
         if provided_bridge is not None:
             bridge = provided_bridge
             bridge.set_handler(_handle_kernel_execution)
         else:
+            # Normal production Entry must not depend on the experimental
+            # signer configuration.  The standard Permit/HMAC path remains
+            # unchanged; experiment mode above still uses the strict loader.
+            authorization_key, authorization_key_id = (
+                optional_authorization_config_from_env()
+            )
             bridge = CarlaExecutionBridge(
-                _handle_kernel_execution, request_timeout_s=180.0
+                _handle_kernel_execution,
+                request_timeout_s=180.0,
+                authorization_key=authorization_key,
+                authorization_key_id=authorization_key_id,
             )
             bridge.start()
         if provided_host is not None:
@@ -1833,7 +2605,9 @@ def main(
         stop_reason = None
         main_route_done = False
         terminal_trace_poses: list[tuple[float, float, float]] = []
-        for round_index in range(1, budget.max_segments + 1):
+        for round_index in range(
+            1, budget.effective_execution_max_segments + 1
+        ):
             if not authorization.is_active(
                 task_id=TASK_ID,
                 bay_id=route.bay_id,
@@ -1898,6 +2672,7 @@ def main(
                 round_index=round_index,
                 baseline_collisions=len(collision_events),
                 collision_events=collision_events,
+                experiment=experiment,
             )
             base["kernel_executions"] += 1
             round_record["kernel"] = kernel_result["kernel"]
@@ -2011,6 +2786,19 @@ def main(
                 measurement=measurement,
                 collision_count=len(collision_events),
             )
+            if (
+                experiment is not None
+                and not main_verification.completed
+                and budget.segments_used
+                >= budget.effective_execution_max_segments
+            ):
+                # The experiment execution budget is spent. Stop explicitly
+                # and keep the unexecuted remainder of the planned route in the
+                # record; never continue to an unauthorized later segment.
+                stop_reason = "experiment_segment_budget_reached"
+                base["experiment"]["execution_boundary"] = (
+                    _experiment_execution_boundary(route, last_s, budget)
+                )
             eligible = (
                 not main_verification.completed
                 and measurement.distance_to_target_m <= 0.60
@@ -2025,6 +2813,7 @@ def main(
                 )
                 and not collision_events
                 and budget.can_start_segment
+                and experiment is None
             )
             if eligible:
                 for phase in (
@@ -2090,6 +2879,7 @@ def main(
                         round_index=correction_round,
                         baseline_collisions=len(collision_events),
                         collision_events=collision_events,
+                        experiment=experiment,
                     )
                     base["kernel_executions"] += 1
                     correction_record["kernel"] = kernel_result["kernel"]
@@ -2402,11 +3192,18 @@ def main(
             except Exception as error:
                 print(f"bridge cleanup error: {type(error).__name__}: {error}", file=sys.stderr)
         if session is not None:
+            # A provided ego/session belongs to the caller. The caller may
+            # continue with a production restaging after a rejection, so the
+            # Entry stage must never destroy that vehicle. Only an Entry-owned
+            # vehicle is cleaned up here.
+            caller_owns_vehicle = provided_ego is not None
             keep_handoff = bool(
-                args.keep_vehicle
-                and ego is not None
+                ego is not None
                 and getattr(ego, "is_alive", False)
-                and base.get("status") == "PASS"
+                and (
+                    caller_owns_vehicle
+                    or (args.keep_vehicle and base.get("status") == "PASS")
+                )
             )
             if keep_handoff:
                 destroy_errors = []

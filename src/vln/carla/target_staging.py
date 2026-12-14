@@ -41,6 +41,7 @@ from vln.carla.parking_verdict import (
 )
 from vln.carla.route_control import MAX_STEER_EFF
 from vln.carla.underground_carpark_parking import (
+    BAY11_TURN_NODE_ID,
     BAY11_TURN_XY,
     UNDERGROUND_CARPARK_NODES,
 )
@@ -346,11 +347,14 @@ def _terminal_evaluation(
         y=candidate["y"],
         yaw_rad=candidate["yaw_rad"],
         source="bay11_aisle_staging_endpoint",
+        approach_node_id=BAY11_TURN_NODE_ID,
+        approach_node_xy=BAY11_TURN_XY,
     )
     try:
         plan = plan_approach_terminal(
             route_points,
             approach_node_xy=BAY11_TURN_XY,
+            approach_node_id=BAY11_TURN_NODE_ID,
             target=target,
             start_pose=start_pose,
             footprint=PARKING_FOOTPRINT,

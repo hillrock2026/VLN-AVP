@@ -57,6 +57,12 @@ STOP_INTERMEDIATE_LOCALIZATION = "intermediate_localization"
 #: Defaults calibrated in 01B for this map and vehicle.
 WHEELBASE = 3.0
 MAX_STEER_EFF = math.radians(45.0)
+#: Normalized ``VehicleControl.steer`` limit used by every production command
+#: law. The effective wheel angle of a saturated command is therefore
+#: ``MAX_STEER_EFF * STEER_COMMAND_LIMIT`` (40.5 deg), which is below the
+#: kinematic limit. Entry reachability reuses this value instead of assuming
+#: the full 45 deg model limit is commandable.
+STEER_COMMAND_LIMIT = 0.9
 LOOKAHEAD_BASE = 2.5
 LOOKAHEAD_GAIN = 0.5
 LOOKAHEAD_MIN = 3.0
@@ -513,12 +519,16 @@ def pure_pursuit_command(
             endpoint_clamped=endpoint_clamped,
         )
     delta_nominal = math.atan2(2.0 * wheelbase * math.sin(alpha), lookahead)
-    steer_nominal = clamp(delta_nominal / max_steer_rad, -0.9, 0.9)
+    steer_nominal = clamp(
+        delta_nominal / max_steer_rad, -STEER_COMMAND_LIMIT, STEER_COMMAND_LIMIT
+    )
     if btlc_active:
         delta = math.atan2(
             2.0 * wheelbase * math.sin(alpha), lookahead_effective
         )
-        steer = clamp(delta / max_steer_rad, -0.9, 0.9)
+        steer = clamp(
+            delta / max_steer_rad, -STEER_COMMAND_LIMIT, STEER_COMMAND_LIMIT
+        )
     else:
         steer = steer_nominal
     v_target = 4.0 if abs(alpha) < 0.25 else 2.6

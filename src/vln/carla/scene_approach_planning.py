@@ -65,6 +65,8 @@ from vln.carla.kinodynamic_connector_search import (
 )
 from vln.carla.north_w6_connector_search import (
     CLASS_FEASIBLE_UNDER_KNOWN_GEOMETRY,
+    GEAR_FORWARD,
+    GEAR_REVERSE,
     CLASS_INFEASIBLE_WITHIN_SEARCHED_FAMILY,
     CLASS_UNKNOWN,
     STATUS_CLEAR,
@@ -76,6 +78,7 @@ from vln.carla.north_w6_connector_search import (
     SearchConfig,
     SearchInputs,
     evaluate_candidate,
+    line_primitive,
     sample_primitives,
     solve_lal,
     solve_lal_lal,
@@ -168,6 +171,18 @@ MAX_SEARCH_ENDPOINTS = 5
 #: steering margin (about 2.7 deg at the 3.0 m wheelbase) without changing the
 #: legality threshold, which the evaluator still enforces.
 SHORT_DUBINS_RADIUS_FACTOR = 1.1
+#: A pure straight connector is only generated when the measured end pose is
+#: on the start heading line.  The endpoint builder still requires an exact
+#: terminal residual; these tolerances only decide whether the family is worth
+#: trying, so a lateral/heading offset keeps the Dubins/arc/cusp families.
+STRAIGHT_HEADING_TOL_RAD = math.radians(0.5)
+STRAIGHT_LATERAL_TOL_M = 0.01
+#: The staging endpoint is an acceptance envelope, not an exact pose.  A pure
+#: straight can only meet it within the production Alignment lateral tolerance;
+#: the downstream Alignment/Entry audit measures the actual pose.  Keep this
+#: far tighter than the production 0.15 m lateral tolerance.
+STRAIGHT_ENDPOINT_TOL_M = 0.02
+STRAIGHT_MIN_LENGTH_M = 0.10
 _EPS = 1e-9
 
 
@@ -778,12 +793,15 @@ class ConnectorFamily:
             "LAL_SHORT",
             "LAL_LONG",
             "DUBINS",
+            "STRAIGHT",
             "LALAL_RL",
             "LALAL_LR",
         ):
             raise ValueError(f"unknown connector kind {self.kind!r}")
         if self.kind == "DUBINS" and self.word not in DUBINS_WORDS:
             raise ValueError(f"unknown Dubins word {self.word!r}")
+        if self.kind == "STRAIGHT" and self.word not in (GEAR_FORWARD, GEAR_REVERSE):
+            raise ValueError(f"unknown straight gear {self.word!r}")
 
     def to_metadata(self) -> dict:
         return {
@@ -826,7 +844,30 @@ def default_connector_families(
     long_turn = delta + (2.0 * math.pi if delta < 0.0 else -2.0 * math.pi)
     delta1 = delta / 3.0
     delta2 = long_turn - delta1
-    families: list[ConnectorFamily] = [
+    families: list[ConnectorFamily] = []
+    if scene.inputs is not None:
+        start = scene.inputs.w6.start
+        dx = endpoint.x - start.x
+        dy = endpoint.y - start.y
+        heading_delta = _wrap(endpoint.yaw_rad - start.yaw_rad)
+        longitudinal = dx * math.cos(start.yaw_rad) + dy * math.sin(start.yaw_rad)
+        lateral = -dx * math.sin(start.yaw_rad) + dy * math.cos(start.yaw_rad)
+        if (
+            abs(heading_delta) <= STRAIGHT_HEADING_TOL_RAD
+            and abs(lateral) <= STRAIGHT_LATERAL_TOL_M
+            and abs(longitudinal) >= STRAIGHT_MIN_LENGTH_M
+        ):
+            gear = GEAR_FORWARD if longitudinal > 0.0 else GEAR_REVERSE
+            families.append(
+                ConnectorFamily(
+                    family_id=f"STRAIGHT_{gear}",
+                    kind="STRAIGHT",
+                    parameters={"length_m": abs(longitudinal)},
+                    word=gear,
+                )
+            )
+    families.extend([
+
         ConnectorFamily(
             family_id=f"LAL_LONG_r{1.5 * rmin:.2f}",
             kind="LAL_LONG",
@@ -842,7 +883,7 @@ def default_connector_families(
             kind="LAL_SHORT",
             parameters={"radius_m": rmin},
         ),
-    ]
+    ])
     if include_short_dubins:
         short_radius = SHORT_DUBINS_RADIUS_FACTOR * rmin
         for word in DUBINS_WORDS:
@@ -944,6 +985,8 @@ class ConnectorCandidate:
         elif self.family_id.startswith("DUBINS_"):
             word = self.family_id.split("_")[1]
             family = "LALAL_" + word[0] + word[-1]
+        elif self.family_id.startswith("STRAIGHT"):
+            family = "STRAIGHT"
         else:
             family = "LAL_LONG"
         return PathCandidate(
@@ -995,6 +1038,14 @@ def build_connector_candidates(
                 error = "no_dubins_solution"
             else:
                 primitives = dubins.primitives
+        elif family.kind == "STRAIGHT":
+            primitives = (
+                line_primitive(
+                    start,
+                    float(family.parameters["length_m"]),
+                    gear=family.word,
+                ),
+            )
         else:
             solved, solve_error = solve_lal_lal(
                 start,
@@ -1021,11 +1072,23 @@ def build_connector_candidates(
                 failures.get(f"{family.kind}:{error}", 0) + 1
             )
             continue
-        if math.hypot(
+        position_residual = math.hypot(
             primitives[-1].end.x - target.x, primitives[-1].end.y - target.y
-        ) > 1e-6 or abs(
+        )
+        heading_residual = abs(
             _wrap(primitives[-1].end.yaw_rad - target.yaw_rad)
-        ) > 1e-6:
+        )
+        if family.kind == "STRAIGHT":
+            # A straight line cannot bend to an off-line staging pose.  Accept
+            # only the production Alignment lateral band; the downstream
+            # Alignment/Entry audit still measures the real final pose.
+            residual_ok = (
+                position_residual <= STRAIGHT_ENDPOINT_TOL_M
+                and heading_residual <= STRAIGHT_HEADING_TOL_RAD
+            )
+        else:
+            residual_ok = position_residual <= 1e-6 and heading_residual <= 1e-6
+        if not residual_ok:
             failures[f"{family.kind}:endpoint_residual"] = (
                 failures.get(f"{family.kind}:endpoint_residual", 0) + 1
             )
@@ -1049,20 +1112,54 @@ def build_connector_candidates(
     return candidates, dict(sorted(failures.items()))
 
 
+MAX_ROUTE_GEAR_TRANSITIONS = 4
+
+
 def _forward_only_check(scene: ApproachScene, candidate: ConnectorCandidate) -> dict:
+    """Kinematic check for forward or bidirectional primitive chains.
+
+    The name is kept for compatibility; the record now reports gear state.  A
+    forward-only chain keeps ``FORWARD_ONLY_VALID``; a chain with reverse
+    segments is ``BIDIRECTIONAL_VALID`` only when every cusp is continuous,
+    within the steering/min-radius limits and within the bounded gear
+    transition count.
+    """
+
     primitives = candidate.primitives
     lengths_positive = all(primitive.length_m > _EPS for primitive in primitives)
     max_position_gap = 0.0
     max_heading_gap_deg = 0.0
-    for previous, current in zip(primitives, primitives[1:]):
-        gap = math.hypot(
-            previous.end.x - current.start.x, previous.end.y - current.start.y
-        )
-        heading_gap = abs(
-            math.degrees(_wrap(previous.end.yaw_rad - current.start.yaw_rad))
-        )
-        max_position_gap = max(max_position_gap, gap)
-        max_heading_gap_deg = max(max_heading_gap_deg, heading_gap)
+    gear_transitions = 0
+    reverse_count = 0
+    reverse_length = 0.0
+    motion_directions: list[str] = []
+    cusp_poses: list[dict] = []
+    previous: Optional[Primitive] = None
+    for primitive in primitives:
+        motion_directions.append(primitive.gear)
+        if primitive.gear == "REVERSE":
+            reverse_count += 1
+            reverse_length += primitive.length_m
+        if previous is not None:
+            gap = math.hypot(
+                previous.end.x - primitive.start.x,
+                previous.end.y - primitive.start.y,
+            )
+            heading_gap = abs(
+                math.degrees(_wrap(previous.end.yaw_rad - primitive.start.yaw_rad))
+            )
+            max_position_gap = max(max_position_gap, gap)
+            max_heading_gap_deg = max(max_heading_gap_deg, heading_gap)
+            if primitive.gear != previous.gear:
+                gear_transitions += 1
+                cusp_poses.append(
+                    {
+                        "from_gear": previous.gear,
+                        "to_gear": primitive.gear,
+                        "pose": primitive.start.to_metadata(),
+                    }
+                )
+        previous = primitive
     steer_limit = math.degrees(scene.max_steer_rad)
     steers = [
         primitive.required_steer_deg(scene.wheelbase_m) for primitive in primitives
@@ -1084,17 +1181,31 @@ def _forward_only_check(scene: ApproachScene, candidate: ConnectorCandidate) -> 
         for primitive in primitives
         if primitive.kind == "ARC"
     )
+    transitions_within_limit = gear_transitions <= MAX_ROUTE_GEAR_TRANSITIONS
+    bidirectional = reverse_count > 0
     ok = (
         lengths_positive
         and max_position_gap <= 1e-7
         and max_heading_gap_deg <= 1e-7
         and within_steer
         and within_radius
+        and transitions_within_limit
     )
+    if ok:
+        status = "BIDIRECTIONAL_VALID" if bidirectional else "FORWARD_ONLY_VALID"
+    else:
+        status = "BIDIRECTIONAL_FAILED" if bidirectional else "FORWARD_ONLY_FAILED"
     return {
-        "status": "FORWARD_ONLY_VALID" if ok else "FORWARD_ONLY_FAILED",
+        "status": status,
         "all_primitive_lengths_positive": lengths_positive,
-        "no_reverse_segment": lengths_positive,
+        "no_reverse_segment": reverse_count == 0,
+        "reverse_segment_count": reverse_count,
+        "reverse_length_m": round(reverse_length, 6),
+        "gear_transitions": gear_transitions,
+        "motion_directions": motion_directions,
+        "cusp_poses": cusp_poses,
+        "max_gear_transitions": MAX_ROUTE_GEAR_TRANSITIONS,
+        "gear_transitions_within_limit": transitions_within_limit,
         "joints_continuous": max_position_gap <= 1e-7
         and max_heading_gap_deg <= 1e-7,
         "max_joint_position_gap_m": round(max_position_gap, 12),
@@ -1490,6 +1601,10 @@ def _entry_maneuver_evaluation(
         target=target,
         max_alignment_rounds=MAX_ALIGNMENT_ROUNDS,
         approach_area_radius_m=APPROACH_AREA_RADIUS_M,
+        # Scene planning is executed as an evaluated fixed trajectory that
+        # ends at the staging pose. The standard Approach terminal-area gate
+        # applies to the endpoint-plan executor, not to this trajectory mode.
+        enforce_approach_area=False,
     )
     if not prediction.ok:
         return {
@@ -1915,6 +2030,7 @@ def _downstream(
             endpoint,
             target=scene.handoff.alignment_target,
             task_id=f"{scene.scene_id}:{endpoint.endpoint_id}",
+            enforce_approach_area=False,
         )
         entry = {
             "status": "ENTRY_AUDIT_OK" if evaluation.ok else "ENTRY_AUDIT_FAILED",
@@ -2036,6 +2152,12 @@ def evaluate_connector(
     if scene.inputs is None:
         raise ValueError("connector evaluation requires the scene occupancy grid")
     config = config or SearchConfig()
+    if candidate.family_id.startswith("STRAIGHT"):
+        config = replace(
+            config,
+            endpoint_position_tolerance_m=STRAIGHT_ENDPOINT_TOL_M,
+            endpoint_heading_tolerance_rad=STRAIGHT_HEADING_TOL_RAD,
+        )
     path_candidate = candidate.to_path_candidate()
     # In staging-entry mode the connector target is the pre-Entry staging pose,
     # so the target tolerance is checked against the scene's declared alignment
@@ -2103,7 +2225,7 @@ def evaluate_connector(
     ):
         reasons.append(CLASS_GEOMETRY)
     if any(failure.startswith("steering_limit_exceeded") for failure in hard) or (
-        forward["status"] != "FORWARD_ONLY_VALID"
+        forward["status"] not in ("FORWARD_ONLY_VALID", "BIDIRECTIONAL_VALID")
     ):
         reasons.append(CLASS_KINEMATICS)
     if audit["unknown_cell_count"] or audit["unknown_pose_count"]:
@@ -2151,6 +2273,9 @@ def evaluate_connector(
         classification = CLASS_FEASIBLE
         deduped = [CLASS_FEASIBLE]
 
+    execution_samples = sample_primitives(
+        candidate.primitives, config.sample_step_m
+    )
     return {
         "candidate_id": candidate.candidate_id,
         "family_id": candidate.family_id,
@@ -2179,6 +2304,16 @@ def evaluate_connector(
         "max_required_steer_deg": evaluation.max_required_steer_deg,
         "steering_limit_deg": math.degrees(scene.max_steer_rad),
         "forward_only": forward,
+        "gear_transitions": forward["gear_transitions"],
+        "reverse_segment_count": forward["reverse_segment_count"],
+        "reverse_length_m": forward["reverse_length_m"],
+        "motion_directions": list(forward["motion_directions"]),
+        "steering_profile_deg": [
+            round(item.required_steer_deg(scene.wheelbase_m), 6)
+            for item in candidate.primitives
+        ],
+        "cusp_poses": list(forward["cusp_poses"]),
+        "bidirectional": forward["reverse_segment_count"] > 0,
         "endpoint_footprint": endpoint_footprint,
         "downstream": downstream,
         "primitive_sequence": [item.to_metadata() for item in candidate.primitives],
@@ -2187,10 +2322,9 @@ def evaluate_connector(
         # second planner runs before execution.
         "execution_poses": [
             [round(pose.x, 6), round(pose.y, 6), round(pose.yaw_rad, 9)]
-            for pose in sample_primitives(
-                candidate.primitives, config.sample_step_m
-            )
+            for pose in execution_samples
         ],
+        "execution_gears": [pose.gear for pose in execution_samples],
         "pose_checks": audit["pose_checks"] if store_poses else None,
     }
 
@@ -2254,6 +2388,80 @@ class SceneApproachPlan:
     #: CAP-15-07-02B: per-endpoint scene-derived Entry maneuver set.
     entry_maneuvers: Mapping[str, Any] = field(default_factory=dict)
 
+    @property
+    def search_telemetry(self) -> dict:
+        """Aggregated bounded-search termination evidence.
+
+        A budget-limited search is never reported as exhaustive.  Only an
+        invocation that ended with an empty open set can support the
+        ``SEARCH_COMPLETED_NO_PATH`` claim.
+        """
+
+        results = [dict(item) for item in self.topology_results]
+        reasons: dict[str, int] = {}
+        for item in results:
+            termination = item.get("termination") or {}
+            reason = str(termination.get("reason") or "SEARCH_FAILED")
+            reasons[reason] = reasons.get(reason, 0) + 1
+        reasons = dict(sorted(reasons.items()))
+        expansions_total = sum(int(item.get("expansions") or 0) for item in results)
+        budget_total = sum(
+            int(item.get("expansion_budget") or 0) for item in results
+        )
+        budget_exhausted = sum(
+            1
+            for item in results
+            if (item.get("termination") or {}).get("budget_exhausted")
+        )
+        open_set_empty = sum(
+            1
+            for item in results
+            if (item.get("termination") or {}).get("open_set_empty")
+        )
+        route_found = sum(
+            1
+            for item in results
+            if (item.get("termination") or {}).get("route_found")
+        )
+        gear_transitions_total = sum(
+            int((item.get("gear") or {}).get("transitions") or 0)
+            for item in results
+        )
+        reverse_segments_total = sum(
+            int((item.get("gear") or {}).get("reverse_segment_count") or 0)
+            for item in results
+        )
+        reverse_length_total = sum(
+            float((item.get("gear") or {}).get("reverse_length_m") or 0.0)
+            for item in results
+        )
+        exhaustive = bool(results) and all(
+            reason == "SEARCH_COMPLETED_NO_PATH" for reason in reasons
+        )
+        return {
+            "invocation_count": len(results),
+            "expansions_total": expansions_total,
+            "expansion_budget_total": budget_total,
+            "termination_counts": reasons,
+            "route_found_count": route_found,
+            "gear_transitions_total": gear_transitions_total,
+            "reverse_segments_total": reverse_segments_total,
+            "reverse_length_total_m": round(reverse_length_total, 6),
+            "budget_exhausted_count": budget_exhausted,
+            "open_set_empty_count": open_set_empty,
+            "search_exhaustive_no_path": exhaustive,
+            "not_exhaustive_reason": (
+                None
+                if exhaustive
+                else (
+                    "no_search_invoked"
+                    if not results
+                    else "one or more searches were budget-limited, "
+                    "blocked, closure-limited or failed"
+                )
+            ),
+        }
+
     def to_metadata(self) -> dict:
         return {
             "schema": "vln.carla.scene_approach_planning.v1",
@@ -2267,6 +2475,7 @@ class SceneApproachPlan:
             "truncated": self.truncated,
             "topology_search": self.topology_search,
             "topology_results": [dict(item) for item in self.topology_results],
+            "search_telemetry": self.search_telemetry,
             "entry_maneuvers": {
                 key: _entry_maneuver_summary(value)
                 for key, value in self.entry_maneuvers.items()
@@ -2334,6 +2543,7 @@ def plan_scene_approach(
     endpoints: Optional[Sequence[ApproachEndpoint]] = None,
     ego_self_exclusion: bool = False,
     entry_maneuver_search: bool = False,
+    bidirectional: bool = False,
 ) -> SceneApproachPlan:
     """Derive endpoints, build bounded connectors and evaluate the full chain."""
 
@@ -2348,6 +2558,8 @@ def plan_scene_approach(
         config = replace(config, ego_self_exclusion=True)
     if entry_maneuver_search and not scene.entry_maneuver_search:
         scene = replace(scene, entry_maneuver_search=True)
+    if topology_config is not None and bidirectional and not topology_config.allow_reverse:
+        topology_config = replace(topology_config, allow_reverse=True)
     derived = derive_approach_endpoints(scene)
     if endpoints is not None:
         searched = tuple(endpoints)
@@ -2411,7 +2623,14 @@ def plan_scene_approach(
             search = plan_kinodynamic_connector(
                 scene,
                 endpoint,
-                topology_config or ConnectorSearchConfig(),
+                topology_config
+                or ConnectorSearchConfig(
+                    allow_reverse=bidirectional,
+                    goal_trigger_heading_deg=180.0 if bidirectional else 35.0,
+                    goal_trigger_distance_m=5.0 if bidirectional else 3.0,
+                    max_closure_nodes=24 if bidirectional else 8,
+                    continue_after_closure_budget=bidirectional,
+                ),
                 evaluate=_search_evaluator(scene, endpoint),
             )
             metadata = search.to_metadata(include_primitives=False)
@@ -2436,6 +2655,17 @@ def plan_scene_approach(
                                 "kind": "HYBRID_ASTAR",
                                 "search_status": search.status,
                                 "search_expansions": search.expansions,
+                                "allow_reverse": bool(
+                                    (topology_config or ConnectorSearchConfig()).allow_reverse
+                                ),
+                                "gear_transitions": search.gear_transitions,
+                                "reverse_segment_count": search.reverse_segment_count,
+                                "reverse_length_m": round(search.reverse_length_m, 6),
+                                "motion_directions": list(search.motion_directions),
+                                "cusp_poses": [
+                                    dict(item) for item in search.cusp_poses
+                                ],
+                                "search_termination": search.termination_metadata(),
                             },
                         ),
                     )

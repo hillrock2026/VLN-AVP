@@ -83,6 +83,11 @@ class ErrorCode:
     CAPABILITY_NOT_FOUND = "capability-not-found"
     CAPABILITY_INVOCATION_FAILED = "capability-invocation-failed"
     INTERNAL_ERROR = "internal-error"
+    #: A v2 experimental request was rejected because no signer is configured.
+    AUTHORIZATION_UNAVAILABLE = "authorization-unavailable"
+    #: A v2 experimental request was rejected because the signer configuration
+    #: is present but invalid.
+    AUTHORIZATION_CONFIG_INVALID = "authorization-config-invalid"
     #: Client-side: the host returned a response envelope that violates v1.
     INVALID_RESPONSE = "invalid-response"
 
@@ -368,6 +373,10 @@ class Response:
     context_after: Optional[Mapping[str, Any]] = None
     turn: Optional[int] = None
     context_updated: Optional[bool] = None
+    #: Optional Kernel authorization proof. Present only for experimental
+    #: (AgentIntent v2) requests that were signed before Runtime execution.
+    #: This is a proof, never an ExecutionPermit.
+    authorization: Optional[Mapping[str, str]] = None
 
     @property
     def ok(self) -> bool:
@@ -534,6 +543,17 @@ def parse_response_line(text: str) -> Response:
     if context_updated is not None and not isinstance(context_updated, bool):
         raise bad("response context_updated must be a boolean or null")
 
+    authorization = obj.get("authorization")
+    if authorization is not None:
+        if not isinstance(authorization, Mapping):
+            raise bad("response authorization must be an object or null")
+        for field in ("algorithm", "key_id", "digest", "signature"):
+            if not isinstance(authorization.get(field), str):
+                raise bad(
+                    "response authorization must contain string "
+                    f"{field!r}"
+                )
+
     return Response(
         request_id=request_id,
         host_kind=obj["host_kind"],
@@ -553,6 +573,9 @@ def parse_response_line(text: str) -> Response:
         context_after=dict(context_after) if context_after is not None else None,
         turn=turn,
         context_updated=context_updated,
+        authorization=(
+            dict(authorization) if authorization is not None else None
+        ),
     )
 
 

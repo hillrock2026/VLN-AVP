@@ -14,6 +14,11 @@ smallest possible adapter:
   payload to the already-arbitrated route. A request that does not match the
   permit, arrives without the token, is duplicated, or arrives concurrently is
   rejected **before** the controller callback runs.
+* AgentIntent v2 experimental requests additionally require a Kernel
+  HMAC-SHA256 proof over the exact ``raw_payload`` bytes. The bridge verifies
+  the proof (constant-time), then binds experiment_id, schedule_schema_version,
+  schedule_digest, binding_digest, session id and context revision to the
+  single-use permit. A missing/invalid proof never reaches the callback.
 * Only an accepted request invokes the callback. The callback is the existing
   CARLA constrained controller path; it returns the real pre/post state read
   from CARLA after braking.
@@ -34,17 +39,26 @@ import socketserver
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
 
 from vln.observability.trace import get_recorder
+
+from .authorization import (
+    AuthorizationError,
+    ExperimentAuthorizationExpectation,
+    VerifiedAuthorization,
+    verify_experimental_request,
+)
 
 __all__ = [
     "CAPABILITY_ID",
     "KernelBridgeError",
     "ExecutionPermit",
     "CarlaExecutionBridge",
+    "ExperimentAuthorizationExpectation",
+    "VerifiedAuthorization",
 ]
 
 CAPABILITY_ID = "parking.move"
@@ -119,6 +133,53 @@ class ExecutionPermit:
     target: Mapping[str, Any]
     payload: str
     context: Any = field(default=None, compare=False, repr=False)
+    # Experimental (v2) binding. v1 permits leave these at their defaults.
+    session_id: Optional[str] = None
+    context_revision: Optional[int] = None
+    expected_authorization: Optional[ExperimentAuthorizationExpectation] = field(
+        default=None, compare=False, repr=False
+    )
+    # Bridge-owned verified result; never supplied by a request.
+    authorization: Optional[VerifiedAuthorization] = field(
+        default=None, compare=False, repr=False
+    )
+
+    def authorization_mismatch_reason(
+        self,
+        verified: Optional[VerifiedAuthorization],
+        raw_payload: Optional[str],
+    ) -> str:
+        """Return "" when the verified request matches this permit, else a reason.
+
+        This is the permit's own trusted-binding check. It is called only by
+        the bridge after the Kernel HMAC has already been verified.
+        """
+
+        expected = self.expected_authorization
+        if expected is None:
+            if verified is not None:
+                return "unexpected_experimental_authorization"
+            return ""
+        if verified is None:
+            return "experimental_authorization_missing"
+        if raw_payload != self.payload:
+            return "raw_payload_mismatch"
+        if verified.experiment_id != expected.experiment_id:
+            return "experiment_id_mismatch"
+        if (
+            verified.schedule_schema_version
+            != expected.schedule_schema_version
+        ):
+            return "schedule_schema_version_mismatch"
+        if verified.schedule_digest != expected.schedule_digest:
+            return "schedule_digest_mismatch"
+        if verified.binding_digest != expected.binding_digest:
+            return "binding_digest_mismatch"
+        if verified.session_id != self.session_id:
+            return "session_id_mismatch"
+        if verified.context_revision != self.context_revision:
+            return "context_revision_mismatch"
+        return ""
 
 
 class CarlaExecutionBridge:
@@ -140,6 +201,8 @@ class CarlaExecutionBridge:
         host: str = "127.0.0.1",
         port: int = 0,
         request_timeout_s: float = REQUEST_TIMEOUT_S,
+        authorization_key: Optional[bytes] = None,
+        authorization_key_id: Optional[str] = None,
     ) -> None:
         if not callable(handler):
             raise TypeError("handler must be callable")
@@ -151,6 +214,21 @@ class CarlaExecutionBridge:
         self._token = token if token is not None else secrets.token_hex(32)
         if type(self._token) is not str or self._token.strip() == "":
             raise ValueError("token must be a non-blank str")
+        if (authorization_key is None) != (authorization_key_id is None):
+            raise ValueError(
+                "authorization_key and authorization_key_id must be set "
+                "together"
+            )
+        if authorization_key is not None:
+            if type(authorization_key) is not bytes or len(authorization_key) < 32:
+                raise ValueError("authorization_key must be >= 32 bytes")
+            if (
+                type(authorization_key_id) is not str
+                or authorization_key_id.strip() == ""
+            ):
+                raise ValueError("authorization_key_id must be a non-blank str")
+        self._authorization_key = authorization_key
+        self._authorization_key_id = authorization_key_id
         self._host = host
         self._port = port
         self._request_timeout_s = float(request_timeout_s)
@@ -237,12 +315,21 @@ class CarlaExecutionBridge:
         target: Mapping[str, Any],
         payload: str,
         context: Any = None,
+        session_id: Optional[str] = None,
+        context_revision: Optional[int] = None,
+        expected_authorization: Optional[
+            ExperimentAuthorizationExpectation
+        ] = None,
     ) -> ExecutionPermit:
         """Authorize exactly one execution for ``request_id``.
 
         Callers must do this only after the route was arbitrated and the
         pre-execution safety gate passed. Registering a permit performs no
         motion; it only allows a matching Kernel request to reach the callback.
+
+        An experimental (v2) permit additionally requires the trusted-side
+        expected experiment binding, session id and context revision. The
+        bridge compares those against the Kernel-verified request.
         """
 
         for name, value in (("request_id", request_id), ("intent_id", intent_id)):
@@ -250,6 +337,34 @@ class CarlaExecutionBridge:
                 raise ValueError(f"{name} must be a non-blank str")
         if type(payload) is not str or payload.strip() == "":
             raise ValueError("payload must be a non-blank str")
+        if expected_authorization is not None:
+            if not isinstance(
+                expected_authorization, ExperimentAuthorizationExpectation
+            ):
+                raise TypeError(
+                    "expected_authorization must be an "
+                    "ExperimentAuthorizationExpectation"
+                )
+            if type(session_id) is not str or session_id.strip() == "":
+                raise ValueError(
+                    "experimental permits require a non-blank session_id"
+                )
+            if type(context_revision) is not int or context_revision < 0:
+                raise ValueError(
+                    "experimental permits require a non-negative "
+                    "context_revision"
+                )
+            if expected_authorization.session_id != session_id:
+                raise ValueError(
+                    "expected_authorization.session_id does not match the permit"
+                )
+            if (
+                expected_authorization.context_revision != context_revision
+            ):
+                raise ValueError(
+                    "expected_authorization.context_revision does not match "
+                    "the permit"
+                )
         normalized_target = _exact_target(target)
         permit = ExecutionPermit(
             request_id=request_id,
@@ -257,6 +372,9 @@ class CarlaExecutionBridge:
             target=normalized_target,
             payload=payload,
             context=context,
+            session_id=session_id,
+            context_revision=context_revision,
+            expected_authorization=expected_authorization,
         )
         with self._lock:
             if request_id in self._permits:
@@ -283,7 +401,12 @@ class CarlaExecutionBridge:
     # -- request handling ----------------------------------------------
 
     def _consume_permit(
-        self, request_id: str, intent_id: str, target: Mapping[str, Any]
+        self,
+        request_id: str,
+        intent_id: str,
+        target: Mapping[str, Any],
+        verified_authorization: Optional[VerifiedAuthorization] = None,
+        raw_payload: Optional[str] = None,
     ) -> tuple[Optional[ExecutionPermit], str]:
         with self._lock:
             permit = self._permits.pop(request_id, None)
@@ -293,7 +416,13 @@ class CarlaExecutionBridge:
                 return None, "intent_id_mismatch"
             if not _targets_equal(permit.target, target):
                 return None, "target_mismatch"
-            return permit, ""
+
+            mismatch = permit.authorization_mismatch_reason(
+                verified_authorization, raw_payload
+            )
+            if mismatch:
+                return None, mismatch
+            return replace(permit, authorization=verified_authorization), ""
 
     def _record(self, transaction: dict) -> None:
         with self._lock:
@@ -323,6 +452,13 @@ class CarlaExecutionBridge:
             "intent_id": None,
             "authorized": False,
             "authorized_monotonic_ns": None,
+            "authorization_verified": False,
+            "experiment_id": None,
+            "schedule_digest": None,
+            "binding_digest": None,
+            "session_id": None,
+            "context_revision": None,
+            "authorization_key_id": None,
             "handler_started": False,
             "handler_started_monotonic_ns": None,
             "handler_finished": False,
@@ -350,6 +486,22 @@ class CarlaExecutionBridge:
                 base["request_id"] = request_id
             if type(intent_id) is str:
                 base["intent_id"] = intent_id
+            # Normal (v1) requests already carry the host session identity and
+            # expected context revision. Record them as provenance; the
+            # experimental path below still overwrites them with the
+            # HMAC-verified values.
+            request_session_id = request.get("session_id")
+            if (
+                type(request_session_id) is str
+                and request_session_id.strip()
+            ):
+                base["session_id"] = request_session_id
+            request_context_revision = request.get("expected_context_revision")
+            if (
+                type(request_context_revision) is int
+                and request_context_revision >= 0
+            ):
+                base["context_revision"] = request_context_revision
 
             token = request.get("token")
             if type(token) is not str or not hmac.compare_digest(
@@ -368,29 +520,92 @@ class CarlaExecutionBridge:
             intent = request.get("payload")
             if not isinstance(intent, Mapping):
                 raise KernelBridgeError("payload must be an AgentIntent object")
-            if set(intent) != {"contract_version", "intent_id", "action", "target"}:
-                raise KernelBridgeError("unexpected AgentIntent field set")
-            if intent.get("contract_version") != "1":
-                raise KernelBridgeError("unsupported contract_version")
-            if intent.get("action") != CAPABILITY_ID:
-                raise KernelBridgeError("AgentIntent action is not parking.move")
-            if intent.get("intent_id") != intent_id:
-                raise KernelBridgeError("payload intent_id does not match the envelope")
-            target = _exact_target(intent.get("target"))
+            raw_payload = request.get("raw_payload")
+            has_authorization = "authorization" in request
+            contract_version = intent.get("contract_version")
+            experimental = has_authorization or contract_version == "2"
 
-            permit, reason = self._consume_permit(request_id, intent_id, target)
+            verified_authorization: Optional[VerifiedAuthorization] = None
+            if experimental:
+                if (
+                    self._authorization_key is None
+                    or self._authorization_key_id is None
+                ):
+                    raise KernelBridgeError(
+                        "experimental authorization is not configured"
+                    )
+                try:
+                    verified_authorization = verify_experimental_request(
+                        request,
+                        authorization_key=self._authorization_key,
+                        authorization_key_id=self._authorization_key_id,
+                    )
+                except AuthorizationError as exc:
+                    raise KernelBridgeError(
+                        f"authorization verification failed: {exc}"
+                    ) from exc
+                target = _exact_target(verified_authorization.target)
+            else:
+                if set(intent) != {
+                    "contract_version",
+                    "intent_id",
+                    "action",
+                    "target",
+                }:
+                    raise KernelBridgeError("unexpected AgentIntent field set")
+                if contract_version != "1":
+                    raise KernelBridgeError("unsupported contract_version")
+                if intent.get("action") != CAPABILITY_ID:
+                    raise KernelBridgeError("AgentIntent action is not parking.move")
+                if intent.get("intent_id") != intent_id:
+                    raise KernelBridgeError(
+                        "payload intent_id does not match the envelope"
+                    )
+                if raw_payload is not None:
+                    if type(raw_payload) is not str:
+                        raise KernelBridgeError("raw_payload must be a string")
+                    try:
+                        raw_intent = json.loads(raw_payload)
+                    except ValueError as exc:
+                        raise KernelBridgeError(
+                            f"raw_payload is not valid JSON: {exc}"
+                        ) from exc
+                    if raw_intent != dict(intent):
+                        raise KernelBridgeError(
+                            "payload does not match raw_payload"
+                        )
+                target = _exact_target(intent.get("target"))
+
+            permit, reason = self._consume_permit(
+                request_id,
+                intent_id,
+                target,
+                verified_authorization,
+                raw_payload if experimental else None,
+            )
             if permit is None:
                 raise KernelBridgeError(reason)
-            try:
-                permitted_intent = json.loads(permit.payload)
-            except ValueError as exc:
-                # The permit is consumed; a mismatch is terminal for this id.
-                raise KernelBridgeError(
-                    f"permitted payload is not valid JSON: {exc}"
-                ) from exc
-            if permitted_intent != intent:
-                raise KernelBridgeError("payload mismatch")
+            if not experimental:
+                try:
+                    permitted_intent = json.loads(permit.payload)
+                except ValueError as exc:
+                    # The permit is consumed; a mismatch is terminal for this id.
+                    raise KernelBridgeError(
+                        f"permitted payload is not valid JSON: {exc}"
+                    ) from exc
+                if permitted_intent != intent:
+                    raise KernelBridgeError("payload mismatch")
             base["authorized"] = True
+            base["authorization_verified"] = verified_authorization is not None
+            if verified_authorization is not None:
+                base["experiment_id"] = verified_authorization.experiment_id
+                base["schedule_digest"] = verified_authorization.schedule_digest
+                base["binding_digest"] = verified_authorization.binding_digest
+                base["session_id"] = verified_authorization.session_id
+                base["context_revision"] = (
+                    verified_authorization.context_revision
+                )
+                base["authorization_key_id"] = verified_authorization.key_id
             authorized_ns = time.monotonic_ns()
             base["authorized_monotonic_ns"] = authorized_ns
 

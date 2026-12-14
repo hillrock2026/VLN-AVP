@@ -82,6 +82,7 @@ from vln.parking.autonomous import (  # noqa: E402
     VerificationObservation,
     approach_state_from_result,
     observations_still_needed,
+    verification_continuation_decision,
     verify_target,
 )
 from vln.parking.session_decision import (  # noqa: E402
@@ -1711,6 +1712,18 @@ def _run_verification_attempts(
         last_result = result
         prior_observations.extend(observations)
         prior_captures = attempt_captures
+        continuation_ok, continuation_reason = (
+            verification_continuation_decision(result, actions)
+        )
+        continuation = {
+            "ok": bool(continuation_ok),
+            "reason": continuation_reason,
+            "aggregate_stage": result.stage,
+            "action_count": len(actions),
+            "invalid_action_count": sum(
+                1 for action in actions if action.get("valid") is not True
+            ),
+        }
         attempt_record = {
             "attempt": attempt_index,
             "views": [item.view_name for item in observations],
@@ -1725,24 +1738,25 @@ def _run_verification_attempts(
             "requests": requests,
             "actions": actions,
             "verification": result.to_metadata(),
+            "continuation": continuation,
             "stopped": stopped,
         }
         attempts.append(attempt_record)
         _write_json(attempt_dir / "verification.json", attempt_record)
+        if continuation_ok:
+            return {
+                "ok": True,
+                "stage": result.stage,
+                "verification": result.to_metadata(),
+                "result_object": result,
+                "attempts": attempts,
+                "continuation": continuation,
+                "recovery_used": attempt_index > 1,
+            }
         if result.stage == AutonomousParkingStage.TARGET_CONFIRMED:
-            if actions and all(
-                action.get("continue_session") is True for action in actions
-            ):
-                return {
-                    "ok": True,
-                    "stage": result.stage,
-                    "verification": result.to_metadata(),
-                    "result_object": result,
-                    "attempts": attempts,
-                    "recovery_used": attempt_index > 1,
-                }
-            if any(action.get("safe_stop") for action in actions):
-                break
+            # The aggregate confirmed but failed an authoritative safety
+            # condition (conflict/identity/coverage/action contradiction).
+            break
         if any(action.get("safe_stop") for action in actions):
             break
         if result.conflict:

@@ -1420,6 +1420,109 @@ def _obstacles_overlapping_square(
     return found
 
 
+def _safe_probe_placement(
+    box: Any,
+    objects: Sequence[SceneObject],
+    target_id: str,
+    axis: str,
+    z_m: float,
+    margin_m: float = TARGETED_PROBE_MARGIN_M,
+) -> tuple[float, float]:
+    """Pick an axis-aligned targeted-probe (through, z) that is uniquely attributable.
+
+    ``attribute_point`` maps a hit to every environment AABB that contains it,
+    and the targeted ray is axis-aligned: every hit shares one fixed
+    (through, z) pair (``through`` is the horizontal axis *not* spanned by the
+    probe). If a *different* selected object's AABB also contains that pair, a
+    legitimate hit lands inside two boxes and is reported ``AMBIGUOUS``.
+
+    Only objects the ray can actually reach matter: a neighbour blocks the
+    placement only when its AABB overlaps the probe *segment* (so its span on
+    ``axis`` meets ``[span - margin, span + margin]``) in addition to sharing
+    the ``(through, z)`` pair. Distant objects that merely project onto the
+    same pair along the ray are ignored.
+
+    We return the original centre placement unchanged whenever no reachable
+    neighbour shares the pair (the common, non-overlapping case, so behaviour
+    there is byte-identical), and otherwise search nearby placements -- raise
+    ``z`` over a shorter neighbour, or slide ``through`` past a narrower one --
+    for the first pair that only the target owns. A placement is still a real
+    ``cast_ray`` through the target; it never widens an acceptance rule, it
+    only removes a box-attribution ambiguity. If no unique pair exists the
+    original centre placement is returned unchanged.
+    """
+
+    x0, x1 = box.x_span
+    y0, y1 = box.y_span
+    z0, z1 = box.z_span
+    z_span = z1 - z0
+    z_inset = min(0.03, 0.25 * z_span) if z_span > 0 else 0.0
+    z_lo, z_hi = z0 + z_inset, z1 - z_inset
+    if z_lo > z_hi:
+        z_lo = z_hi = 0.5 * (z0 + z1)
+    z_center = min(max(z_m, z_lo), z_hi)
+
+    if axis == "x":
+        through_dim = "y"
+        t0, t1 = y0, y1
+        thin0, thin1 = x0, x1
+    else:
+        through_dim = "x"
+        t0, t1 = x0, x1
+        thin0, thin1 = y0, y1
+    t_center = 0.5 * (t0 + t1)
+    t_span = t1 - t0
+    segment_lo = thin0 - margin_m - TARGETED_BBOX_TOLERANCE_M
+    segment_hi = thin1 + margin_m + TARGETED_BBOX_TOLERANCE_M
+    tol = TARGETED_BBOX_TOLERANCE_M
+
+    def _shared(through_value: float, z_value: float) -> bool:
+        for other in objects:
+            if other.object_id == target_id:
+                continue
+            other_box = other.world_box
+            span = (
+                other_box.y_span
+                if through_dim == "y"
+                else other_box.x_span
+            )
+            other_z = other_box.z_span
+            other_thin = (
+                other_box.x_span if axis == "x" else other_box.y_span
+            )
+            if not (
+                span[0] - tol <= through_value <= span[1] + tol
+                and other_z[0] - tol <= z_value <= other_z[1] + tol
+            ):
+                continue
+            # The ray only reaches objects whose span on the probe axis meets
+            # the swept segment.
+            if other_thin[1] < segment_lo or other_thin[0] > segment_hi:
+                continue
+            return True
+        return False
+
+    if not _shared(t_center, z_center):
+        return t_center, z_center
+
+    candidates: list[tuple[float, float]] = [(t_center, z_center)]
+    # Prefer climbing over a shorter neighbour before sliding sideways, so a
+    # tall object keeps its through-coordinate and only its height changes.
+    for fraction in (0.10, 0.20, 0.30, 0.40, 0.45, 0.50):
+        candidates.append((t_center, min(z0 + fraction * z_span, z_hi)))
+    for fraction in (
+        0.05, 0.08, 0.10, 0.12, 0.16, 0.20, 0.24, 0.28, 0.32, 0.36, 0.40, 0.44, 0.48,
+    ):
+        candidates.append((t0 + fraction * t_span, z_center))
+        candidates.append((t1 - fraction * t_span, z_center))
+    for through_value, z_value in candidates[1:]:
+        if not (t0 <= through_value <= t1 and z0 <= z_value <= z1):
+            continue
+        if not _shared(through_value, z_value):
+            return through_value, z_value
+    return t_center, z_center
+
+
 def _targeted_probe(
     world: Any,
     carla_module: Any,
@@ -1437,17 +1540,18 @@ def _targeted_probe(
     x0, x1 = box.x_span
     y0, y1 = box.y_span
     z0, z1 = box.z_span
-    z_test = min(max(z_m, z0 + 0.03), z1 - 0.03)
     span_x = x1 - x0
     span_y = y1 - y0
-    if span_x < span_y:
-        axis = "x"
-        origin = Vec3(x0 - margin_m, box.center.y, z_test)
-        endpoint = Vec3(x1 + margin_m, box.center.y, z_test)
+    axis = "x" if span_x < span_y else "y"
+    through_value, z_test = _safe_probe_placement(
+        box, objects, scene_object.object_id, axis, z_m, margin_m
+    )
+    if axis == "x":
+        origin = Vec3(x0 - margin_m, through_value, z_test)
+        endpoint = Vec3(x1 + margin_m, through_value, z_test)
     else:
-        axis = "y"
-        origin = Vec3(box.center.x, y0 - margin_m, z_test)
-        endpoint = Vec3(box.center.x, y1 + margin_m, z_test)
+        origin = Vec3(through_value, y0 - margin_m, z_test)
+        endpoint = Vec3(through_value, y1 + margin_m, z_test)
     if direction_sign < 0:
         origin, endpoint = endpoint, origin
     query = cast_ray_query(
@@ -1486,6 +1590,8 @@ def _targeted_probe(
         "name": scene_object.name,
         "query_id": query.query_id,
         "axis": axis,
+        "through_axis": "y" if axis == "x" else "x",
+        "through_m": round(through_value, 6),
         "z_m": round(z_test, 6),
         "ray_confirmed": confirmed,
         "hits": hit_records,
@@ -1541,6 +1647,7 @@ def capture_required_region(
     object_select_z_range_m: tuple[float, float] = OBJECT_SELECT_Z_RANGE_M,
     targeted_probe_z_m: float = TARGETED_PROBE_Z_M,
     dynamic_identity_evidence: Optional[DynamicIdentityEvidence] = None,
+    ego_actor_id: Optional[int] = None,
 ) -> CaptureResult:
     """Collect static geometry evidence with read-only CARLA calls only."""
 
@@ -1558,6 +1665,8 @@ def capture_required_region(
         raise ValueError("ground probe must point downward")
     if object_select_z_range_m[0] >= object_select_z_range_m[1]:
         raise ValueError("object select z range must have positive extent")
+    if ego_actor_id is not None and type(ego_actor_id) is not int:
+        raise ValueError("ego_actor_id must be an int or None")
 
     environment_objects = collect_environment_objects(world, carla_module)
     dynamic_actors = collect_dynamic_actors(world)
@@ -1932,6 +2041,19 @@ def capture_required_region(
             and box.y_span[1] >= cell.y - plan.resolution_m * 0.5
             and box.y_span[0] <= cell.y + plan.resolution_m * 0.5
         ]
+        dynamic_ego_overlap = bool(
+            ego_actor_id is not None
+            and str(ego_actor_id) in {str(value) for value in dynamic_overlap_ids}
+        )
+        dynamic_non_ego_overlap_ids = (
+            []
+            if ego_actor_id is None
+            else [
+                value
+                for value in dynamic_overlap_ids
+                if str(value) != str(ego_actor_id)
+            ]
+        )
 
         dynamic_attribution = None
         if dynamic_overlap_ids and dynamic_identity_evidence is not None:
@@ -2051,6 +2173,25 @@ def capture_required_region(
             if horizontal_status == CLASS_CLEAR_AT_TESTED_QUERY:
                 horizontal_status = CLASS_UNKNOWN
                 horizontal_cause = "TARGETED_OBJECT_MESH_UNRESOLVED"
+        # The ego is not an obstacle to itself. When the only body-band dynamic
+        # actor overlapping this cell is the ego (no non-ego overlap), the
+        # dynamic-overlap unknown (e.g. a mesh-free collision-box corner) must
+        # not survive: fall through to the *environment* evidence instead. Any
+        # real environment body hit / unknown still wins above and below, and a
+        # genuine non-ego overlap keeps the conservative dynamic-unknown branch.
+        ego_self_only = bool(
+            dynamic_ego_overlap and not dynamic_non_ego_overlap_ids
+        )
+        if ego_self_only:
+            combine_overlap_ids: Sequence[str] = ()
+            combine_dynamic_attribution = ATTRIBUTION_EGO_CONFIRMED
+        else:
+            combine_overlap_ids = dynamic_overlap_ids
+            combine_dynamic_attribution = (
+                None
+                if dynamic_attribution is None
+                else dynamic_attribution.classification
+            )
         final_status, final_cause = combine_cell_status(
             base_status=base_status,
             base_cause=base_cause,
@@ -2060,19 +2201,16 @@ def capture_required_region(
             horizontal_cause=horizontal_cause,
             targeted_obstacle=targeted_obstacle_hits > 0,
             duplicate_conflict=duplicate_conflict,
-            dynamic_actor_overlap_ids=dynamic_overlap_ids,
-            dynamic_hit_attribution=(
-                None
-                if dynamic_attribution is None
-                else dynamic_attribution.classification
-            ),
+            dynamic_actor_overlap_ids=combine_overlap_ids,
+            dynamic_hit_attribution=combine_dynamic_attribution,
         )
         unresolved_attribution = (
             column.unattributed_body_hits > 0
             or unresolved_horizontal
             or targeted_unresolved
             or (
-                dynamic_attribution is not None
+                not ego_self_only
+                and dynamic_attribution is not None
                 and dynamic_attribution.classification
                 not in (ATTRIBUTION_EGO_CONFIRMED, ATTRIBUTION_NO_OVERLAP)
             )
@@ -2128,6 +2266,8 @@ def capture_required_region(
                     "unresolved_object_ids": sorted(targeted_unresolved_ids),
                 },
                 "dynamic_actor_overlap_ids": dynamic_overlap_ids,
+                "dynamic_ego_overlap": dynamic_ego_overlap,
+                "dynamic_non_ego_overlap_ids": dynamic_non_ego_overlap_ids,
                 "dynamic_hit_attribution": (
                     None
                     if dynamic_attribution is None

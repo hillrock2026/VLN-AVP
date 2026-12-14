@@ -21,6 +21,7 @@ from vln.carla.parking_geometry import (
     Footprint,
     footprint_clearance,
     footprint_polygon_clearance,
+    path_curvature_at_s,
     turn_metrics,
 )
 from vln.parking.entry import (
@@ -39,6 +40,9 @@ __all__ = [
 ]
 
 ENTRY_STEP_M = 0.05
+#: Curvature metrics step. 0.10 m avoids single-sample polyline noise while
+#: still exposing a connector/arc curvature step.
+ENTRY_CURVATURE_STEP_M = 0.10
 
 
 def _tangent_at(
@@ -232,12 +236,61 @@ def route_geometry_audit(route: EntryRoute) -> dict:
         reasons.append("terminal_boundary_clearance")
     if corridor_violations:
         reasons.append(f"corridor_violations={corridor_violations}")
+    curvature_values = [
+        path_curvature_at_s(
+            route.points,
+            route.cumulative,
+            min(route.length_m, index * ENTRY_CURVATURE_STEP_M),
+        )
+        for index in range(
+            int(math.floor(route.length_m / ENTRY_CURVATURE_STEP_M)) + 1
+        )
+    ]
+    if curvature_values and curvature_values[-1] != path_curvature_at_s(
+        route.points, route.cumulative, route.length_m
+    ):
+        curvature_values.append(
+            path_curvature_at_s(
+                route.points, route.cumulative, route.length_m
+            )
+        )
+    max_curvature = (
+        max(abs(value) for value in curvature_values)
+        if curvature_values
+        else 0.0
+    )
+    wheelbase = float(turn.get("wheelbase_m") or 3.0)
+    local_curvature_steer = math.degrees(
+        math.atan(wheelbase * float(max_curvature))
+    )
+    curvature_variation = max(
+        (
+            abs(curvature_values[index] - curvature_values[index - 1])
+            for index in range(1, len(curvature_values))
+        ),
+        default=0.0,
+    )
     return {
         "ok": not reasons,
         "reasons": list(dict.fromkeys(reasons)),
         "samples": samples,
         "route_length_m": round(route.length_m, 4),
         "turn": turn,
+        "max_tangent_discontinuity_deg": round(
+            float(turn.get("max_turn_deg") or 0.0), 4
+        ),
+        "max_curvature_m1": round(float(max_curvature), 6),
+        "local_curvature_required_steer_deg": round(
+            float(local_curvature_steer), 4
+        ),
+        "min_curvature_radius_m": (
+            None
+            if max_curvature <= 1e-9
+            else round(1.0 / float(max_curvature), 4)
+        ),
+        "curvature_variation_m1": round(float(curvature_variation), 6),
+        "curvature_samples": len(curvature_values),
+        "curvature_step_m": ENTRY_CURVATURE_STEP_M,
         "min_obstacle_clearance_m": None
         if min_obstacle is None
         else round(min_obstacle, 4),

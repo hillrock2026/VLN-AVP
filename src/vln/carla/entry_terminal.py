@@ -221,12 +221,15 @@ def footprint_bay_penetration_m(
     footprint: Footprint,
     bay_polygon: Sequence[Sequence[float]],
 ) -> float:
-    """Deepest distance from an outside footprint corner to the bay boundary.
+    """Strict deepest corner-to-nearest-bay-edge distance (legacy metric).
 
-    Zero means the whole rotated footprint is inside the bay. During Entry the
-    opening edge is intentionally crossed, so a non-zero value is expected
-    while the vehicle is still outside; the executor uses this depth only
-    after the reference point has entered the bay.
+    Zero means the whole rotated footprint is inside the bay. This metric
+    intentionally treats every polygon edge the same, including an opening
+    edge that the Entry route is allowed to cross; it is the fail-closed
+    fallback used when the directional boundary model in
+    :mod:`vln.carla.bay_boundary` cannot establish edge identities. The
+    production Entry guard measures wall-edge penetration with
+    :func:`vln.carla.bay_boundary.evaluate_entry_boundary_guard`.
     """
 
     if not isinstance(footprint, Footprint):

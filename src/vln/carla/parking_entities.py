@@ -26,16 +26,7 @@ import math
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
-from .parking_verdict import (
-    BAY03_CENTER,
-    BAY03_ID,
-    BAY03_POLYGON,
-    BAY11_CENTER,
-    BAY11_ID,
-    BAY11_POLYGON,
-    BAY11_SLOT_NODE_ID,
-    PARKING_SLOT_NODE_ID,
-)
+from .parking_target_descriptor import PARKING_TARGET_DESCRIPTORS
 
 __all__ = [
     "BayEntity",
@@ -80,9 +71,17 @@ class BayEntity:
     center: tuple[float, float]
 
 
-BAY_ENTITIES = (
-    BayEntity(BAY03_ID, PARKING_SLOT_NODE_ID, BAY03_POLYGON, BAY03_CENTER),
-    BayEntity(BAY11_ID, BAY11_SLOT_NODE_ID, BAY11_POLYGON, BAY11_CENTER),
+#: Registered production targets come from the shared descriptor registry.
+#: Iteration order preserves bay03, bay11 first so existing candidate labels
+#: and regression fixtures do not change.
+BAY_ENTITIES = tuple(
+    BayEntity(
+        descriptor.bay_id,
+        descriptor.slot_node_id,
+        descriptor.bay_geometry.slot_polygon,
+        descriptor.bay_geometry.center_xy,
+    )
+    for descriptor in PARKING_TARGET_DESCRIPTORS.values()
 )
 
 _BY_ID = {entity.bay_id: entity for entity in BAY_ENTITIES}

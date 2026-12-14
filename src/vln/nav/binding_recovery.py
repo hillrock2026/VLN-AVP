@@ -101,12 +101,14 @@ __all__ = [
     "CRITICAL_OCCLUSION_EXCLUDE_RATIO",
     "CRITICAL_OCCLUSION_OCCLUDED_RATIO",
     "BOUNDARY_OCCLUSION_NOTE_RATIO",
+    "EVIDENCE_DIAGNOSTICS_SCHEMA",
     "TargetIdentityObservation",
     "TargetOccupancyEvidence",
     "TargetOccupancyAssessment",
     "EvidenceAcceptance",
     "assess_evidence_acceptance",
     "assess_target_occupancy",
+    "assessment_diagnostics",
     "build_recovery_binding",
 ]
 
@@ -231,6 +233,10 @@ REASON_TARGETED_CLAIM_NOT_OCCLUSION_ATTRIBUTED = (
 CRITICAL_OCCLUSION_EXCLUDE_RATIO = 0.10
 CRITICAL_OCCLUSION_OCCLUDED_RATIO = 0.50
 BOUNDARY_OCCLUSION_NOTE_RATIO = 0.50
+
+#: Machine-readable diagnostics carried with a binding failure. They are a
+#: read-only projection of the assessment and never alter its decision.
+EVIDENCE_DIAGNOSTICS_SCHEMA = "vln.cap18_01c03.evidence_diagnostics.v1"
 
 
 def _nonblank(value: object, name: str) -> str:
@@ -909,6 +915,72 @@ class TargetOccupancyAssessment:
             "reasons": list(self.reasons),
             "frame_ids": list(self.frame_ids),
         }
+
+
+def assessment_diagnostics(
+    assessment: TargetOccupancyAssessment,
+) -> dict:
+    """Preserve the exact refusal reason codes of one assessment.
+
+    This is a read-only projection. It does not reinterpret the decision, does
+    not change occupancy or identity state, and does not promote an excluded
+    view. It exists so an upstream failure can keep ``decision_code`` and every
+    per-evidence reason code instead of collapsing to one generic message.
+    """
+
+    if not isinstance(assessment, TargetOccupancyAssessment):
+        raise TypeError("assessment must be a TargetOccupancyAssessment")
+    reason_codes: list[str] = list(assessment.reasons)
+    excluded: list[dict] = []
+    for entry in assessment.excluded:
+        codes = [str(code) for code in (entry.get("reason_codes") or ())]
+        reason_codes.extend(codes)
+        excluded.append(
+            {
+                "evidence_id": entry.get("evidence_id"),
+                "source": entry.get("source"),
+                "occupancy": entry.get("occupancy"),
+                "identity_status": entry.get("identity_status"),
+                "target_visibility": entry.get("target_visibility"),
+                "acceptance_status": entry.get("acceptance_status"),
+                "image_quality_status": entry.get("image_quality_status"),
+                "reason_codes": codes,
+            }
+        )
+    ignored = [
+        {
+            "evidence_id": entry.get("evidence_id"),
+            "source": entry.get("source"),
+            "reason": entry.get("reason"),
+        }
+        for entry in assessment.ignored
+    ]
+    return {
+        "schema": EVIDENCE_DIAGNOSTICS_SCHEMA,
+        "authority": (
+            "read-only projection of the production assessment; the "
+            "assessment decision is unchanged"
+        ),
+        "target_bay_id": assessment.target_bay_id,
+        "target_slot_node_id": assessment.target_slot_node_id,
+        "decision_code": assessment.decision_code,
+        "identity_status": assessment.identity_status,
+        "occupancy": assessment.occupancy,
+        "sufficient": assessment.sufficient,
+        "reason_codes": list(dict.fromkeys(reason_codes)),
+        "reasons": list(assessment.reasons),
+        "identity_uncertain_ids": list(assessment.identity_uncertain_ids),
+        "quality_issue_ids": list(assessment.quality_issue_ids),
+        "unresolved_occupied_ids": list(assessment.unresolved_occupied_ids),
+        "accepted_count": assessment.accepted_count,
+        "excluded_count": assessment.excluded_count,
+        "degraded_count": assessment.degraded_count,
+        "raw_evidence_count": assessment.raw_evidence_count,
+        "independent_view_count": assessment.independent_view_count,
+        "excluded": excluded,
+        "ignored": ignored,
+        "occupancy_unchanged": True,
+    }
 
 
 def _identity_status_map(

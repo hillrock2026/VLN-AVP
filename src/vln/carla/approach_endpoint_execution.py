@@ -131,6 +131,7 @@ APPROACH_TERMINAL_CONNECTOR_FRACTIONS = tuple(
 class TerminalFailureCode:
     NO_FEASIBLE_ENDPOINT = "NO_FEASIBLE_ENDPOINT"
     ENDPOINT_UNREACHABLE = "ENDPOINT_UNREACHABLE"
+    APPROACH_REFERENCE_CONFLICT = "APPROACH_REFERENCE_CONFLICT"
     ROUTE_PLANNING_FAILED = "ROUTE_PLANNING_FAILED"
     TERMINAL_POSE_NOT_REACHED = "TERMINAL_POSE_NOT_REACHED"
     TERMINAL_HEADING_NOT_REACHED = "TERMINAL_HEADING_NOT_REACHED"
@@ -141,6 +142,7 @@ class TerminalFailureCode:
         {
             NO_FEASIBLE_ENDPOINT,
             ENDPOINT_UNREACHABLE,
+            APPROACH_REFERENCE_CONFLICT,
             ROUTE_PLANNING_FAILED,
             TERMINAL_POSE_NOT_REACHED,
             TERMINAL_HEADING_NOT_REACHED,
@@ -506,6 +508,17 @@ class ApproachExecutionTarget:
     y: float
     yaw_rad: float
     source: str = "approach_endpoint_plan"
+    #: The node identity/coordinates the endpoint plan was evaluated against.
+    #: Both are optional for legacy in-process callers; when the plan JSON
+    #: carries a reference the loader populates them and the execution
+    #: boundary refuses a mismatch instead of silently using another node.
+    approach_node_id: Optional[str] = None
+    approach_node_xy: Optional[tuple[float, float]] = None
+    #: Measured centre of the terminal area the endpoint was planned in. When
+    #: present it is the gate reference instead of ``approach_node_xy``; the
+    #: node still proves route identity. This separates the bay-11 graph node
+    #: (Entry arc exit) from its measured staging area.
+    approach_terminal_xy: Optional[tuple[float, float]] = None
 
     def __post_init__(self) -> None:
         _nonblank(self.endpoint_id, "endpoint_id")
@@ -513,13 +526,40 @@ class ApproachExecutionTarget:
         object.__setattr__(self, "x", _finite(self.x, "x"))
         object.__setattr__(self, "y", _finite(self.y, "y"))
         object.__setattr__(self, "yaw_rad", _finite(self.yaw_rad, "yaw_rad"))
+        if self.approach_node_id is not None:
+            _nonblank(self.approach_node_id, "approach_node_id")
+        for name in ("approach_node_xy", "approach_terminal_xy"):
+            point = getattr(self, name)
+            if point is None:
+                continue
+            if not isinstance(point, (tuple, list)) or len(point) != 2:
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                    f"{name} must be an (x, y) pair",
+                )
+            object.__setattr__(
+                self,
+                name,
+                (
+                    _finite(point[0], f"{name}.x"),
+                    _finite(point[1], f"{name}.y"),
+                ),
+            )
+
+    @property
+    def terminal_xy(self) -> tuple[float, float]:
+        if self.approach_terminal_xy is not None:
+            return self.approach_terminal_xy
+        if self.approach_node_xy is not None:
+            return self.approach_node_xy
+        return (self.x, self.y)
 
     @property
     def pose(self) -> tuple[float, float, float]:
         return (self.x, self.y, self.yaw_rad)
 
     def to_metadata(self) -> dict:
-        return {
+        payload = {
             "endpoint_id": self.endpoint_id,
             "x": round(self.x, 4),
             "y": round(self.y, 4),
@@ -527,6 +567,31 @@ class ApproachExecutionTarget:
             "yaw_deg": round(math.degrees(wrap_angle(self.yaw_rad)), 4),
             "source": self.source,
         }
+        if (
+            self.approach_node_id is not None
+            or self.approach_node_xy is not None
+            or self.approach_terminal_xy is not None
+        ):
+            payload["approach_reference"] = {
+                "approach_node_id": self.approach_node_id,
+                "approach_node_xy": (
+                    None
+                    if self.approach_node_xy is None
+                    else [
+                        round(self.approach_node_xy[0], 6),
+                        round(self.approach_node_xy[1], 6),
+                    ]
+                ),
+                "terminal_xy": (
+                    None
+                    if self.approach_terminal_xy is None
+                    else [
+                        round(self.approach_terminal_xy[0], 6),
+                        round(self.approach_terminal_xy[1], 6),
+                    ]
+                ),
+            }
+        return payload
 
 
 @dataclass(frozen=True)
@@ -545,6 +610,8 @@ class ApproachTerminalPlan:
     approach_node_xy: tuple[float, float]
     approach_area_distance_m: float
     requested_lead_in_m: float = APPROACH_TERMINAL_LEAD_IN_M
+    approach_node_id: Optional[str] = None
+    approach_terminal_xy: Optional[tuple[float, float]] = None
     start_connector_used: bool = False
     start_cross_track_m: Optional[float] = None
     start_heading_error_deg: Optional[float] = None
@@ -596,6 +663,10 @@ class ApproachTerminalPlan:
             "heading_tolerance_deg": self.heading_tolerance_deg,
             "speed_cap_mps": self.speed_cap_mps,
             "approach_node_xy": [round(v, 4) for v in self.approach_node_xy],
+            "approach_terminal_xy": [
+                round(v, 4) for v in (self.approach_terminal_xy or self.approach_node_xy)
+            ],
+            "approach_node_id": self.approach_node_id,
             "approach_area_distance_m": round(self.approach_area_distance_m, 4),
             "start_connector": {
                 "used": self.start_connector_used,
@@ -621,8 +692,20 @@ class ApproachTerminalPlan:
         }
 
 
-def load_approach_endpoint_plan(path: str | Path) -> ApproachExecutionTarget:
-    """Read the selected endpoint from ``approach_endpoint_plan.json``."""
+def load_approach_endpoint_plan(
+    path: str | Path,
+    *,
+    expected_approach_node_id: Optional[str] = None,
+    expected_approach_node_xy: Optional[tuple[float, float]] = None,
+) -> ApproachExecutionTarget:
+    """Read the selected endpoint from ``approach_endpoint_plan.json``.
+
+    When the executor supplies the node it will actually stop against, the
+    plan must carry a matching ``approach_reference``. A legacy plan without
+    one, or a plan evaluated against another node, is refused: the pre-session
+    gate and the executor may never measure the endpoint against different
+    references (CAP-18.01C-01).
+    """
 
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -663,12 +746,96 @@ def load_approach_endpoint_plan(path: str | Path) -> ApproachExecutionTarget:
             TerminalFailureCode.ROUTE_PLANNING_FAILED,
             "selected endpoint has no yaw; refusing a position-only target",
         )
+
+    reference = payload.get("approach_reference")
+    node_id: Optional[str] = None
+    node_xy: Optional[tuple[float, float]] = None
+    terminal_xy: Optional[tuple[float, float]] = None
+    if reference is not None:
+        if not isinstance(reference, dict):
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                "approach_reference is not a JSON object",
+            )
+        raw_id = reference.get("approach_node_id")
+        if raw_id is not None:
+            if type(raw_id) is not str or not raw_id.strip():
+                raise ApproachTerminalError(
+                    TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                    "approach_reference.approach_node_id is not a non-blank str",
+                )
+            node_id = raw_id
+        raw_xy = reference.get("approach_node_xy")
+        if raw_xy is not None:
+            if (
+                not isinstance(raw_xy, (list, tuple))
+                or len(raw_xy) != 2
+                or any(
+                    type(value) not in (int, float)
+                    or not math.isfinite(float(value))
+                    for value in raw_xy
+                )
+            ):
+                raise ApproachTerminalError(
+                    TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                    "approach_reference.approach_node_xy is not a finite "
+                    "(x, y) pair",
+                )
+            node_xy = (float(raw_xy[0]), float(raw_xy[1]))
+        raw_terminal = reference.get("terminal_xy")
+        if raw_terminal is not None:
+            if (
+                not isinstance(raw_terminal, (list, tuple))
+                or len(raw_terminal) != 2
+                or any(
+                    type(value) not in (int, float)
+                    or not math.isfinite(float(value))
+                    for value in raw_terminal
+                )
+            ):
+                raise ApproachTerminalError(
+                    TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                    "approach_reference.terminal_xy is not a finite (x, y) pair",
+                )
+            terminal_xy = (float(raw_terminal[0]), float(raw_terminal[1]))
+
+    if expected_approach_node_id is not None:
+        if reference is None:
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                "the approach plan carries no terminal reference; refusing to "
+                f"measure it against {expected_approach_node_id!r}",
+            )
+        if node_id != expected_approach_node_id:
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                f"approach plan reference {node_id!r} does not match the "
+                f"execution node {expected_approach_node_id!r}",
+            )
+    if expected_approach_node_xy is not None:
+        expected = (float(expected_approach_node_xy[0]), float(expected_approach_node_xy[1]))
+        if node_xy is None:
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                "the approach plan carries no terminal node coordinates; "
+                "refusing to assume the execution node position",
+            )
+        if math.hypot(node_xy[0] - expected[0], node_xy[1] - expected[1]) > 1e-6:
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                f"approach plan node {node_xy} does not match the execution "
+                f"node {expected}",
+            )
+
     return ApproachExecutionTarget(
         endpoint_id=_nonblank(endpoint.get("endpoint_id"), "endpoint_id"),
         x=endpoint.get("x"),
         y=endpoint.get("y"),
         yaw_rad=yaw_rad,
         source=str(endpoint.get("source") or "approach_endpoint_plan"),
+        approach_node_id=node_id,
+        approach_node_xy=node_xy,
+        approach_terminal_xy=terminal_xy,
     )
 
 
@@ -677,6 +844,7 @@ def plan_approach_terminal(
     *,
     approach_node_xy: tuple[float, float],
     target: ApproachExecutionTarget,
+    approach_node_id: Optional[str] = None,
     lead_in_m: float = APPROACH_TERMINAL_LEAD_IN_M,
     position_tolerance_m: float = APPROACH_TERMINAL_POSITION_TOLERANCE_M,
     heading_tolerance_deg: float = APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
@@ -805,11 +973,44 @@ def plan_approach_terminal(
             "speed_cap_mps must be in (0, 1]",
         )
     node_x, node_y = float(approach_node_xy[0]), float(approach_node_xy[1])
-    area_distance = math.hypot(target.x - node_x, target.y - node_y)
+    if approach_node_id is not None:
+        if type(approach_node_id) is not str or not approach_node_id.strip():
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                "approach_node_id must be a non-blank str",
+            )
+        if (
+            target.approach_node_id is not None
+            and target.approach_node_id != approach_node_id
+        ):
+            raise ApproachTerminalError(
+                TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+                f"endpoint was planned against {target.approach_node_id!r}, "
+                f"execution uses {approach_node_id!r}",
+            )
+    if target.approach_node_xy is not None and (
+        math.hypot(
+            target.approach_node_xy[0] - node_x,
+            target.approach_node_xy[1] - node_y,
+        )
+        > 1e-6
+    ):
+        raise ApproachTerminalError(
+            TerminalFailureCode.APPROACH_REFERENCE_CONFLICT,
+            f"endpoint was planned against node {target.approach_node_xy}, "
+            f"execution uses {approach_node_xy}",
+        )
+    area_x, area_y = (
+        target.approach_terminal_xy
+        if target.approach_terminal_xy is not None
+        else (node_x, node_y)
+    )
+    area_distance = math.hypot(target.x - area_x, target.y - area_y)
     if area_distance > approach_area_radius_m + 1e-9:
         raise ApproachTerminalError(
             TerminalFailureCode.ENDPOINT_UNREACHABLE,
-            f"selected endpoint is {area_distance:.3f} m from the approach node",
+            f"selected endpoint is {area_distance:.3f} m from the terminal "
+            "area",
         )
 
     forward = (math.cos(target.yaw_rad), math.sin(target.yaw_rad))
@@ -961,6 +1162,8 @@ def plan_approach_terminal(
         heading_tolerance_deg=float(heading_tolerance_deg),
         speed_cap_mps=float(speed_cap_mps),
         approach_node_xy=(node_x, node_y),
+        approach_node_id=approach_node_id,
+        approach_terminal_xy=(area_x, area_y),
         approach_area_distance_m=area_distance,
         requested_lead_in_m=float(lead_in_m),
         start_connector_used=has_connector,

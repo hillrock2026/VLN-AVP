@@ -35,7 +35,7 @@ import json
 import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from vln.carla.parking_geometry import (
     Footprint,
@@ -275,6 +275,23 @@ class AlignmentTarget:
     obstacle_points: tuple[tuple[float, float], ...] = ()
     source: str = "measured_scene_geometry"
     geometry_status: str = "valid"
+    #: Measured coordinates of the scene node the Approach executor stops
+    #: against. This is deliberately separate from ``entry_xy``: for bay-11
+    #: the Alignment entry is the arc start while the terminal node is
+    #: ``bay11_turn``. ``None`` means "resolve ``approach_node_id`` from the
+    #: registered parking graph"; a missing/unknown node is then fail-closed.
+    approach_node_xy: Optional[tuple[float, float]] = None
+    #: Measured centre of the staging area where the Approach stage is allowed
+    #: to stop before Alignment. It is the target's own ``reference_xy`` for a
+    #: full parking handoff, not the graph node: ``bay11_turn`` is the Entry arc
+    #: exit 5.26 m past the staging line, so measuring the Approach terminal
+    #: area against the node made every Alignment-receivable endpoint look
+    #: unreachable. ``None`` keeps the legacy node-shaped terminal area.
+    approach_terminal_xy: Optional[tuple[float, float]] = None
+    #: Optional per-edge boundary semantics (PHYSICAL/MARKED/OPEN/UNKNOWN)
+    #: produced by the evidence layer. Empty preserves the legacy polygon-only
+    #: behaviour for callers without semantic evidence.
+    boundary_semantics: tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
         for name in (
@@ -319,6 +336,43 @@ class AlignmentTarget:
             "region_y_max",
         ):
             _finite(getattr(self, name), name)
+        if self.approach_node_xy is not None:
+            point = self.approach_node_xy
+            if not isinstance(point, (tuple, list)) or len(point) != 2:
+                raise AlignmentGeometryError(
+                    "approach_node_xy must be an (x, y) pair"
+                )
+            _finite(point[0], "approach_node_xy.x")
+            _finite(point[1], "approach_node_xy.y")
+        if self.approach_terminal_xy is not None:
+            point = self.approach_terminal_xy
+            if not isinstance(point, (tuple, list)) or len(point) != 2:
+                raise AlignmentGeometryError(
+                    "approach_terminal_xy must be an (x, y) pair"
+                )
+            _finite(point[0], "approach_terminal_xy.x")
+            _finite(point[1], "approach_terminal_xy.y")
+            if not self.region_contains(point[0], point[1]):
+                raise AlignmentGeometryError(
+                    "approach terminal point is outside the allowed region"
+                )
+            if _point_in_polygon(point[0], point[1], self.bay_polygon):
+                raise AlignmentGeometryError(
+                    "approach terminal point is inside the bay polygon"
+                )
+            forward = (
+                math.cos(self.reference_heading_rad),
+                math.sin(self.reference_heading_rad),
+            )
+            before_entry_m = (
+                (self.entry_xy[0] - point[0]) * forward[0]
+                + (self.entry_xy[1] - point[1]) * forward[1]
+            )
+            if before_entry_m <= 0.0:
+                raise AlignmentGeometryError(
+                    "approach terminal point must lie before Entry along the "
+                    "measured approach heading"
+                )
         if self.region_x_min >= self.region_x_max:
             raise AlignmentGeometryError("allowed region x range is empty")
         if self.region_y_min >= self.region_y_max:
@@ -333,6 +387,8 @@ class AlignmentTarget:
             raise AlignmentGeometryError(
                 "staging reference point is inside the bay polygon"
             )
+        if type(self.boundary_semantics) is not tuple:
+            raise AlignmentGeometryError("boundary_semantics must be a tuple")
         if type(self.obstacle_points) is not tuple:
             raise AlignmentGeometryError("obstacle_points must be a tuple")
         for index, point in enumerate(self.obstacle_points):
@@ -383,6 +439,23 @@ class AlignmentTarget:
             "bay_id": self.bay_id,
             "slot_node_id": self.slot_node_id,
             "approach_node_id": self.approach_node_id,
+            "approach_node_xy": (
+                None
+                if self.approach_node_xy is None
+                else [float(self.approach_node_xy[0]), float(self.approach_node_xy[1])]
+            ),
+            "approach_terminal_xy": (
+                None
+                if self.approach_terminal_xy is None
+                else [
+                    float(self.approach_terminal_xy[0]),
+                    float(self.approach_terminal_xy[1]),
+                ]
+            ),
+            "boundary_semantics": [
+                item.to_metadata() if hasattr(item, "to_metadata") else item
+                for item in self.boundary_semantics
+            ],
             "entry_node_id": self.entry_node_id,
             "entry_xy": list(self.entry_xy),
             "reference_xy": list(self.reference_xy),

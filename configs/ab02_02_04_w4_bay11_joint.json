@@ -1,0 +1,32 @@
+{
+  "scenario_id": "ab02_02_04_w4_bay11_joint",
+  "description": "AB-02-02-04 real joint parking: the AB-02-02-03 evaluated JointCandidate starts at the validated w4 scenario spawn, binds bay11 from the same-scene bound artifact, executes the fixed connector through the Agent-Kernel, then Alignment/Entry/Refinement/Final Verification/ParkingCompletionGate for bay11. bay03 stays occupied so bay11 is the unique vacant target.",
+  "start_node": "w4",
+  "start_previous_node": "w3",
+  "start_yaw_deg": -35.0,
+  "spawn": {
+    "x": -7.6,
+    "y": -7.6,
+    "z": 6.7,
+    "yaw_deg": -35.0
+  },
+  "target_bay": "bay11",
+  "target_slot_node": "bay11_slot",
+  "parked_obstacle_bay": "bay03",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w4",
+    "w5",
+    "w6",
+    "w7",
+    "bay11_turn",
+    "bay11_slot"
+  ],
+  "success_conditions": [
+    "PARKING_COMPLETED",
+    "FinalParkingVerifier all checks true",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

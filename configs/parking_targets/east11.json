@@ -1,0 +1,16 @@
+{
+  "schema": "vln.carla.parking_target_descriptor.v1",
+  "target_id": "east11",
+  "bay_id": "east11",
+  "slot_node_id": "east11_slot",
+  "map_name": "Carla/Maps/UndergroundCarPark",
+  "bay_geometry_path": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-east11-r2/bay_geometry.json",
+  "entry_plan_path": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-east11-r2/entry_plan.json",
+  "occupancy_path": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-east11-r2/live_occupancy.json",
+  "registration_id": "east11:east11_slot",
+  "candidate_id": "east11_approach_entry",
+  "instruction": "请将车停到东侧 11 号车位（目标标识 east11，入口朝西）。",
+  "instruction_terms": ["east11", "东侧11号", "东侧 11 号"],
+"source_understanding_path": "docs/evidence/cap-17-02-03-02a/run-01/trial-A/scene_understanding.json",
+  "live_region_polygon": [[-14.0, -37.0], [5.0, -37.0], [5.0, -25.0], [-14.0, -25.0]]
+}

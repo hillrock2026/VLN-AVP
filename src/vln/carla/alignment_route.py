@@ -45,6 +45,12 @@ __all__ = [
 
 ALIGNMENT_STEP_M = 0.05
 WHEELBASE_M = 3.0
+#: The phase controller stops at ``travelled >= max_distance`` and then brakes;
+#: the extra braking ticks move the vehicle a few millimetres past the planned
+#: distance. run-23 measured 0.0020 m, which overran the unchanged 6.00 m
+#: budget. A phase may therefore never be planned into the last 2 cm of the
+#: budget. This reserves budget; it never expands it.
+ALIGNMENT_BUDGET_SETTLE_M = 0.02
 #: Completion criteria of the production forward phase controller
 #: (``alignment_control.alignment_phase_command``). The planned forward path
 #: must cover the whole distance the controller may travel, including its
@@ -336,7 +342,11 @@ def _plan(
     max_lateral_worsening_m: Optional[float] = None,
 ) -> AlignmentRouteResult:
     max_distance = min(
-        budget.max_phase_distance_m, budget.remaining_distance_m()
+        budget.max_phase_distance_m,
+        max(
+            0.0,
+            budget.remaining_distance_m() - ALIGNMENT_BUDGET_SETTLE_M,
+        ),
     )
     if max_distance < 0.15:
         return AlignmentRouteResult(

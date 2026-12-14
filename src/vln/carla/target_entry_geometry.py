@@ -52,6 +52,7 @@ __all__ = [
     "BOUNDARY_PAINTED",
     "BOUNDARY_UNKNOWN",
     "BOUNDARY_VISUAL_UNVERIFIED",
+    "BOUNDARY_OPEN",
     "BayGeometry",
     "BoundarySpec",
     "EntryCandidate",
@@ -69,6 +70,7 @@ BOUNDARY_COLLISION = "collision"
 BOUNDARY_PAINTED = "painted"
 BOUNDARY_VISUAL_UNVERIFIED = "visual_unverified"
 BOUNDARY_UNKNOWN = "unknown"
+BOUNDARY_OPEN = "open"
 
 GEOMETRY_STATUS_PRODUCTION = "production_route"
 GEOMETRY_STATUS_DERIVED_ESTIMATED_BOUNDARY = (
@@ -154,6 +156,7 @@ class BoundarySpec:
             BOUNDARY_PAINTED,
             BOUNDARY_VISUAL_UNVERIFIED,
             BOUNDARY_UNKNOWN,
+            BOUNDARY_OPEN,
         ):
             raise ValueError(f"unknown boundary kind {self.kind!r}")
         for value in (*self.start, *self.end):
@@ -926,6 +929,10 @@ def build_alignment_target(bay: BayGeometry, candidate: EntryCandidate) -> Align
         bay_id=bay.bay_id,
         slot_node_id=bay.slot_node_id,
         approach_node_id=f"{bay.slot_node_id}_mouth",
+        approach_node_xy=(
+            float(candidate.direction.mouth_xy[0]),
+            float(candidate.direction.mouth_xy[1]),
+        ),
         entry_node_id=f"{bay.slot_node_id}_entry",
         entry_xy=candidate.direction.mouth_xy,
         reference_xy=candidate.reference_xy,

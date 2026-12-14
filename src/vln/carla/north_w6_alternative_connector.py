@@ -666,9 +666,18 @@ def evaluate_alternative_candidate(
         for primitive in candidate.primitives
     )
     forward_only = all(
-        primitive.length_m > _EPS and primitive.required_steer_deg(inputs.w6.wheelbase_m)
+        primitive.gear == "FORWARD"
+        and primitive.length_m > _EPS
+        and primitive.required_steer_deg(inputs.w6.wheelbase_m)
         <= math.degrees(inputs.w6.max_steer_rad) + 1e-6
         for primitive in candidate.primitives
+    )
+    gear_transitions = sum(
+        1
+        for previous, current in zip(
+            candidate.primitives, candidate.primitives[1:]
+        )
+        if previous.gear != current.gear
     )
     classification = evaluation.classification
     failure_reason = None
@@ -713,6 +722,15 @@ def evaluate_alternative_candidate(
             "COMPLETE_WITHIN_COVERAGE" if outside_poses == 0 else "OUTSIDE_EVIDENCE_COVERAGE"
         ),
         "forward_only": forward_only,
+        "gear_transitions": gear_transitions,
+        "reverse_segment_count": sum(
+            1
+            for primitive in candidate.primitives
+            if primitive.gear == "REVERSE"
+        ),
+        "motion_directions": [
+            primitive.gear for primitive in candidate.primitives
+        ],
         "max_required_steer_deg": round(max_steer, 6),
         "steering_limit_deg": round(math.degrees(inputs.w6.max_steer_rad), 6),
         "alignment_compatibility": {

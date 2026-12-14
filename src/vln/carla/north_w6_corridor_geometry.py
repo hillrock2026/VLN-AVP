@@ -111,7 +111,11 @@ CAUSES = frozenset(
 
 FLAT_OBJECT_MAX_Z_EXTENT_M = 0.05
 GROUND_TOLERANCE_M = 0.005
-GROUND_DECAL_MAX_Z_M = 5.85
+#: Flat floor decals may sit a few centimetres above the measured floor.  The
+#: limit is ground-relative; the previous absolute 5.85 m was the floor 5.82 m
+#: of one map plus this 3 cm, which silently encoded that map's z in a generic
+#: module (CAP-18.03-02-05).
+GROUND_DECAL_MAX_ABOVE_GROUND_M = 0.03
 _EPS = 1e-9
 
 
@@ -620,11 +624,12 @@ def _hit_is_ground_like(
     hit: HitRecord,
     *,
     body_lower_m: float,
+    ground_top_m: float,
     objects_by_id: Mapping[str, "ScenarioObjectGeometry"],
 ) -> bool:
     if hit.z <= body_lower_m + _EPS:
         return True
-    if hit.z > GROUND_DECAL_MAX_Z_M:
+    if hit.z > ground_top_m + GROUND_DECAL_MAX_ABOVE_GROUND_M:
         return False
     attributed = [
         objects_by_id[object_id]
@@ -709,6 +714,7 @@ def classify_vertical_column(
         if _hit_is_ground_like(
             hit,
             body_lower_m=lower,
+            ground_top_m=ground_top_m,
             objects_by_id=objects_by_id,
         ):
             ground += 1

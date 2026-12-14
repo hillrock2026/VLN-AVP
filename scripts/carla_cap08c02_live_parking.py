@@ -24,13 +24,14 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 import traceback
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from pathlib import Path
-from typing import cast
+from typing import Optional, Sequence, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -49,20 +50,45 @@ import carla_cap08c01_session_parking as session01  # noqa: E402
 import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
+from vln.carla import steering_response_analysis  # noqa: E402
+from vln.carla.entry_maneuvers import (  # noqa: E402
+    qualify_production_entry_route,
+)
+from vln.carla.entry_reachability import (  # noqa: E402
+    DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+    closed_loop_evidence_from_analysis,
+)
+from vln.carla.entry_scene import ENTRY_ROUTE_SELECTORS  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
 from vln.carla.mid_obstacle import mid_obstacle_argv  # noqa: E402
+from vln.carla.binding_preflight import (  # noqa: E402
+    PREFLIGHT_PASS,
+    BindingPreflightResult,
+    preflight_binding_views,
+)
+from vln.carla.parking_entities import EgoPose2D  # noqa: E402
+from vln.carla.target_view_selection import CameraCandidate  # noqa: E402
 from vln.carla.approach_feasibility import (  # noqa: E402
     APPROACH_AREA_RADIUS_M,
     ApproachEndpoint,
+    ApproachEndpointPlan,
     ApproachPlanStatus,
     endpoint_from_pose,
     evaluate_approach_endpoint,
     forced_approach_plan_metadata,
     plan_approach_endpoint,
+    resolve_approach_terminal_reference,
+)
+from vln.carla.continuous_parking import (  # noqa: E402
+    plan_continuous_parking,
 )
 from vln.carla.joint_execution import (  # noqa: E402
     approach_stop_pose,
     load_joint_connector_plan,
+)
+from vln.carla.terminal_approach import (  # noqa: E402
+    joint_terminal_offset_for_length,
+    joint_terminal_stage_required,
 )
 from vln.carla.alignment_reachability import (  # noqa: E402
     MAX_LATERAL_WORSENING_M,
@@ -101,6 +127,15 @@ from vln.carla.route_arbitration import (  # noqa: E402
     ApproachContinuationMode,
 )
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
+from vln.carla.authorization import (  # noqa: E402
+    load_authorization_config_from_env,
+)
+from vln.carla.experiment_integration import (  # noqa: E402
+    ExperimentIntegrationError,
+    select_experiment_host,
+    validate_experiment_lifecycle,
+)
+from vln.carla.steering_experiment import load_spec  # noqa: E402
 from vln.client import HostClient  # noqa: E402
 from vln.memory import (  # noqa: E402
     AgentKernelMemoryClient,
@@ -111,6 +146,7 @@ from vln.nav.binding_recovery import (  # noqa: E402
     RECOVERY_OCCUPIED,
     RECOVERY_VACANT,
     assess_target_occupancy,
+    assessment_diagnostics,
     build_recovery_binding,
 )
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
@@ -128,9 +164,21 @@ from vln.session_closure import close_kernel_session, determine_session_close_re
 from vln.parking.autonomous import (  # noqa: E402
     authorize_entry,
     approach_state_from_result,
+    post_alignment_reobservation_reasons,
+    reobservation_frame_evidence,
 )
 from vln.parking.entry_recovery import (  # noqa: E402
     defer_post_approach_feasibility,
+)
+from vln.parking.entry_restaging import (  # noqa: E402
+    ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG,
+    ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M,
+    ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M,
+    ENTRY_RESTAGING_TASK_ID,
+    ENTRY_STAGING_SEARCH_MAX_POSES,
+    merge_transaction_files,
+    restaging_eligibility,
+    restaging_failure_class,
 )
 from vln.parking.goal_understanding import (  # noqa: E402
     SOURCE_DETERMINISTIC,
@@ -790,6 +838,62 @@ RECOVERY_VIEWS = (
 RECOVERY_MAX_VIEWS = 3
 RECOVERY_MIN_AGREEING_VACANT = 2
 
+#: Planned live Binding views. The pre-Session LOS preflight evaluates exactly
+#: this table plus ``RECOVERY_VIEWS`` before a Kernel Session is created.
+NORMAL_BINDING_VIEWS = (
+    ("v_high", (2.4, 0.0, 2.8), -25.0, -55.0, 100.0),
+    ("v_high_oblique", (2.4, 2.0, 2.8), -25.0, -55.0, 100.0),
+    ("v1", (2.4, 0.0, 1.6), -20.0, -55.0, 110.0),
+    ("v_left", (1.0, 2.0, 2.0), -20.0, -60.0, 110.0),
+    ("v_left2", (0.0, 3.0, 2.0), -15.0, -55.0, 100.0),
+)
+
+
+def _binding_preflight(
+    *,
+    session,
+    ego,
+    target_bay_id: str,
+    target_slot_node_id: str,
+) -> BindingPreflightResult:
+    """Run the production LOS preflight on the planned Binding views.
+
+    It uses the real ego pose, the measured bay entity and the measured
+    occluder cuboids from the current scene. No image is captured, no model is
+    called and no Kernel Session exists yet.
+    """
+
+    state = _state(session, ego)
+    ego_pose = EgoPose2D(
+        float(state["x"]), float(state["y"]), float(state["yaw_deg"])
+    )
+    entity = binder.bay_entity(target_bay_id)
+    boxes, occluder_unknown = binder._occluder_boxes(session, ego, entity)
+    candidates = tuple(
+        CameraCandidate(name, offset, pitch, yaw, fov)
+        for name, offset, pitch, yaw, fov in (
+            *NORMAL_BINDING_VIEWS,
+            *RECOVERY_VIEWS,
+        )
+    )
+    scene_frame_id = int(state["frame"])
+    return preflight_binding_views(
+        target_bay_id=target_bay_id,
+        target_slot_node_id=target_slot_node_id,
+        ego=ego_pose,
+        ego_z=float(state["z"]),
+        floor_z=float(binder.FLOOR_Z),
+        candidates=candidates,
+        occluders=boxes,
+        occluder_unknown=occluder_unknown,
+        width=int(binder.CAM_W),
+        height=int(binder.CAM_H),
+        ego_pitch=float(state["pitch"]),
+        ego_roll=float(state["roll"]),
+        scene_frame_id=scene_frame_id,
+        occluder_frame_id=scene_frame_id,
+    )
+
 
 def _run_binding_recovery(
     *,
@@ -806,6 +910,7 @@ def _run_binding_recovery(
     min_agreeing_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
     max_new_tokens: int = 1024,
     enable_thinking: bool = True,
+    allowed_views: Optional[Sequence[str]] = None,
 ) -> dict:
     """Bounded target-only re-observation under one unified assessment.
 
@@ -829,6 +934,8 @@ def _run_binding_recovery(
     for index, (viewpoint, offset, pitch, yaw, fov) in enumerate(RECOVERY_VIEWS):
         if index >= max_views:
             break
+        if allowed_views is not None and viewpoint not in allowed_views:
+            continue
         name = f"recovery_{index:02d}_{viewpoint}"
         item, identity, record = binder.run_target_occupancy_observation(
             session,
@@ -1002,10 +1109,13 @@ def _run_binding_recovery(
         if assessment.occupancy == RECOVERY_OCCUPIED
         else "SAFE_STOP"
     )
+    diagnostics = assessment_diagnostics(assessment)
     summary = {
         "schema": "vln.cap10b01b.binding_recovery_summary.v1",
         "status": status,
         "decision_code": assessment.decision_code,
+        "reason_codes": list(diagnostics["reason_codes"]),
+        "diagnostics": diagnostics,
         "target_bay_id": target_bay_id,
         "target_slot_node_id": target_slot_node_id,
         "budget": max_views,
@@ -1072,6 +1182,7 @@ def _run_binding_recovery(
             for attempt in attempts
         ],
         "assessment": assessment.to_summary(),
+        "diagnostics": diagnostics,
         "binding": {
             "status": binding.status,
             "bay_id": binding.bay_id,
@@ -1144,9 +1255,14 @@ def _run_binding_recovery(
             "unified evidence recovery bound "
             f"{target_bay_id}/{target_slot_node_id}"
             if binding.executable
-            else "unified evidence recovery did not bind "
-            f"{target_bay_id}/{target_slot_node_id}"
+            else (
+                "unified evidence recovery did not bind "
+                f"{target_bay_id}/{target_slot_node_id}: "
+                f"decision_code={assessment.decision_code}; "
+                f"reason_codes={','.join(diagnostics['reason_codes'][:12])}"
+            )
         ),
+        "diagnostics": diagnostics,
     }
 
 
@@ -1164,6 +1280,785 @@ def _unique_evidence(items):
     return unique
 
 
+def _binding_evidence_metadata(items, *, field: str) -> list[dict]:
+    """JSON-safe metadata projection for raw binding evidence objects.
+
+    The in-memory evidence keeps the real observation objects; the result
+    artifact only ever stores their declared metadata projection (source,
+    identity, freshness, acceptance and decision fields).  There is no
+    ``str()``/``repr()`` fallback: an object without a metadata projection is
+    a programming error and fails closed instead of silently hiding evidence.
+    """
+
+    projected: list[dict] = []
+    for item in items or ():
+        to_metadata = getattr(item, "to_metadata", None)
+        if callable(to_metadata):
+            metadata = to_metadata()
+        elif isinstance(item, dict):
+            metadata = dict(item)
+        else:
+            raise TypeError(
+                f"{field} entry {type(item).__name__} has no metadata "
+                "projection; refusing to serialise a raw evidence object"
+            )
+        if not isinstance(metadata, dict):
+            raise TypeError(
+                f"{field} entry {type(item).__name__}.to_metadata() must "
+                "return a dict"
+            )
+        projected.append(metadata)
+    return projected
+
+
+def _run_post_alignment_reobservation(
+    *,
+    session,
+    ego,
+    out_dir: Path,
+    binding,
+    approach_live,
+    host_client,
+    session_id: str,
+    state: dict,
+    collision_count: int,
+    alignment_final_state: dict,
+) -> dict:
+    """Mandatory fresh RGB/Taichu verification after real Alignment.
+
+    This re-runs the production two-view Target Verification from the measured
+    post-Alignment pose. The evidence frames must be newer than the Alignment
+    final frame, the grounded target must be the same binding, and Entry is
+    authorized only from the resulting TARGET_CONFIRMED verdict.
+    """
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    nav01e.PARKING_CONTEXT = session01._context_payload(state)
+    verification = session01._run_verification_attempts(
+        session=session,
+        ego=ego,
+        out_dir=out_dir,
+        binding=binding,
+        approach_live=approach_live,
+        host_client=host_client,
+        session_id=session_id,
+        state=state,
+        collision_count=collision_count,
+    )
+    result_object = verification.pop("result_object", None)
+    session01._write_json(out_dir / "result.json", verification)
+    frames: list[int] = []
+    observation_ids: list[str] = []
+    measured_frames, measured_observations = reobservation_frame_evidence(
+        verification.get("attempts") or ()
+    )
+    frames.extend(measured_frames)
+    observation_ids.extend(measured_observations)
+    alignment_frame = alignment_final_state.get("frame")
+    reasons: list[str] = []
+    if not verification.get("ok"):
+        reasons.extend(
+            str(reason) for reason in verification.get("reasons") or ()
+        )
+    authorization = None
+    if result_object is not None:
+        authorization = authorize_entry(
+            result_object, stopped=True, collision_count=collision_count
+        )
+    reasons.extend(
+        post_alignment_reobservation_reasons(
+            verification=result_object,
+            frame_ids=frames,
+            alignment_final_frame=(
+                alignment_frame if isinstance(alignment_frame, int) else None
+            ),
+            bay_id=getattr(binding, "bay_id", ""),
+            slot_node_id=getattr(binding, "slot_node_id", ""),
+            authorization=authorization,
+        )
+    )
+    metadata = (
+        None if result_object is None else result_object.to_metadata()
+    )
+    authorization_metadata = (
+        None if authorization is None else authorization.to_metadata()
+    )
+    if metadata is not None:
+        session01._write_json(out_dir / "verification.json", metadata)
+    if authorization_metadata is not None:
+        session01._write_json(
+            out_dir / "entry_authorization.json", authorization_metadata
+        )
+    return {
+        "ok": not reasons,
+        "status": (
+            "POST_ALIGNMENT_REOBSERVED"
+            if not reasons
+            else "SAFE_STOP"
+        ),
+        "reasons": list(dict.fromkeys(reasons)),
+        "frame_ids": frames,
+        "alignment_final_frame": alignment_frame,
+        "observation_ids": list(dict.fromkeys(observation_ids)),
+        "verification": metadata,
+        "authorization": authorization_metadata,
+        "attempts": len(verification.get("attempts") or ()),
+    }
+
+
+def _run_restaging_reobservation(
+    *,
+    session,
+    ego,
+    out_dir: Path,
+    binding,
+    approach_live,
+    host_client,
+    session_id: str,
+    state: dict,
+    collision_count: int,
+    restaging_final_state: dict,
+) -> dict:
+    """Fresh two-view verification after a real Entry restaging motion."""
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    nav01e.PARKING_CONTEXT = session01._context_payload(state)
+    verification = session01._run_verification_attempts(
+        session=session,
+        ego=ego,
+        out_dir=out_dir,
+        binding=binding,
+        approach_live=approach_live,
+        host_client=host_client,
+        session_id=session_id,
+        state=state,
+        collision_count=collision_count,
+    )
+    result_object = verification.pop("result_object", None)
+    session01._write_json(out_dir / "result.json", verification)
+    frames, observation_ids = reobservation_frame_evidence(
+        verification.get("attempts") or ()
+    )
+    alignment_frame = restaging_final_state.get("frame")
+    reasons: list[str] = []
+    if not verification.get("ok"):
+        reasons.extend(
+            str(reason) for reason in verification.get("reasons") or ()
+        )
+    authorization = None
+    if result_object is not None:
+        authorization = authorize_entry(
+            result_object, stopped=True, collision_count=collision_count
+        )
+    reasons.extend(
+        post_alignment_reobservation_reasons(
+            verification=result_object,
+            frame_ids=frames,
+            alignment_final_frame=(
+                alignment_frame if isinstance(alignment_frame, int) else None
+            ),
+            bay_id=getattr(binding, "bay_id", ""),
+            slot_node_id=getattr(binding, "slot_node_id", ""),
+            authorization=authorization,
+        )
+    )
+    metadata = (
+        None if result_object is None else result_object.to_metadata()
+    )
+    authorization_metadata = (
+        None if authorization is None else authorization.to_metadata()
+    )
+    if metadata is not None:
+        session01._write_json(out_dir / "verification.json", metadata)
+    if authorization_metadata is not None:
+        session01._write_json(
+            out_dir / "entry_authorization.json", authorization_metadata
+        )
+    return {
+        "ok": not reasons,
+        "status": (
+            "RESTAGING_REOBSERVED" if not reasons else "SAFE_STOP"
+        ),
+        "reasons": list(dict.fromkeys(reasons)),
+        "frame_ids": list(frames),
+        "observation_ids": list(dict.fromkeys(observation_ids)),
+        "alignment_final_frame": alignment_frame,
+        "verification": metadata,
+        "authorization": authorization_metadata,
+        "attempts": len(verification.get("attempts") or ()),
+        "verification_object": result_object,
+        "authorization_object": authorization,
+    }
+
+
+def _build_restaged_entry_evidence(
+    *,
+    session,
+    ego,
+    paths: Sequence[Path],
+    out_path: Path,
+    source_episode_id: str,
+) -> tuple[object, dict]:
+    """Fresh, phase-qualified Entry evidence after a real restage."""
+
+    merged = merge_transaction_files(paths, out_path)
+    if merged is None:
+        return None, {
+            "source": "unavailable",
+            "error": "no same-episode transactions to merge",
+            "inputs": [str(path) for path in paths],
+        }
+    try:
+        report = steering_response_analysis.analyze_paths([merged])
+        evidence = closed_loop_evidence_from_analysis(
+            report,
+            vehicle_id=ego.type_id,
+            map_name=session.world.get_map().name,
+            source_episode_id=source_episode_id,
+            source_telemetry_ref=str(merged),
+            require_forward_phases=True,
+            max_phase_age_s=(
+                DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
+            ),
+            now_utc=datetime.now(timezone.utc),
+        )
+        return evidence, {
+            "source": "restaging_merged_transactions",
+            "captured_at": evidence.captured_at,
+            "sample_count": evidence.sample_count,
+            "high_command_sample_count": evidence.high_command_sample_count,
+            "max_observed_command": evidence.max_observed_command,
+            "support_envelope_deg": evidence.support_envelope_deg,
+            "response_ratio_low": evidence.response_ratio_low,
+            "phase_qualification": evidence.phase_qualification,
+            "inputs": [str(path) for path in paths],
+            "merged": str(merged),
+        }
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return None, {
+            "source": "unavailable",
+            "error": f"{type(error).__name__}: {error}",
+            "merged": str(merged),
+        }
+
+
+def _run_entry_restaging(
+    *,
+    session,
+    ego,
+    host_client,
+    bridge,
+    binding,
+    binding_path: str,
+    target,
+    entry_result: dict,
+    entry_dir: Path,
+    host_session_id: str,
+    host_context_revision,
+    collision_events: list[dict],
+    state: dict,
+    approach_live,
+    out_dir: Path,
+    authorization_metadata,
+    args,
+    kernel_host,
+    after_entry,
+) -> dict:
+    """Production Entry restaging: staging discovery -> Kernel reposition ->
+    fresh reobservation -> relocated Alignment completion -> Entry retry.
+
+    The reposition search and executor are the existing Alignment recovery
+    components; this function only connects the Entry lifecycle to them.  Each
+    phase is still an Agent-Kernel ``parking.move`` permit.
+    """
+
+    record: dict = {
+        "schema": "vln.cap18_03_08_17.entry_restaging.v1",
+        "ok": False,
+        "status": "NOT_RUN",
+        "failure_class": None,
+        "reason": None,
+        "stages": [],
+        "entry_motion": False,
+    }
+    eligible, ineligible_reason, ineligible_class = restaging_eligibility(
+        entry_result
+    )
+    if not eligible:
+        record.update(
+            reason=ineligible_reason, failure_class=ineligible_class
+        )
+        return record
+    suggestion = entry_result["entry_staging_suggestion"]
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    record["suggestion"] = {
+        "pose": (suggestion.get("selected") or {}).get("pose"),
+        "candidate_id": (suggestion.get("selected") or {}).get("candidate_id"),
+        "route_length_m": (suggestion.get("selected") or {}).get("route_length_m"),
+        "required_steer_deg": (suggestion.get("selected") or {}).get(
+            "required_steer_deg"
+        ),
+        "evidence": suggestion.get("evidence"),
+    }
+    record["stages"].append("ENTRY_STAGING_DISCOVERY")
+
+    collision_bp = session.world.get_blueprint_library().find(
+        "sensor.other.collision"
+    )
+    collision_bp.set_attribute("role_name", "vln_cap08c02_restaging_collision")
+    collision_sensor = session.world.spawn_actor(
+        collision_bp, carla.Transform(), attach_to=ego
+    )
+    session.actors.append(collision_sensor)
+    collision_lock = threading.Lock()
+
+    def _on_collision(event):
+        try:
+            item = {
+                "frame": int(session.world.get_snapshot().frame),
+                "other_actor_id": int(event.other_actor.id),
+                "other_actor_type": event.other_actor.type_id,
+                "normal_impulse": {
+                    "x": round(float(event.normal_impulse.x), 4),
+                    "y": round(float(event.normal_impulse.y), 4),
+                    "z": round(float(event.normal_impulse.z), 4),
+                },
+            }
+        except Exception as error:  # noqa: BLE001 - diagnostic fail-closed
+            item = {"error": f"{type(error).__name__}: {error}"}
+        with collision_lock:
+            collision_events.append(item)
+
+    collision_sensor.listen(_on_collision)
+    try:
+        align03.SESSION_ID = host_session_id
+        align03.CONTEXT_REVISION = host_context_revision
+        align03.PARKING_CONTEXT = session01._context_payload(state)
+        measurement, current_state, samples = align03._measure(
+            session, ego, target
+        )
+        record["initial"] = {
+            "measurement": measurement.to_metadata(),
+            "state": {
+                "x": current_state["x"],
+                "y": current_state["y"],
+                "yaw_deg": current_state["yaw_deg"],
+                "speed": current_state["speed"],
+                "frame": current_state.get("frame"),
+            },
+        }
+        record["stages"].append("STAGING_FEASIBILITY_VALIDATION")
+        recovery = align03._execute_wide_reposition_recovery(
+            session=session,
+            ego=ego,
+            target=target,
+            binding=binding,
+            authorization=authorization_metadata,
+            out_dir=out_dir,
+            measurement=measurement,
+            state=current_state,
+            samples=samples,
+            collision_events=collision_events,
+            round_records=[],
+            all_trace_poses=[],
+            host_client=host_client,
+            bridge=bridge,
+            alignment_handler=align03.make_alignment_handler(
+                session=session, ego=ego, out_dir=out_dir
+            ),
+            max_attempts=2,
+            region_margin_m=0.0,
+            max_lateral_worsening_m=None,
+            lateral_offsets=ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M,
+            longitudinal_offsets=ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M,
+            heading_offsets_deg=ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG,
+            require_tracking_preview=True,
+            max_poses=ENTRY_STAGING_SEARCH_MAX_POSES,
+            max_reachable_maneuvers=0,
+        )
+        recovery_record = recovery.get("record") or {}
+        session01._write_json(out_dir / "recovery.json", recovery_record)
+        record["recovery"] = {
+            "ok": recovery.get("ok"),
+            "reason": recovery.get("reason"),
+            "executed": recovery_record.get("executed"),
+            "total_moved_m": recovery_record.get("total_moved_m"),
+            "selected_staging": recovery_record.get("selected_staging"),
+            "endpoint": recovery_record.get("endpoint"),
+            "entry_feasibility_after_reposition": recovery_record.get(
+                "entry_feasibility_after_reposition"
+            ),
+            "steering_evidence": recovery_record.get("steering_evidence"),
+        }
+        record["relocated_alignment_target"] = (
+            recovery.get("target").to_metadata()
+            if recovery.get("target") is not None
+            else None
+        )
+        if not recovery.get("ok"):
+            record.update(
+                status="SAFE_STOP",
+                reason=str(recovery.get("reason")),
+                failure_class=restaging_failure_class(
+                    str(recovery.get("reason"))
+                ),
+            )
+            return record
+        relocated = recovery["target"]
+        final_measurement = recovery["measurement"]
+        final_state = recovery["state"]
+        final_verification = align03.verify_alignment(
+            relocated,
+            binding=binding,
+            measurement=final_measurement,
+            collision_count=len(collision_events),
+        )
+        record["final_measurement"] = final_measurement.to_metadata()
+        record["final_state"] = {
+            "x": final_state["x"],
+            "y": final_state["y"],
+            "yaw_deg": final_state["yaw_deg"],
+            "speed": final_state["speed"],
+            "frame": final_state.get("frame"),
+        }
+        record["final_verification"] = final_verification.to_metadata()
+        if not final_verification.completed:
+            record.update(
+                status="SAFE_STOP",
+                reason=(
+                    "restaged alignment verification failed: "
+                    + ",".join(final_verification.reasons)
+                ),
+                failure_class="ALIGNMENT",
+            )
+            return record
+        record["stages"].append("RESTAGING_COMPLETION_VERIFICATION")
+
+        reobservation = _run_restaging_reobservation(
+            session=session,
+            ego=ego,
+            out_dir=out_dir / "reobservation",
+            binding=binding,
+            approach_live=approach_live,
+            host_client=host_client,
+            session_id=host_session_id,
+            state=state,
+            collision_count=len(collision_events),
+            restaging_final_state=final_state,
+        )
+        verification_object = reobservation.pop(
+            "verification_object", None
+        )
+        authorization_object = reobservation.pop(
+            "authorization_object", None
+        )
+        record["reobservation"] = reobservation
+        record["stages"].append("FRESH_REOBSERVATION")
+        if (
+            not reobservation.get("ok")
+            or verification_object is None
+            or authorization_object is None
+        ):
+            record.update(
+                status="SAFE_STOP",
+                reason=(
+                    "restaging reobservation did not authorize Entry: "
+                    + ", ".join(reobservation.get("reasons") or ())
+                ),
+                failure_class="REOBSERVATION",
+            )
+            return record
+        record["stages"].append("TARGET_OCCUPANCY_GEOMETRY_REVALIDATION")
+
+        # Image capture advances the CARLA world by tens of frames, so the
+        # pose measured before Reobservation is not guaranteed to be the
+        # current stopped endpoint. Re-read and re-verify the actual vehicle
+        # pose now; Entry must never be rebuilt from a stale or predicted
+        # endpoint.
+        (
+            post_reobservation_measurement,
+            post_reobservation_state,
+            post_reobservation_samples,
+        ) = align03._measure(session, ego, relocated)
+        post_reobservation_verification = align03.verify_alignment(
+            relocated,
+            binding=binding,
+            measurement=post_reobservation_measurement,
+            collision_count=len(collision_events),
+        )
+        record["post_reobservation_measurement"] = (
+            post_reobservation_measurement.to_metadata()
+        )
+        record["post_reobservation_state"] = {
+            "x": post_reobservation_state["x"],
+            "y": post_reobservation_state["y"],
+            "yaw_deg": post_reobservation_state["yaw_deg"],
+            "speed": post_reobservation_state["speed"],
+            "frame": post_reobservation_state.get("frame"),
+        }
+        record["post_reobservation_verification"] = (
+            post_reobservation_verification.to_metadata()
+        )
+        if not post_reobservation_verification.completed:
+            record.update(
+                status="SAFE_STOP",
+                reason=(
+                    "post-reobservation alignment verification failed: "
+                    + ",".join(post_reobservation_verification.reasons)
+                ),
+                failure_class="ALIGNMENT",
+            )
+            return record
+        final_measurement = post_reobservation_measurement
+        final_state = post_reobservation_state
+        final_verification = post_reobservation_verification
+        record["final_measurement"] = final_measurement.to_metadata()
+        record["final_state"] = {
+            "x": final_state["x"],
+            "y": final_state["y"],
+            "yaw_deg": final_state["yaw_deg"],
+            "yaw_rad": final_state["yaw_rad"],
+            "speed": final_state["speed"],
+            "frame": final_state.get("frame"),
+        }
+        record["final_verification"] = final_verification.to_metadata()
+        record["stages"].append("POST_REOBSERVATION_ENDPOINT_REVALIDATION")
+
+        # WP1/WP3 final gate: after fresh Reobservation and target/occupancy/
+        # geometry revalidation, rebuild the production Entry route from the
+        # measured stopped pose and run the same selector the Entry stage uses.
+        # The nominal staging plan is never reused as the Entry start.
+        align03._write_live_transaction_snapshot(bridge, out_dir)
+        live_snapshot = out_dir / "kernel_bridge_transactions.live.jsonl"
+        alignment_snapshot = (
+            out_dir.parent / "alignment" / "kernel_bridge_transactions.jsonl"
+        )
+        entry_evidence_path = (
+            out_dir / "alignment" / "kernel_bridge_transactions.jsonl"
+        )
+        gate_evidence, gate_evidence_meta = _build_restaged_entry_evidence(
+            session=session,
+            ego=ego,
+            paths=[alignment_snapshot, live_snapshot],
+            out_path=entry_evidence_path,
+            source_episode_id=str(out_dir.parent.name),
+        )
+        record["final_entry_evidence"] = gate_evidence_meta
+        measured_pose = (
+            float(final_state["x"]),
+            float(final_state["y"]),
+            float(final_state["yaw_rad"]),
+        )
+        if gate_evidence is None:
+            gate = {
+                "schema": "vln.carla.production_entry_qualification.v1",
+                "ok": False,
+                "reasons": [
+                    "telemetry_evidence_unavailable:"
+                    + str(gate_evidence_meta.get("error"))
+                ],
+                "pose": {
+                    "x": measured_pose[0],
+                    "y": measured_pose[1],
+                    "yaw_deg": math.degrees(measured_pose[2]),
+                },
+            }
+        else:
+            qualification = qualify_production_entry_route(
+                task_id=TASK_ID,
+                start_pose=measured_pose,
+                entry_route_selector=ENTRY_ROUTE_SELECTORS[
+                    (binding.bay_id, binding.slot_node_id)
+                ],
+                entry_route_selector_source="ENTRY_ROUTE_SELECTORS",
+                obstacle_points=target.obstacle_points,
+                closed_loop_evidence=gate_evidence,
+                evidence_expectation=align03._entry_expectation(
+                    session, ego
+                ),
+                tolerances=entry04.EntryTolerances(),
+                budget=entry04.EntryBudget(),
+                require_tracking_preview=True,
+            )
+            gate = qualification.to_metadata()
+        gate_reasons = list(gate.get("reasons") or ())
+        if float(final_state["speed"]) >= float(
+            target.tolerances.stop_speed_mps
+        ):
+            gate_reasons.append(
+                f"measured_pose_not_stopped:{final_state['speed']}"
+            )
+        if collision_events:
+            gate_reasons.append(
+                f"restaging_collisions:{len(collision_events)}"
+            )
+        gate["ok"] = bool(gate.get("ok")) and not gate_reasons
+        gate["reasons"] = list(dict.fromkeys(gate_reasons))
+        record["final_entry_gate"] = gate
+        session01._write_json(out_dir / "final_entry_gate.json", gate)
+        record["stages"].append("MEASURED_POSE_ENTRY_REBUILD")
+        record["stages"].append("FINAL_ENTRY_GATE")
+        if not gate["ok"]:
+            record.update(
+                status="SAFE_STOP",
+                reason=(
+                    "entry_not_executable_after_restaging:"
+                    + ",".join(gate["reasons"])
+                ),
+                failure_class="ENTRY_PLANNING",
+            )
+            return record
+
+        try:
+            alignment_authorization = align03.authorize_alignment(
+                authorization_object,
+                relocated,
+                binding=binding,
+                verification_observation_hashes=(
+                    verification_object.observation_image_hashes
+                ),
+                task_id=ENTRY_RESTAGING_TASK_ID,
+                ttl_s=1800.0,
+                budget=align03.AlignmentBudget(max_rounds=4),
+            )
+            alignment_authorization = (
+                align03.consume_alignment_authorization(
+                    alignment_authorization,
+                    task_id=ENTRY_RESTAGING_TASK_ID,
+                    target_id=relocated.target_id,
+                    bay_id=relocated.bay_id,
+                    slot_node_id=relocated.slot_node_id,
+                    approach_node_id=relocated.approach_node_id,
+                )
+            )
+        except Exception as error:  # noqa: BLE001 - fail closed
+            record.update(
+                status="SAFE_STOP",
+                reason=(
+                    "restaged alignment authorization failed: "
+                    f"{type(error).__name__}: {error}"
+                ),
+                failure_class="AUTHORIZATION",
+            )
+            return record
+
+        finished_utc = datetime.now(timezone.utc).isoformat()
+        alignment_result_payload = {
+            "schema": "vln.cap07b03.result.v1",
+            "skill": "vln.parking.alignment",
+            "task_id": ENTRY_RESTAGING_TASK_ID,
+            "started_utc": finished_utc,
+            "finished_utc": finished_utc,
+            "status": "PASS",
+            "decision": "ALIGNMENT_COMPLETED",
+            "final_state": final_state,
+            "final_measurement": final_measurement.to_metadata(),
+            "final_verification": final_verification.to_metadata(),
+            "collision_events": list(collision_events),
+            "target": relocated.to_metadata(),
+            "binding": (
+                binding.to_metadata()
+                if hasattr(binding, "to_metadata")
+                else {}
+            ),
+            "alignment_authorization": alignment_authorization.to_metadata(),
+            "source": (
+                "Entry restaging completion at the relocated production "
+                "staging target"
+            ),
+        }
+        alignment_result_path = out_dir / "alignment_result.json"
+        alignment_auth_path = out_dir / "alignment_authorization.json"
+        session01._write_json(alignment_result_path, alignment_result_payload)
+        session01._write_json(
+            alignment_auth_path, alignment_authorization.to_metadata()
+        )
+        record["alignment_completion"] = {
+            "result_path": str(alignment_result_path),
+            "authorization_path": str(alignment_auth_path),
+            "authorization_id": alignment_authorization.authorization_id,
+            "relocated_target": relocated.to_metadata(),
+        }
+        record["stages"].append("ENTRY_REPLANNING")
+
+        entry_retry_dir = out_dir / "entry_retry"
+        entry_retry_dir.mkdir(parents=True, exist_ok=True)
+        # The Entry stage resolves its fresh steering evidence relative to its
+        # own run root. The final gate already published the deduplicated,
+        # phase-qualified same-episode transactions there; never replace that
+        # file with the (possibly partial) live snapshot.
+        entry04.PARKING_CONTEXT = session01._context_payload(state)
+        retry_args = [
+            "--host", args.host,
+            "--port", str(args.port),
+            "--kernel-host", str(kernel_host),
+            "--output-dir", str(entry_retry_dir),
+            "--alignment-result", str(alignment_result_path),
+            "--alignment-authorization", str(alignment_auth_path),
+            "--binding-json", str(binding_path),
+            "--geometry-probe", str(GEOMETRY_PROBE),
+            "--kernel-exec-timeout-ms", str(args.kernel_exec_timeout_ms),
+            "--ttl-s", "1800",
+        ]
+        retry_code = entry04.main(
+            retry_args,
+            runtime={
+                "session": session,
+                "ego": ego,
+                "host_client": host_client,
+                "bridge": bridge,
+            },
+            after_entry=after_entry,
+        )
+        retry_result = (
+            json.loads(
+                (entry_retry_dir / "result.json").read_text(encoding="utf-8")
+            )
+            if (entry_retry_dir / "result.json").is_file()
+            else None
+        )
+        entry_motion = bool(
+            retry_result
+            and (
+                int(retry_result.get("kernel_executions") or 0) > 0
+                or (retry_result.get("entry_completed") is True)
+            )
+        )
+        record["entry_retry"] = {
+            "exit_code": retry_code,
+            "entry_motion": entry_motion,
+            "result": retry_result,
+        }
+        record["entry_motion"] = entry_motion
+        record["stages"].append("ENTRY_EXECUTION")
+        record["ok"] = bool(
+            retry_code == 0
+            and retry_result is not None
+            and retry_result.get("entry_completed") is True
+        )
+        record["status"] = "ENTRY_COMPLETED" if record["ok"] else "SAFE_STOP"
+        if not record["ok"]:
+            record["failure_class"] = (
+                "ENTRY_EXECUTION" if entry_motion else "ENTRY_PLANNING"
+            )
+            record["reason"] = "Entry retry rejected: " + str(
+                (retry_result or {}).get("error")
+                or (retry_result or {}).get("decision")
+            )
+        return record
+    finally:
+        try:
+            collision_sensor.stop()
+            collision_sensor.destroy()
+        except Exception:
+            pass
+        try:
+            session.actors.remove(collision_sensor)
+        except ValueError:
+            pass
+
+
 def _run_binding(
     *,
     session,
@@ -1176,6 +2071,7 @@ def _run_binding(
     recovery_min_vacant: int = RECOVERY_MIN_AGREEING_VACANT,
     max_new_tokens: int = 1024,
     enable_thinking: bool = True,
+    preflight: Optional[BindingPreflightResult] = None,
 ) -> dict:
     """Bounded real-image binding with one cross-source occupancy assessment.
 
@@ -1183,7 +2079,16 @@ def _run_binding(
     target binding is accepted only when the unified assessment has enough
     independent VACANT evidence. Otherwise bounded target-only recovery views
     are added to the same evidence set and the final assessment decides.
+
+    When a Session preflight is supplied, only views it marked
+    ``PREFLIGHT_VISIBLE`` are attempted. The preflight never decides occupancy
+    and a generic refusal reason always keeps the formal decision code.
     """
+
+    if preflight is not None and preflight.status != PREFLIGHT_PASS:
+        raise RuntimeError(
+            "binding preflight is blocking; no binding views may be captured"
+        )
 
     # Clear high views run first.  A deep bay next to an occupied bay is
     # physically occluded from the low views; those views cannot prove VACANT
@@ -1192,13 +2097,7 @@ def _run_binding(
     # bay, so the formal two-independent-VACANT contract can be met before the
     # occluded low views are asked for a judgement.  At w6 the high views are
     # still occluded and all views are excluded, preserving the safe refusal.
-    views = (
-        ("v_high", (2.4, 0.0, 2.8), -25.0, -55.0, 100.0),
-        ("v_high_oblique", (2.4, 2.0, 2.8), -25.0, -55.0, 100.0),
-        ("v1", (2.4, 0.0, 1.6), -20.0, -55.0, 110.0),
-        ("v_left", (1.0, 2.0, 2.0), -20.0, -60.0, 110.0),
-        ("v_left2", (0.0, 3.0, 2.0), -15.0, -55.0, 100.0),
-    )
+    views = NORMAL_BINDING_VIEWS
     attempts = []
     normal_evidence = []
     normal_identities = []
@@ -1206,6 +2105,8 @@ def _run_binding(
     selected = None
     target_candidate = None
     for index, (name, offset, pitch, yaw, fov) in enumerate(views):
+        if preflight is not None and not preflight.allows(name):
+            continue
         backend = ZDTaichuServerBackend(
             max_new_tokens=max_new_tokens,
             timeout=240.0,
@@ -1317,6 +2218,16 @@ def _run_binding(
             min_agreeing_vacant=recovery_min_vacant,
             max_new_tokens=max_new_tokens,
             enable_thinking=enable_thinking,
+            allowed_views=(
+                None
+                if preflight is None
+                else tuple(
+                    name
+                    for name in preflight.selected_view_names
+                    if name
+                    not in {entry[0] for entry in NORMAL_BINDING_VIEWS}
+                )
+            ),
         )
         attempts.extend(recovery["attempts"])
         final_assessment = recovery["assessment"]
@@ -1348,6 +2259,11 @@ def _run_binding(
             final_assessment is not None
             and final_assessment.occupancy == RECOVERY_OCCUPIED
         )
+        diagnostics = (
+            None
+            if final_assessment is None
+            else assessment_diagnostics(final_assessment)
+        )
         evidence = _unique_evidence(
             list(normal_evidence)
             + list(() if recovery is None else recovery.get("evidence", ()))
@@ -1356,6 +2272,12 @@ def _run_binding(
             list(normal_identities)
             + list(() if recovery is None else recovery.get("identities", ()))
         )
+        detail = ""
+        if final_assessment is not None and diagnostics is not None:
+            detail = (
+                f": decision_code={final_assessment.decision_code}; "
+                f"reason_codes={','.join(diagnostics['reason_codes'][:12])}"
+            )
         return {
             "ok": False,
             "occupancy_evidence": tuple(evidence),
@@ -1389,12 +2311,13 @@ def _run_binding(
                 if normal_assessment is None
                 else normal_assessment.to_summary()
             ),
+            "diagnostics": diagnostics,
             "reason": (
                 "unified occupancy evidence refused "
-                f"{target_bay_id}/{target_slot_node_id}"
+                f"{target_bay_id}/{target_slot_node_id}{detail}"
                 if refused
                 else "unified occupancy evidence did not bind "
-                f"{target_bay_id}/{target_slot_node_id}"
+                f"{target_bay_id}/{target_slot_node_id}{detail}"
             ),
         }
     binding, record, attempt = selected
@@ -1596,6 +2519,311 @@ def _approach_instruction_text(instruction: str) -> str:
     )
 
 
+def _run_path_acquisition(
+    *,
+    session,
+    ego,
+    host_client,
+    bridge,
+    session_id: str,
+    target,
+    acquisition,
+    out_dir: Path,
+    state,
+) -> dict:
+    """Execute (and re-plan) the acquisition leg through Agent-Kernel.
+
+    The acquisition is the production multi-segment reposition plan
+    (forward/reverse/cusps); every phase is authorized with ``parking.move`` and
+    the single-use bridge permit. After a safe phase-endpoint miss the next
+    segment is planned from the *measured* pose (CAP-18.03-08-07 §5.9-10), not
+    from the stale planned phase end.
+    """
+
+    from vln.carla.continuous_parking import plan_staging_acquisition
+
+    if acquisition.acquisition is None or acquisition.acquisition.maneuver is None:
+        return {
+            "ok": False,
+            "reason": "continuous plan has no acquisition maneuver",
+        }
+    staging_pose = acquisition.staging_pose
+    entry_length_m = float(
+        getattr(acquisition.entry, "length_m", None) or 0.0
+    )
+    align03.CONTEXT_REVISION = entry04.CONTEXT_REVISION
+    max_attempts = 6
+    total_moved = 0.0
+    rounds: list[dict] = []
+    replan_validities: list[dict] = []
+    last_state = None
+    leg = acquisition.acquisition
+    for attempt in range(max_attempts):
+        if attempt > 0:
+            current = ego.get_transform()
+            replan_evidence, replan_meta = align03._fresh_steering_evidence(
+                out_dir=Path(out_dir),
+                session=session,
+                ego=ego,
+                bridge=bridge,
+            )
+            replan_valid = False
+            if replan_evidence is not None:
+                replan_validity = (
+                    align03.evaluate_steering_evidence_validity(
+                        replan_evidence,
+                        mode=align03.EVIDENCE_MODE_LIVE,
+                        expectation=align03._entry_expectation(session, ego),
+                    )
+                )
+                replan_validities.append(replan_validity.to_metadata())
+                replan_valid = bool(replan_validity.valid)
+            replan_telemetry: dict = {}
+            replan_bootstrap = not replan_valid
+            if replan_evidence is not None and getattr(
+                replan_evidence, "support_envelope_deg", None
+            ) is not None and replan_valid:
+                replan_telemetry = {
+                    "evidence_valid": True,
+                    "support_envelope_deg": replan_evidence.support_envelope_deg,
+                    "forward_support_status": "MEASURED_AND_SUPPORTED",
+                    "reverse_support_status": (
+                        "UNMEASURED_BY_RECORDER_CONTRACT"
+                    ),
+                    "reverse_support_envelope_deg": None,
+                    "source_id": getattr(
+                        replan_evidence, "source_id", None
+                    ),
+                    "captured_at": getattr(
+                        replan_evidence, "captured_at", None
+                    ),
+                }
+            leg = plan_staging_acquisition(
+                start_pose=(
+                    float(current.location.x),
+                    float(current.location.y),
+                    math.radians(float(current.rotation.yaw)),
+                ),
+                staging_pose=staging_pose,
+                target=target,
+                entry_length_m=entry_length_m,
+                telemetry=replan_telemetry,
+                radius_factors=(1.1, 1.187, 1.5, 2.0, 2.5),
+                total_budget_m=max(
+                    0.15,
+                    float(entry04.EntryBudget().max_total_distance_m)
+                    - total_moved,
+                ),
+                # The path-acquisition stage is the explicit evidence-gathering
+                # bootstrap: if no valid live envelope exists yet, it may keep
+                # replanning with UNMEASURED_BOOTSTRAP (recorded per round).
+                # Alignment/Entry never receive this flag.
+                bootstrap_forward_unmeasured=replan_bootstrap,
+            )
+            if not leg.ok:
+                return {
+                    "ok": False,
+                    "reason": "acquisition_replan_infeasible:"
+                    + ",".join(leg.reasons[:4]),
+                    "rounds": rounds,
+                    "total_moved_m": round(total_moved, 4),
+                    "state": last_state,
+                }
+        plan_view = SimpleNamespace(
+            ok=True,
+            selected=SimpleNamespace(maneuver=leg.maneuver),
+        )
+        run = align03.execute_reposition_plan(
+            session=session,
+            ego=ego,
+            target=target,
+            plan=plan_view,
+            host_client=host_client,
+            bridge=bridge,
+            out_dir=Path(out_dir),
+            request_prefix=f"{TASK_ID}-acq-a{attempt:02d}",
+            session_id=session_id,
+            task_id=TASK_ID,
+            parking_context=session01._context_payload(state),
+            collision_events=[],
+            terminal_position_tolerance_m=(
+                APPROACH_TERMINAL_POSITION_TOLERANCE_M
+            ),
+            terminal_heading_tolerance_deg=(
+                APPROACH_TERMINAL_HEADING_TOLERANCE_DEG
+            ),
+        )
+        entry04.CONTEXT_REVISION = align03.CONTEXT_REVISION
+        rounds.append(run)
+        total_moved += float(run.get("total_moved_m") or 0.0)
+        last_state = run.get("state") or last_state
+        if run.get("ok"):
+            break
+        if not run.get("recoverable"):
+            break
+    ok = bool(rounds and rounds[-1].get("ok"))
+    session01._write_json(
+        Path(out_dir) / "path_acquisition.json",
+        {
+            "schema": "vln.carla.path_acquisition_result.v1",
+            "ok": ok,
+            "reason": (
+                None
+                if ok
+                else str((rounds[-1] if rounds else {}).get("reason"))
+            ),
+            "plan": acquisition.to_metadata(),
+            "rounds": rounds,
+            "replan_evidence_validity": replan_validities,
+            "attempt_count": len(rounds),
+            "state": last_state,
+            "total_moved_m": round(total_moved, 4),
+            "context_revision": entry04.CONTEXT_REVISION,
+        },
+    )
+    _session_get(host_client, session_id, f"{TASK_ID}-path-acquisition-session-get")
+    return {
+        "ok": ok,
+        "reason": (
+            None if ok else str((rounds[-1] if rounds else {}).get("reason"))
+        ),
+        "rounds": rounds,
+        "replan_evidence_validity": replan_validities,
+        "attempt_count": len(rounds),
+        "state": last_state,
+        "total_moved_m": round(total_moved, 4),
+    }
+
+
+def _path_acquisition_approach_run(
+    *,
+    acquisition_result,
+    binding,
+    target,
+    endpoint_plan,
+    out_dir: Path,
+) -> dict:
+    """Complete the Approach stage from a real acquisition result.
+
+    Every value comes from the real Kernel-authorized acquisition and the
+    measured CARLA state; the Approach runner is skipped only because the
+    vehicle already occupies the terminal node. The endpoint verdict is the
+    production ``terminal_pose_errors`` comparison, and the Alignment stage's
+    own approach gate still re-measures the pose it restores.
+    """
+
+    state = acquisition_result.get("state") or {}
+    endpoint = endpoint_plan.selected.endpoint
+    execution_target = ApproachExecutionTarget(
+        endpoint_id=endpoint.endpoint_id,
+        x=endpoint.x,
+        y=endpoint.y,
+        yaw_rad=endpoint.yaw_rad,
+        source="continuous_path_acquisition",
+        approach_node_id=target.approach_node_id,
+        approach_terminal_xy=(endpoint.x, endpoint.y),
+    )
+    yaw_rad = float(state.get("yaw_rad", math.radians(state.get("yaw_deg", 0.0))))
+    errors = terminal_pose_errors(
+        float(state.get("x", 0.0)),
+        float(state.get("y", 0.0)),
+        yaw_rad,
+        execution_target,
+    )
+    reached = terminal_pose_reached(
+        errors,
+        position_tolerance_m=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+        heading_tolerance_deg=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+    )
+    failure_code = classify_terminal_failure(
+        errors,
+        position_tolerance_m=APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+        heading_tolerance_deg=APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
+    )
+    binding_metadata = binding.to_metadata()
+    final_state = {
+        "x": float(state.get("x", 0.0)),
+        "y": float(state.get("y", 0.0)),
+        "z": float(state.get("z", 0.0)),
+        "yaw": float(state.get("yaw_deg", 0.0)),
+        "speed": float(state.get("speed", 0.0)),
+    }
+    result = {
+        "schema": "vln.cap08c02.path_acquisition_approach.v1",
+        "source": "continuous_path_acquisition",
+        "status": "PASS" if reached else "FAIL",
+        "task_status": "goal_reached" if reached else "target_approach_not_confirmed",
+        "final_state": final_state,
+        "target_approach_verdict": {
+            "ok": bool(reached),
+            "terminal_pose_reached": bool(reached),
+            "terminal_failure_code": failure_code,
+            "errors": errors,
+            "source": "path_acquisition",
+        },
+        "goal_spec": {
+            "node_id": target.approach_node_id,
+            "x": float(endpoint.x),
+            "y": float(endpoint.y),
+            "heading_rad": float(endpoint.yaw_rad),
+            "distance_tolerance_m": APPROACH_TERMINAL_POSITION_TOLERANCE_M,
+            "heading_tolerance_rad": math.radians(
+                APPROACH_TERMINAL_HEADING_TOLERANCE_DEG
+            ),
+        },
+        "meta": {
+            "target_binding": binding_metadata,
+            "target_approach": {
+                "enabled": True,
+                "task_id": TASK_ID,
+                "target_id": binding.bay_id,
+                "bay_id": binding.bay_id,
+                "slot_node_id": binding.slot_node_id,
+                "approach_node_id": target.approach_node_id,
+            },
+        },
+        "path_acquisition": {
+            "attempt_count": acquisition_result.get("attempt_count"),
+            "total_moved_m": acquisition_result.get("total_moved_m"),
+            "rounds": [
+                {
+                    "ok": item.get("ok"),
+                    "reason": item.get("reason"),
+                    "total_moved_m": item.get("total_moved_m"),
+                    "state": item.get("state"),
+                }
+                for item in (acquisition_result.get("rounds") or [])
+            ],
+        },
+        "endpoint_plan": endpoint_plan.to_metadata(),
+    }
+    path = Path(out_dir) / "result.json"
+    session01._write_json(path, result)
+    return {
+        "ok": bool(reached),
+        "code": 0 if reached else 3,
+        "result": result,
+        "path": str(path),
+        "endpoint_plan": endpoint_plan.to_metadata(),
+        "endpoint_verification": {
+            "terminal_pose_reached": bool(reached),
+            "terminal_failure_code": failure_code,
+            "errors": errors,
+        },
+    }
+
+
+def _joint_connector_length_m(joint_plan) -> float:
+    poses = tuple(joint_plan.poses)
+    return sum(
+        math.hypot(
+            poses[index][0] - poses[index - 1][0],
+            poses[index][1] - poses[index - 1][1],
+        )
+        for index in range(1, len(poses))
+    )
+
+
 def _run_approach(
     *,
     session,
@@ -1608,6 +2836,8 @@ def _run_approach(
     joint_connector_plan_path: str | None = None,
     joint_approach_stop_offset_m: float = 0.0,
     joint_goal_distance_tolerance_m: float = 0.10,
+    joint_terminal_fine_approach: bool = False,
+    joint_terminal_staging_offset_m: float = 2.4,
     joint_goal_heading_tolerance_deg: float = 1.5,
     out_dir: Path,
     scenario,
@@ -1674,6 +2904,14 @@ def _run_approach(
                 str(joint_goal_heading_tolerance_deg),
             ]
         )
+        if joint_terminal_fine_approach:
+            argv.extend(
+                [
+                    "--joint-terminal-fine-approach",
+                    "--joint-terminal-staging-offset-m",
+                    str(joint_terminal_staging_offset_m),
+                ]
+            )
     elif endpoint_plan_path:
         argv.extend(
             ["--approach-endpoint-plan", str(endpoint_plan_path)]
@@ -1833,6 +3071,27 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=2000)
     parser.add_argument("--kernel-host", default=str(KERNEL_HOST))
+    parser.add_argument(
+        "--experiment-spec",
+        default=None,
+        help=(
+            "opt-in: path to a vln.carla.steering_experiment spec; enables the "
+            "single-segment Host-signed steering experiment for Entry only"
+        ),
+    )
+    parser.add_argument(
+        "--experiment-id",
+        default=None,
+        help="experiment identity override (default: the spec's spec_id)",
+    )
+    parser.add_argument(
+        "--experiment-kernel-host",
+        default=None,
+        help=(
+            "explicit signer-capable Kernel Host for experiment mode; there is "
+            "no fallback to --kernel-host"
+        ),
+    )
     parser.add_argument("--output-dir", default=str(OUTPUT))
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--max-new-tokens", type=int, default=4096)
@@ -1938,6 +3197,33 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # Experiment mode is opt-in and fail-closed. It is resolved before any
+    # CARLA connection, session or Host process is created.
+    experiment_spec = None
+    experiment_id = None
+    experiment_selection = None
+    experiment_lifecycle = None
+    if args.experiment_spec is not None:
+        try:
+            experiment_spec = load_spec(args.experiment_spec)
+            experiment_lifecycle = validate_experiment_lifecycle(
+                experiment_spec
+            )
+            experiment_selection = select_experiment_host(
+                experiment_spec,
+                explicit_host=args.experiment_kernel_host,
+            )
+        except (ExperimentIntegrationError, ValueError) as error:
+            raise SystemExit(f"experiment mode rejected: {error}") from None
+        experiment_id = (args.experiment_id or experiment_spec.spec_id).strip()
+        if not experiment_id:
+            raise SystemExit("experiment mode requires a non-blank experiment id")
+    elif args.experiment_id is not None or args.experiment_kernel_host is not None:
+        raise SystemExit(
+            "--experiment-id and --experiment-kernel-host require "
+            "--experiment-spec"
+        )
+
     if args.experiment_group == "baseline" and args.memory_enabled:
         raise SystemExit("baseline group cannot enable memory")
     if args.experiment_group == "memory_assisted" and not args.memory_enabled:
@@ -1989,6 +3275,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     task_dir = output / "goal_understanding"
     approach_dir = output / "approach"
     verification_dir = output / "target_verification"
+    post_alignment_observation_dir = output / "post_alignment_reobservation"
     alignment_dir = output / "alignment"
     entry_dir = output / "entry"
     refine_dir = output / "refinement"
@@ -1998,6 +3285,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         task_dir,
         approach_dir,
         verification_dir,
+        post_alignment_observation_dir,
         alignment_dir,
         entry_dir,
         refine_dir,
@@ -2016,9 +3304,14 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     os.environ.update(trace_recorder.export_env())
     atexit.register(trace_recorder.close)
 
-    host_exe = Path(args.kernel_host).resolve()
+    if experiment_selection is not None:
+        # No fallback: the experiment Host was explicitly selected above and
+        # its signer capability was verified before this point.
+        host_exe = Path(experiment_selection.selected_host).resolve()
+    else:
+        host_exe = Path(args.kernel_host).resolve()
     if not (host_exe.is_file() and os.access(host_exe, os.X_OK)):
-        raise SystemExit(f"--kernel-host is not executable: {host_exe}")
+        raise SystemExit(f"Kernel Host is not executable: {host_exe}")
     started = _utc_now()
     result: dict = {
         "schema": "vln.cap08c02.live_parking.v1",
@@ -2029,6 +3322,25 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "start_node": scenario.start_node,
         "session_id": args.session_id,
         "experiment_group": experiment_group,
+        "experiment": (
+            {
+                "mode": "steering_experiment",
+                "spec_path": str(Path(args.experiment_spec).resolve()),
+                "spec_id": experiment_spec.spec_id,
+                "experiment_id": experiment_id,
+                "step_count": len(experiment_spec.steps),
+                "spec_digest": entry04.experiment_spec_digest(experiment_spec),
+                "schedule_digest": entry04.experiment_schedule_digest(
+                    experiment_spec
+                ),
+                "lifecycle": experiment_lifecycle,
+                "host": experiment_selection.to_metadata(),
+                "entry_only": True,
+                "context_revision": None,
+            }
+            if experiment_spec is not None
+            else None
+        ),
         "approach_continuation": args.approach_continuation,
         "memory_enabled": bool(args.memory_enabled),
         "memory": None,
@@ -2492,6 +3804,62 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             demo.on_ego(session, ego, parked, output)
             demo.on_stage("GOAL_UNDERSTANDING", "running", state, None)
 
+        # CAP-18.01C-03: the LOS preflight runs on the real scene before the
+        # Kernel Session exists. A live-binding run with no view that can see
+        # the occupancy-critical region is refused here, not after a Session
+        # and several model calls.
+        binding_preflight = None
+        if not args.target_binding_json:
+            with span(
+                "binding.preflight",
+                metadata={
+                    "target_bay": scenario.target_bay,
+                    "target_slot_node": scenario.target_slot_node,
+                    "candidate_count": len(NORMAL_BINDING_VIEWS)
+                    + len(RECOVERY_VIEWS),
+                },
+            ) as preflight_span:
+                binding_preflight = _binding_preflight(
+                    session=session,
+                    ego=ego,
+                    target_bay_id=scenario.target_bay,
+                    target_slot_node_id=scenario.target_slot_node,
+                )
+                preflight_span.set(
+                    status=binding_preflight.status,
+                    visible_count=len(binding_preflight.selected_view_names),
+                    reason_codes=list(binding_preflight.reason_codes),
+                    occluder_unknown=binding_preflight.occluder_unknown,
+                )
+                preflight_span.set_status(
+                    "ok"
+                    if binding_preflight.status == PREFLIGHT_PASS
+                    else "error"
+                )
+            run_state["binding_preflight"] = binding_preflight
+            result["binding_preflight"] = binding_preflight.to_metadata()
+            session01._write_json(
+                binding_dir / "binding_preflight.json",
+                binding_preflight.to_metadata(),
+            )
+            state["binding_preflight"] = binding_preflight.to_metadata()
+            if binding_preflight.status != PREFLIGHT_PASS:
+                state["current_stage"] = "BINDING_PREFLIGHT"
+                state["stage_results"]["BINDING_PREFLIGHT"] = {
+                    "ok": False,
+                    "status": binding_preflight.status,
+                    "reason_codes": list(binding_preflight.reason_codes),
+                    "selected_view_names": list(
+                        binding_preflight.selected_view_names
+                    ),
+                }
+                run_state["failure"] = (
+                    "binding LOS preflight blocked before Kernel Session: "
+                    f"status={binding_preflight.status}; "
+                    f"reason_codes={','.join(binding_preflight.reason_codes)}"
+                )
+                raise RuntimeError(run_state["failure"])
+
         def _no_stage(permit):
             return {
                 "status": "rejected",
@@ -2503,7 +3871,22 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             }
 
         with span("carla.execution_bridge.start") as item:
-            bridge = CarlaExecutionBridge(_no_stage)
+            if experiment_spec is not None:
+                authorization_key, authorization_key_id = (
+                    load_authorization_config_from_env()
+                )
+                if authorization_key is None or authorization_key_id is None:
+                    raise RuntimeError(
+                        "experiment bridge requires the Kernel authorization "
+                        "configuration"
+                    )
+                bridge = CarlaExecutionBridge(
+                    _no_stage,
+                    authorization_key=authorization_key,
+                    authorization_key_id=authorization_key_id,
+                )
+            else:
+                bridge = CarlaExecutionBridge(_no_stage)
             bridge.start()
             item.set(endpoint=bridge.endpoint)
         host_env = {
@@ -2542,6 +3925,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 f"{created.get('error') or created}"
             )
         entry04.CONTEXT_REVISION = created.get("context_revision")
+        if result.get("experiment") is not None:
+            result["experiment"]["context_revision"] = entry04.CONTEXT_REVISION
 
         memory_record = {
             "enabled": bool(args.memory_enabled),
@@ -2640,6 +4025,10 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 )
                 raise RuntimeError(run_state["failure"])
             entry04.CONTEXT_REVISION = injection.context_revision_after
+            if result.get("experiment") is not None:
+                result["experiment"]["context_revision"] = (
+                    entry04.CONTEXT_REVISION
+                )
             if isinstance(injection.historical_experience, dict):
                 state["historical_experience"] = (
                     injection.historical_experience
@@ -2823,6 +4212,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     target_slot_node_id=scenario.target_slot_node,
                     recovery_max_views=args.binding_recovery_max_views,
                     recovery_min_vacant=args.binding_recovery_min_vacant,
+                    preflight=binding_preflight,
                 )
             stage_span.set(
                 ok=binding_run.get("ok"),
@@ -2851,13 +4241,15 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         if not binding_run.get("ok"):
             run_state["failure"] = (
                 "live target binding did not select "
-                f"{scenario.target_bay}/{scenario.target_slot_node}"
+                f"{scenario.target_bay}/{scenario.target_slot_node}: "
+                f"{binding_run.get('reason')}"
             )
             state["stage_results"]["TARGET_BINDING"] = {
                 "ok": False,
                 "binding": binding_run.get("binding_metadata"),
                 "recovery": recovery_context,
                 "assessment": binding_run.get("assessment_summary"),
+                "diagnostics": binding_run.get("diagnostics"),
                 "reason": binding_run.get("reason"),
             }
             _set_stage(
@@ -2904,10 +4296,16 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         validation_override = None
         joint_plan = None
         joint_alignment_policy = None
+        joint_terminal_offset_m = 2.4
+        approach_failure = None
+        path_acquisition_completed = False
         if args.joint_connector_plan:
             joint_plan = load_joint_connector_plan(args.joint_connector_plan)
             joint_alignment_policy = _joint_alignment_policy(joint_plan)
             run_state["joint_alignment_policy"] = joint_alignment_policy
+            joint_terminal_offset_m = joint_terminal_offset_for_length(
+                _joint_connector_length_m(joint_plan)
+            )
             staging_x, staging_y, staging_yaw = joint_plan.staging_pose
             if not feasibility_target.region_contains(staging_x, staging_y):
                 raise RuntimeError(
@@ -3025,11 +4423,144 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 ),
             }
         else:
+            route_points = None
+            approach_node_id = getattr(feasibility_target, "approach_node_id", None)
+            if approach_node_id:
+                path, _status = underground_carpark_parking_graph().astar(
+                    scenario.start_node, approach_node_id
+                )
+                if path is not None:
+                    route_points = tuple(
+                        underground_carpark_parking_graph().points(path)
+                    )
+            ego_transform = ego.get_transform()
             approach_plan = plan_approach_endpoint(
                 task_id=TASK_ID,
                 target=feasibility_target,
                 max_alignment_rounds=4,
+                route_points=route_points,
+                start_pose=(
+                    float(ego_transform.location.x),
+                    float(ego_transform.location.y),
+                    math.radians(float(ego_transform.rotation.yaw)),
+                ),
+                footprint=getattr(feasibility_target, "footprint", None),
+                obstacle_points=getattr(feasibility_target, "obstacle_points", ()),
             )
+            if approach_plan.status != ApproachPlanStatus.SELECTED:
+                # CAP-18.03-08-07: the short terminal connector is the only
+                # reachability gate above. When it refuses the measured start,
+                # plan a real multi-segment acquisition from the current pose
+                # and execute it through the same Agent-Kernel path before the
+                # terminal Approach.
+                measured_pose = (
+                    float(ego_transform.location.x),
+                    float(ego_transform.location.y),
+                    math.radians(float(ego_transform.rotation.yaw)),
+                )
+                acquisition_evidence, acquisition_evidence_meta = (
+                    align03._fresh_steering_evidence(
+                        out_dir=approach_dir,
+                        session=session,
+                        ego=ego,
+                        bridge=bridge,
+                    )
+                )
+                run_state["acquisition_evidence"] = acquisition_evidence_meta
+                acquisition_validity = None
+                if acquisition_evidence is not None:
+                    acquisition_validity = (
+                        align03.evaluate_steering_evidence_validity(
+                            acquisition_evidence,
+                            mode=align03.EVIDENCE_MODE_LIVE,
+                            expectation=align03._entry_expectation(session, ego),
+                        )
+                    )
+                run_state["acquisition_evidence_validity"] = (
+                    None
+                    if acquisition_validity is None
+                    else acquisition_validity.to_metadata()
+                )
+                continuous = plan_continuous_parking(
+                    start_pose=measured_pose,
+                    target=feasibility_target,
+                    evidence=acquisition_evidence,
+                    telemetry=(
+                        None
+                        if acquisition_validity is None
+                        else {"evidence_valid": acquisition_validity.valid}
+                    ),
+                    # First-motion bootstrap only: no steering evidence exists
+                    # before the acquisition itself, so this explicit lifecycle
+                    # exception is recorded as UNMEASURED_BOOTSTRAP and is
+                    # never reused by Alignment/Entry planning.
+                    bootstrap_forward_unmeasured=acquisition_evidence is None,
+                )
+                run_state["continuous_parking_plan"] = continuous.to_metadata()
+                session01._write_json(
+                    approach_dir / "continuous_parking_plan.json",
+                    continuous.to_metadata(),
+                )
+                if continuous.planning_feasible:
+                    acquisition_result = _run_path_acquisition(
+                        session=session,
+                        ego=ego,
+                        host_client=host_client,
+                        bridge=bridge,
+                        session_id=args.session_id,
+                        target=feasibility_target,
+                        acquisition=continuous,
+                        out_dir=approach_dir,
+                        state=state,
+                    )
+                    run_state["path_acquisition"] = acquisition_result
+                    if not acquisition_result.get("ok"):
+                        approach_failure = (
+                            "path acquisition failed: "
+                            + str(acquisition_result.get("reason"))
+                        )
+                    else:
+                        staging_x, staging_y, staging_yaw = continuous.staging_pose
+                        staging_endpoint = ApproachEndpoint(
+                            endpoint_id="continuous_acquisition_staging",
+                            x=float(staging_x),
+                            y=float(staging_y),
+                            yaw_rad=float(staging_yaw),
+                            standoff_m=float(feasibility_target.standoff_m),
+                            lateral_m=0.0,
+                            source="continuous_path_acquisition",
+                            approach_node_distance_m=0.0,
+                        )
+                        staging_evaluation = evaluate_approach_endpoint(
+                            staging_endpoint,
+                            target=feasibility_target,
+                            task_id=TASK_ID,
+                            max_alignment_rounds=4,
+                        )
+                        if staging_evaluation.ok:
+                            approach_plan = ApproachEndpointPlan(
+                                status=ApproachPlanStatus.SELECTED,
+                                selected=staging_evaluation,
+                                evaluations=(staging_evaluation,),
+                                reason=(
+                                    "selected continuous path-acquisition "
+                                    f"staging pose {staging_x:.3f},"
+                                    f"{staging_y:.3f}; the acquisition leg was "
+                                    "executed through Agent-Kernel"
+                                ),
+                                terminal_reference=(
+                                    resolve_approach_terminal_reference(
+                                        feasibility_target
+                                    )
+                                ),
+                            )
+                            path_acquisition_completed = True
+                        else:
+                            approach_failure = (
+                                "continuous acquisition staging is not "
+                                "Entry-feasible: "
+                                + ", ".join(staging_evaluation.reasons)
+                            )
         session01._write_json(
             approach_dir / "approach_endpoint_plan.json",
             approach_plan.to_metadata(),
@@ -3044,9 +4575,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             validation_override
         )
         result["validation_approach_endpoint_override"] = validation_override
-        approach_failure = None
         if approach_plan.status != ApproachPlanStatus.SELECTED:
-            approach_failure = (
+            approach_failure = approach_failure or (
                 "no entry-feasible approach endpoint: " + approach_plan.reason
             )
             approach_run = {
@@ -3056,54 +4586,98 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "path": None,
             }
         else:
-            nav01e.PARKING_CONTEXT = session01._context_payload(state)
-            with span(
-                "stage.APPROACH",
-                metadata={"skill": "vln.navigation.approach"},
-            ) as stage_span:
-                approach_run = _run_approach(
-                    session=session,
-                    ego=ego,
-                    host_client=host_client,
-                    bridge=bridge,
-                    session_id=args.session_id,
-                    binding_path=binding_run["binding_path"],
-                    endpoint_plan_path=(
-                        None
-                        if joint_plan is not None
-                        else str(approach_dir / "approach_endpoint_plan.json")
-                    ),
-                    joint_connector_plan_path=args.joint_connector_plan,
-                    joint_approach_stop_offset_m=float(
-                        args.joint_approach_stop_offset_m
-                    ),
-                    joint_goal_distance_tolerance_m=float(
-                        args.joint_goal_distance_tolerance_m
-                    ),
-                    joint_goal_heading_tolerance_deg=float(
-                        args.joint_goal_heading_tolerance_deg
-                    ),
-                    out_dir=approach_dir,
-                    scenario=scenario,
-                    instruction=instruction,
-                    approach_continuation=args.approach_continuation,
-                    target_id=binding.bay_id,
-                    terminal_area_radius_m=None,
-                )
-                stage_span.set(
-                    ok=approach_run.get("ok"),
-                    code=approach_run.get("code"),
-                    status=(approach_run.get("result") or {}).get("status"),
-                    task_status=(approach_run.get("result") or {}).get(
-                        "task_status"
-                    ),
-                    rounds=len(
-                        (approach_run.get("result") or {}).get("rounds") or ()
-                    ),
-                )
-                stage_span.set_status(
-                    "ok" if approach_run.get("ok") else "error"
-                )
+            if path_acquisition_completed:
+                # The real multi-segment acquisition reached the staging pose
+                # within the production endpoint tolerance; the graph node is
+                # already occupied, so the Approach runner has no edge left.
+                # The Approach stage is completed by the measured acquisition
+                # result (real Kernel motion), not by a fabricated nav verdict.
+                with span(
+                    "stage.APPROACH",
+                    metadata={"skill": "vln.motion.reposition.path_acquisition"},
+                ) as stage_span:
+                    approach_run = _path_acquisition_approach_run(
+                        acquisition_result=run_state.get("path_acquisition")
+                        or {},
+                        binding=binding,
+                        target=feasibility_target,
+                        endpoint_plan=approach_plan,
+                        out_dir=approach_dir,
+                    )
+                    stage_span.set(
+                        ok=approach_run.get("ok"),
+                        code=approach_run.get("code"),
+                        status=(approach_run.get("result") or {}).get("status"),
+                        task_status=(approach_run.get("result") or {}).get(
+                            "task_status"
+                        ),
+                        source="path_acquisition",
+                    )
+                    stage_span.set_status(
+                        "ok" if approach_run.get("ok") else "error"
+                    )
+            else:
+                nav01e.PARKING_CONTEXT = session01._context_payload(state)
+                with span(
+                    "stage.APPROACH",
+                    metadata={"skill": "vln.navigation.approach"},
+                ) as stage_span:
+                    approach_run = _run_approach(
+                        session=session,
+                        ego=ego,
+                        host_client=host_client,
+                        bridge=bridge,
+                        session_id=args.session_id,
+                        binding_path=binding_run["binding_path"],
+                        endpoint_plan_path=(
+                            None
+                            if joint_plan is not None
+                            else str(approach_dir / "approach_endpoint_plan.json")
+                        ),
+                        joint_connector_plan_path=args.joint_connector_plan,
+                        joint_approach_stop_offset_m=float(
+                            args.joint_approach_stop_offset_m
+                        ),
+                        # The single open-loop coarse connector overshoots the
+                        # production 0.10 m Approach endpoint (run-01 of this
+                        # CAP stopped 0.180 m past it). Any joint connector must
+                        # hand the final metres to the existing two-stage
+                        # terminal stage, exactly as the CAP-13 graph entry does.
+                        joint_terminal_fine_approach=(
+                            joint_terminal_stage_required(
+                                joint_connector_present=(
+                                    args.joint_connector_plan is not None
+                                )
+                            )
+                        ),
+                        joint_terminal_staging_offset_m=joint_terminal_offset_m,
+                        joint_goal_distance_tolerance_m=float(
+                            args.joint_goal_distance_tolerance_m
+                        ),
+                        joint_goal_heading_tolerance_deg=float(
+                            args.joint_goal_heading_tolerance_deg
+                        ),
+                        out_dir=approach_dir,
+                        scenario=scenario,
+                        instruction=instruction,
+                        approach_continuation=args.approach_continuation,
+                        target_id=binding.bay_id,
+                        terminal_area_radius_m=None,
+                    )
+                    stage_span.set(
+                        ok=approach_run.get("ok"),
+                        code=approach_run.get("code"),
+                        status=(approach_run.get("result") or {}).get("status"),
+                        task_status=(approach_run.get("result") or {}).get(
+                            "task_status"
+                        ),
+                        rounds=len(
+                            (approach_run.get("result") or {}).get("rounds") or ()
+                        ),
+                    )
+                    stage_span.set_status(
+                        "ok" if approach_run.get("ok") else "error"
+                    )
             if approach_run.get("ok"):
                 try:
                     final_state = (
@@ -3463,6 +5037,140 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "authorization": alignment_run["authorization"],
             "final_state": alignment_run["result"].get("final_state"),
         }
+        # Mandatory fresh image-level scene and occupancy reobservation after
+        # Alignment. The pre-Alignment verification images are deliberately
+        # not reused: the vehicle has moved, so a new two-view Taichu verdict
+        # from the measured pose is the only Occupancy authority for Entry.
+        _set_stage(
+            "POST_ALIGNMENT_OBSERVATION",
+            completed=[
+                "GOAL_UNDERSTANDING",
+                "TARGET_BINDING",
+                "APPROACH",
+                "TARGET_VERIFICATION",
+                "ALIGNMENT",
+            ],
+            status="running",
+            request_id=f"{TASK_ID}-stage-post-alignment-observation",
+            host_client=host_client,
+        )
+        with span(
+            "stage.POST_ALIGNMENT_REOBSERVATION",
+            metadata={"skill": "vln.parking.autonomous"},
+        ) as reobservation_span:
+            collision_count = len(
+                approach_result.get("collision_events") or ()
+            ) + len(alignment_run["result"].get("collision_events") or ())
+            post_alignment_observation = (
+                _run_post_alignment_reobservation(
+                    session=session,
+                    ego=ego,
+                    out_dir=post_alignment_observation_dir,
+                    binding=binding,
+                    approach_live=approach_live,
+                    host_client=host_client,
+                    session_id=args.session_id,
+                    state=state,
+                    collision_count=collision_count,
+                    alignment_final_state=alignment_run["result"].get(
+                        "final_state"
+                    )
+                    or {},
+                )
+            )
+            reobservation_span.set(
+                ok=post_alignment_observation.get("ok"),
+                status=post_alignment_observation.get("status"),
+                frames=post_alignment_observation.get("frame_ids"),
+                attempts=post_alignment_observation.get("attempts"),
+            )
+            reobservation_span.set_status(
+                "ok" if post_alignment_observation.get("ok") else "error"
+            )
+        run_state["post_alignment_reobservation"] = (
+            post_alignment_observation
+        )
+        result["post_alignment_reobservation"] = (
+            post_alignment_observation
+        )
+        state["stage_results"]["POST_ALIGNMENT_REOBSERVATION"] = {
+            "ok": post_alignment_observation.get("ok"),
+            "status": post_alignment_observation.get("status"),
+            "reasons": post_alignment_observation.get("reasons"),
+            "frame_ids": post_alignment_observation.get("frame_ids"),
+            "alignment_final_frame": post_alignment_observation.get(
+                "alignment_final_frame"
+            ),
+            "observation_ids": post_alignment_observation.get(
+                "observation_ids"
+            ),
+            "verification": post_alignment_observation.get("verification"),
+            "authorization": post_alignment_observation.get("authorization"),
+        }
+        if not post_alignment_observation.get("ok"):
+            run_state["failure"] = (
+                "post-alignment reobservation did not authorize Entry: "
+                + ", ".join(post_alignment_observation.get("reasons") or ())
+            )
+            state["stage_results"]["ALIGNMENT"] = {
+                "ok": False,
+                "decision": "SAFE_STOP",
+                "final_state": alignment_run["result"].get("final_state"),
+                "post_alignment_reobservation": post_alignment_observation,
+            }
+            _set_stage(
+                "POST_ALIGNMENT_OBSERVATION",
+                status="safe_stop",
+                request_id=(
+                    f"{TASK_ID}-stage-post-alignment-reobservation"
+                ),
+                host_client=host_client,
+            )
+            raise RuntimeError(run_state["failure"])
+        # The Alignment result was written before this stage regained control.
+        # Re-evaluate Entry from the real, freshly measured ego pose and the
+        # current live transactions instead of trusting the recorded planning
+        # state; a mismatch, missing evidence or a non-ready route fails closed.
+        align03.PARKING_CONTEXT = session01._context_payload(state)
+        post_alignment_entry = align03.reaudit_entry_after_alignment(
+            session=session,
+            ego=ego,
+            target=feasibility_target,
+            out_dir=alignment_dir,
+            bridge=bridge,
+            alignment_final_state=alignment_run["result"].get("final_state"),
+        )
+        run_state["post_alignment_entry_audit"] = post_alignment_entry
+        state["stage_results"]["POST_ALIGNMENT_ENTRY_AUDIT"] = {
+            "ok": post_alignment_entry.get("ok"),
+            "status": post_alignment_entry.get("status"),
+            "pose": post_alignment_entry.get("pose"),
+            "pose_gate": post_alignment_entry.get("pose_gate"),
+            "entry_feasibility": post_alignment_entry.get("entry_feasibility"),
+            "reasons": post_alignment_entry.get("reasons"),
+        }
+        session01._write_json(
+            alignment_dir / "post_alignment_entry_audit.json",
+            post_alignment_entry,
+        )
+        if not post_alignment_entry.get("ok"):
+            run_state["failure"] = (
+                "post-alignment Entry feasibility not established: "
+                + ", ".join(post_alignment_entry.get("reasons") or ())
+            )
+            state["stage_results"]["ALIGNMENT"] = {
+                "ok": False,
+                "decision": "SAFE_STOP",
+                "final_state": alignment_run["result"].get("final_state"),
+                "post_alignment_entry_audit": post_alignment_entry,
+            }
+            _set_stage(
+                "ALIGNMENT",
+                status="safe_stop",
+                request_id=f"{TASK_ID}-stage-post-alignment-entry-audit",
+                host_client=host_client,
+            )
+            raise RuntimeError(run_state["failure"])
         _set_stage(
             "ENTRY",
             completed=[
@@ -3471,6 +5179,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "APPROACH",
                 "TARGET_VERIFICATION",
                 "ALIGNMENT",
+                "POST_ALIGNMENT_REOBSERVATION",
             ],
             status="running",
             request_id=f"{TASK_ID}-stage-entry",
@@ -3490,6 +5199,15 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "--kernel-exec-timeout-ms", str(args.kernel_exec_timeout_ms),
             "--ttl-s", "1800",
         ]
+        if experiment_spec is not None:
+            entry_args.extend(
+                [
+                    "--experiment-spec",
+                    str(Path(args.experiment_spec).resolve()),
+                    "--experiment-id",
+                    experiment_id,
+                ]
+            )
         entry_started = True
         with span(
             "stage.ENTRY",
@@ -3526,6 +5244,68 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             if (entry_dir / "result.json").is_file()
             else None
         )
+        if result.get("experiment") is not None:
+            result["experiment"]["context_revision"] = entry04.CONTEXT_REVISION
+            result["experiment"]["entry_kernel_executions"] = (
+                result.get("entry_result") or {}
+            ).get("kernel_executions")
+            result["experiment"]["entry_exit_code"] = entry_code
+
+        # Production Entry restaging. The Entry stage can discover an
+        # executable staging pose but historically stopped with
+        # "repositioning_executor_unavailable". Connect that rejected Entry to
+        # the existing Alignment recovery executor, then re-observe and retry
+        # Entry from the real restaged pose.
+        if entry_code != 0:
+            restaging_collision_events = list(
+                approach_result.get("collision_events") or ()
+            ) + list(
+                alignment_run["result"].get("collision_events") or ()
+            )
+            restaging_dir = entry_dir.parent / "entry_restaging"
+            with span(
+                "stage.ENTRY_RESTAGING",
+                metadata={"skill": "vln.parking.entry_restaging"},
+            ) as restaging_span:
+                entry_restaging = _run_entry_restaging(
+                    session=session,
+                    ego=ego,
+                    host_client=host_client,
+                    bridge=bridge,
+                    binding=binding,
+                    binding_path=binding_run["binding_path"],
+                    target=feasibility_target,
+                    entry_result=result.get("entry_result") or {},
+                    entry_dir=entry_dir,
+                    host_session_id=args.session_id,
+                    host_context_revision=entry04.CONTEXT_REVISION,
+                    collision_events=restaging_collision_events,
+                    state=state,
+                    approach_live=approach_live,
+                    out_dir=restaging_dir,
+                    authorization_metadata=alignment_run.get("authorization"),
+                    args=args,
+                    kernel_host=host_exe,
+                    after_entry=_after_entry,
+                )
+                restaging_span.set(
+                    status=entry_restaging.get("status"),
+                    failure_class=entry_restaging.get("failure_class"),
+                    entry_motion=entry_restaging.get("entry_motion"),
+                    reason=entry_restaging.get("reason"),
+                )
+                restaging_span.set_status(
+                    "ok" if entry_restaging.get("ok") else "error"
+                )
+            session01._write_json(
+                restaging_dir / "result.json", entry_restaging
+            )
+            result["entry_restaging"] = entry_restaging
+            if not entry_restaging.get("ok"):
+                run_state["failure"] = (
+                    entry_restaging.get("reason")
+                    or "Entry restaging did not complete"
+                )
     except Exception as error:
         if isinstance(error, _StopAfterVerification):
             result["stopped_after_verification"] = True
@@ -3585,6 +5365,28 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 result.setdefault("kernel_cleanup", {})["host_close_error"] = (
                     f"{type(exc).__name__}: {exc}"
                 )
+        # The shared CARLA session outlives the individual stage processes.
+        # Entry keeps a caller-owned ego for restaging; the orchestrator must
+        # release this run's actors at the end or the next run is refused by
+        # the unchanged leftover gate.
+        if session is not None and not run_state.get("_actors_cleaned"):
+            try:
+                actor_cleanup = cleanup_session(
+                    session.world, session.actors, session.original
+                )
+                session.actors = []
+                run_state["_actors_cleaned"] = True
+                run_state["actor_cleanup"] = {
+                    "destroy_errors": actor_cleanup["destroy_errors"],
+                    "leftover_vln_actors": actor_cleanup[
+                        "leftover_vln_actors"
+                    ],
+                    "settings_restored": actor_cleanup["settings_restored"],
+                }
+            except Exception as exc:
+                run_state["actor_cleanup"] = {
+                    "error": f"{type(exc).__name__}: {exc}"
+                }
         with span("planner_bridge.stop") as item:
             bridge_stopped = bridge_runner._stop_planner_bridge(bridge_state)
             item.set(stopped=bridge_stopped)
@@ -3599,8 +5401,20 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     result["target_binding"] = {
         key: value
         for key, value in binding_run.items()
-        if key != "binding"
+        if key not in ("binding", "occupancy_evidence", "identity_observations")
     }
+    result["target_binding"]["occupancy_evidence"] = (
+        _binding_evidence_metadata(
+            binding_run.get("occupancy_evidence"),
+            field="target_binding.occupancy_evidence",
+        )
+    )
+    result["target_binding"]["identity_observations"] = (
+        _binding_evidence_metadata(
+            binding_run.get("identity_observations"),
+            field="target_binding.identity_observations",
+        )
+    )
     result["approach"] = run_state.get("approach")
     result["approach_endpoint_plan"] = run_state.get("approach_plan")
     result["joint_alignment_policy"] = run_state.get("joint_alignment_policy")
@@ -3640,6 +5454,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "state_after_close": "NOT_CREATED",
         }
     result["parking_state"] = state
+    if run_state.get("actor_cleanup") is not None:
+        result["cleanup"] = run_state["actor_cleanup"]
     result["stage_revisions"] = run_state.get("revisions")
     result["planner_bridge_stopped"] = bridge_stopped
     result["parking_completed"] = bool(

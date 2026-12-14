@@ -26,6 +26,7 @@ from vln.carla.north_w6_connector_search import (
 )
 from vln.carla.parking_geometry import Footprint
 from vln.carla.route_control import MAX_STEER_EFF, WHEELBASE
+from vln.carla.approach_feasibility import ApproachEndpoint
 from vln.carla.scene_approach_planning import (
     CLASS_FEASIBLE,
     CLASS_KNOWN_OBSTACLE,
@@ -500,3 +501,68 @@ def test_historical_evidence_is_unmodified():
         if "03f-targeted-capture-01/merged_evidence" in path:
             digest = hashlib.sha256((REPO_ROOT / path).read_bytes()).hexdigest()
             assert digest == expected, path
+
+
+def test_straight_connector_family_is_generic(scene) -> None:
+    start = scene.inputs.w6.start
+    forward = ApproachEndpoint(
+        endpoint_id="test_straight_forward",
+        x=start.x + 4.0 * math.cos(start.yaw_rad),
+        y=start.y + 4.0 * math.sin(start.yaw_rad),
+        yaw_rad=start.yaw_rad,
+        standoff_m=4.0,
+        lateral_m=0.0,
+        source="test",
+    )
+    families = default_connector_families(scene, forward)
+    assert any(item.kind == "STRAIGHT" for item in families)
+    assert any(item.family_id.startswith("DUBINS_") for item in families)
+    candidates, _ = build_connector_candidates(scene, forward, families)
+    straight = [
+        item for item in candidates if item.family_id.startswith("STRAIGHT")
+    ]
+    assert straight
+    primitive = straight[0].primitives[0]
+    assert primitive.kind == "LINE"
+    assert primitive.gear == "FORWARD"
+
+    reverse = ApproachEndpoint(
+        endpoint_id="test_straight_reverse",
+        x=start.x - 4.0 * math.cos(start.yaw_rad),
+        y=start.y - 4.0 * math.sin(start.yaw_rad),
+        yaw_rad=start.yaw_rad,
+        standoff_m=4.0,
+        lateral_m=0.0,
+        source="test",
+    )
+    reverse_families = default_connector_families(scene, reverse)
+    assert any(
+        item.kind == "STRAIGHT" and item.word == "REVERSE"
+        for item in reverse_families
+    )
+
+    lateral = ApproachEndpoint(
+        endpoint_id="test_straight_lateral",
+        x=start.x + 4.0 * math.cos(start.yaw_rad),
+        y=start.y + 4.0 * math.sin(start.yaw_rad) + 0.2,
+        yaw_rad=start.yaw_rad,
+        standoff_m=4.0,
+        lateral_m=0.2,
+        source="test",
+    )
+    assert not any(
+        item.kind == "STRAIGHT" for item in default_connector_families(scene, lateral)
+    )
+
+    heading = ApproachEndpoint(
+        endpoint_id="test_straight_heading",
+        x=start.x + 4.0 * math.cos(start.yaw_rad),
+        y=start.y + 4.0 * math.sin(start.yaw_rad),
+        yaw_rad=start.yaw_rad + 0.2,
+        standoff_m=4.0,
+        lateral_m=0.0,
+        source="test",
+    )
+    assert not any(
+        item.kind == "STRAIGHT" for item in default_connector_families(scene, heading)
+    )

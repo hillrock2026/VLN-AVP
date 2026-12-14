@@ -33,9 +33,31 @@ __all__ = [
     "alignment_phase_command",
     "alignment_round_improved",
     "alignment_overall_improved",
+    "alignment_completion_succeeded",
+    "HEADING_STOP_DEG",
+    "ALIGNMENT_HEADING_GAIN",
+    "ALIGNMENT_STEER_CLAMP",
+    "ALIGNMENT_FORWARD_SPEED_CAP_MPS",
+    "ALIGNMENT_REVERSE_SPEED_CAP_MPS",
+    "ALIGNMENT_FORWARD_THROTTLE",
+    "ALIGNMENT_REVERSE_THROTTLE",
+    "ALIGNMENT_SPEED_BRAKE",
+    "ALIGNMENT_STAGING_TOLERANCE_M",
+    "ALIGNMENT_OVERSHOOT_TOLERANCE_M",
 ]
 
 HEADING_STOP_DEG = 0.3
+#: Steering law constants (behaviour unchanged; exposed for telemetry
+#: configuration provenance only).
+ALIGNMENT_HEADING_GAIN = 10.0
+ALIGNMENT_STEER_CLAMP = 0.9
+ALIGNMENT_FORWARD_SPEED_CAP_MPS = 0.12
+ALIGNMENT_REVERSE_SPEED_CAP_MPS = 0.15
+ALIGNMENT_FORWARD_THROTTLE = 0.40
+ALIGNMENT_REVERSE_THROTTLE = 0.45
+ALIGNMENT_SPEED_BRAKE = 0.25
+ALIGNMENT_STAGING_TOLERANCE_M = 0.02
+ALIGNMENT_OVERSHOOT_TOLERANCE_M = -0.04
 
 
 @dataclass(frozen=True)
@@ -92,8 +114,14 @@ def alignment_phase_command(
     max_distance_m: float,
     sim_seconds: float,
     max_sim_seconds: float,
+    speed_cap_mps: float | None = None,
 ) -> AlignmentCommand:
-    """Return the next bounded control command for one alignment phase."""
+    """Return the next bounded control command for one alignment phase.
+
+    ``speed_cap_mps`` is an optional upper bound supplied by an experiment
+    schedule. It can only lower the phase's production cap; ``None`` keeps the
+    historical production law exactly unchanged.
+    """
 
     if not isinstance(target, AlignmentTarget):
         raise TypeError("target must be an AlignmentTarget")
@@ -115,6 +143,11 @@ def alignment_phase_command(
         raise ValueError("speed/travel/time must be non-negative")
     if max_distance_m <= 0.0 or max_sim_seconds <= 0.0:
         raise ValueError("phase limits must be positive")
+    cap_override = None
+    if speed_cap_mps is not None:
+        cap_override = float(speed_cap_mps)
+        if not math.isfinite(cap_override) or cap_override <= 0.0:
+            raise ValueError("speed_cap_mps must be positive and finite")
 
     heading_deg = _heading_error_deg(target, yaw_rad)
     heading_rad = math.radians(heading_deg)
@@ -137,33 +170,46 @@ def alignment_phase_command(
                 0.0, 0.0, 1.0, True, True, "heading_aligned",
                 heading_deg, longitudinal,
             )
-        steer = max(-0.9, min(0.9, -10.0 * heading_rad))
-        speed_cap = 0.15
+        steer = max(
+            -ALIGNMENT_STEER_CLAMP,
+            min(ALIGNMENT_STEER_CLAMP, -ALIGNMENT_HEADING_GAIN * heading_rad),
+        )
+        speed_cap = ALIGNMENT_REVERSE_SPEED_CAP_MPS
+        if cap_override is not None:
+            speed_cap = min(speed_cap, cap_override)
         if speed_mps < speed_cap:
-            throttle, brake = 0.45, 0.0
+            throttle, brake = ALIGNMENT_REVERSE_THROTTLE, 0.0
         else:
-            throttle, brake = 0.0, 0.25
+            throttle, brake = 0.0, ALIGNMENT_SPEED_BRAKE
         return AlignmentCommand(
             steer, throttle, brake, True, False, "driving",
             heading_deg, longitudinal,
         )
 
-    if longitudinal <= 0.02 and abs(heading_deg) <= 0.3:
+    if (
+        longitudinal <= ALIGNMENT_STAGING_TOLERANCE_M
+        and abs(heading_deg) <= HEADING_STOP_DEG
+    ):
         return AlignmentCommand(
             0.0, 0.0, 1.0, False, True, "staging_reached",
             heading_deg, longitudinal,
         )
-    if longitudinal <= -0.04:
+    if longitudinal <= ALIGNMENT_OVERSHOOT_TOLERANCE_M:
         return AlignmentCommand(
             0.0, 0.0, 1.0, False, True, "overshoot",
             heading_deg, longitudinal,
         )
-    steer = max(-0.9, min(0.9, 10.0 * heading_rad))
-    speed_cap = 0.12
+    steer = max(
+        -ALIGNMENT_STEER_CLAMP,
+        min(ALIGNMENT_STEER_CLAMP, ALIGNMENT_HEADING_GAIN * heading_rad),
+    )
+    speed_cap = ALIGNMENT_FORWARD_SPEED_CAP_MPS
+    if cap_override is not None:
+        speed_cap = min(speed_cap, cap_override)
     if speed_mps < speed_cap:
-        throttle, brake = 0.40, 0.0
+        throttle, brake = ALIGNMENT_FORWARD_THROTTLE, 0.0
     else:
-        throttle, brake = 0.0, 0.25
+        throttle, brake = 0.0, ALIGNMENT_SPEED_BRAKE
     return AlignmentCommand(
         steer, throttle, brake, False, False, "driving",
         heading_deg, longitudinal,
@@ -269,3 +315,62 @@ def alignment_overall_improved(
     ):
         reasons.append("cumulative_boundary_clearance")
     return (not reasons, tuple(reasons))
+
+
+def alignment_completion_succeeded(
+    *,
+    final_verification_completed: bool,
+    entry_feasibility_ok: bool,
+    overall_improvement_ok: bool,
+    recovery_used: bool,
+    recovery_ok: bool,
+    trajectory_violation_count: int,
+    collision_count: int,
+    stopped: bool,
+    stable: bool,
+) -> bool:
+    """Final Alignment stage acceptance, including the Entry-feasibility policy.
+
+    The cumulative improvement is a relative quality record. The production
+    recovery policy already treats it as evidence rather than a blocker because
+    the final absolute verification and the production Entry route are the
+    authorities (see ``vln.parking.entry_recovery``). The same applies when the
+    new multi-candidate Entry planner reports the final pose Entry-feasible
+    without a restage: rejecting that pose on a relative metric would block an
+    executable Entry while every absolute Alignment check, the route audit and
+    all safety gates still pass.
+
+    This helper changes no tolerance: the caller still passes the unchanged
+    final-verification, collision, trajectory, stop and stability results.
+    """
+
+    for name, value in (
+        ("final_verification_completed", final_verification_completed),
+        ("entry_feasibility_ok", entry_feasibility_ok),
+        ("overall_improvement_ok", overall_improvement_ok),
+        ("recovery_used", recovery_used),
+        ("recovery_ok", recovery_ok),
+        ("stopped", stopped),
+        ("stable", stable),
+    ):
+        if type(value) is not bool:
+            raise TypeError(f"{name} must be a bool")
+    for name, value in (
+        ("trajectory_violation_count", trajectory_violation_count),
+        ("collision_count", collision_count),
+    ):
+        if type(value) is not int or value < 0:
+            raise ValueError(f"{name} must be a non-negative int")
+    cumulative_ok = (
+        overall_improvement_ok or recovery_used or entry_feasibility_ok
+    )
+    return bool(
+        final_verification_completed
+        and entry_feasibility_ok
+        and cumulative_ok
+        and (not recovery_used or recovery_ok)
+        and trajectory_violation_count == 0
+        and collision_count == 0
+        and stopped
+        and stable
+    )

@@ -383,3 +383,22 @@ def test_rejected_request_emits_an_error_span(tmp_path) -> None:
     assert bridge_span["status"] == "error"
     assert bridge_span["metadata"]["authorized"] is False
     assert "carla.execution" not in {row["event_name"] for row in rows}
+
+
+def test_normal_request_records_session_and_context_provenance() -> None:
+    request = _request()
+    request["session_id"] = "s-normal"
+    request["expected_context_revision"] = 3
+
+    with CarlaExecutionBridge(lambda permit: _result(), token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "completed"
+    assert transaction is not None
+    assert transaction["session_id"] == "s-normal"
+    assert transaction["context_revision"] == 3
+    assert transaction["authorization_verified"] is False
+    assert transaction["experiment_id"] is None
+    assert transaction["authorized"] is True

@@ -63,9 +63,10 @@ def test_projection_matches_real_camera() -> None:
         BAY03_ID: [(872, 424), (414, 364), (486, 348), (867, 386)],
         BAY11_ID: [(901, 686), (135, 427), (308, 388), (880, 495)],
     }
-    for entity in BAY_ENTITIES:
+    by_id = {entity.bay_id: entity for entity in BAY_ENTITIES}
+    for bay_id, expected_corners in expected.items():
         projected = project_bay(
-            entity,
+            by_id[bay_id],
             _POSE,
             fov_deg=_FOV,
             width=_W,
@@ -74,7 +75,7 @@ def test_projection_matches_real_camera() -> None:
             ego=_EGO,
         )
         assert projected.all_in_frame
-        for (u, v), (eu, ev) in zip(projected.corners, expected[entity.bay_id]):
+        for (u, v), (eu, ev) in zip(projected.corners, expected_corners):
             assert abs(u - eu) <= 2.0
             assert abs(v - ev) <= 2.0
 
@@ -102,8 +103,10 @@ def test_labels_are_near_to_far_and_unique() -> None:
     assert [(item.label, item.entity.bay_id) for item in candidates] == [
         ("A", BAY11_ID),
         ("B", BAY03_ID),
+        ("C", "east11"),
     ]
     assert candidates[0].distance_m < candidates[1].distance_m
+    assert candidates[1].distance_m < candidates[2].distance_m
 
 
 def test_label_permutation_keeps_the_entity() -> None:
@@ -114,13 +117,15 @@ def test_label_permutation_keeps_the_entity() -> None:
     )
     far_to_near = assign_labels(projected, order=CANDIDATE_ORDER_FAR_TO_NEAR)
     assert [(item.label, item.entity.bay_id) for item in far_to_near] == [
-        ("A", BAY03_ID),
-        ("B", BAY11_ID),
+        ("A", "east11"),
+        ("B", BAY03_ID),
+        ("C", BAY11_ID),
     ]
     by_id = assign_labels(projected, order=CANDIDATE_ORDER_BAY_ID)
     assert [(item.label, item.entity.bay_id) for item in by_id] == [
         ("A", BAY03_ID),
         ("B", BAY11_ID),
+        ("C", "east11"),
     ]
     with pytest.raises(ValueError):
         assign_labels(projected, order="sideways")

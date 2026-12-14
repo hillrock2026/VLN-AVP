@@ -34,7 +34,14 @@ from typing import Optional, Sequence
 
 from vln.carla.alignment_control import alignment_overall_improved
 from vln.carla.alignment_route import AlignmentPlan, validate_alignment_poses
-from vln.carla.entry_scene import ENTRY_ROUTE_BUILDERS
+from vln.carla.entry_reachability import (
+    EVIDENCE_MODE_LIVE,
+    SteeringEvidenceExpectation,
+    SteeringEvidenceValidity,
+    evaluate_entry_reachability,
+    evaluate_steering_evidence_validity,
+)
+from vln.carla.entry_scene import ENTRY_ROUTE_SELECTORS
 from vln.carla.route_control import WHEELBASE, clamp, wrap_angle
 from vln.parking.alignment import (
     AlignmentBudget,
@@ -96,7 +103,7 @@ class EntryRecoveryStatus:
 def _require_target(target: object) -> AlignmentTarget:
     if not isinstance(target, AlignmentTarget):
         raise TypeError("target must be an AlignmentTarget")
-    if (target.bay_id, target.slot_node_id) not in ENTRY_ROUTE_BUILDERS:
+    if (target.bay_id, target.slot_node_id) not in ENTRY_ROUTE_SELECTORS:
         raise ValueError(
             "Entry feasibility recovery requires a measured Entry route; got "
             f"{target.bay_id!r}/{target.slot_node_id!r}"
@@ -115,6 +122,18 @@ class EntryStartFeasibility:
     route_length_m: Optional[float]
     min_obstacle_clearance_m: Optional[float]
     terminal_footprint_inside_bay: Optional[bool]
+    selected_candidate_id: Optional[str] = None
+    selection_status: Optional[str] = None
+    candidate_count: int = 0
+    route_source: Optional[str] = None
+    alignment_replan_required: Optional[dict] = None
+    #: Fresh-evidence execution readiness. When no telemetry was supplied this
+    #: mirrors ``ok`` and ``evidence_status`` is ``NOT_REQUESTED``.
+    execution_ready: bool = True
+    required_command: Optional[float] = None
+    support_envelope_deg: Optional[float] = None
+    evidence_status: str = "NOT_REQUESTED"
+    reachability: Optional[dict] = None
 
     def __post_init__(self) -> None:
         if type(self.ok) is not bool:
@@ -145,6 +164,16 @@ class EntryStartFeasibility:
             "route_length_m": self.route_length_m,
             "min_obstacle_clearance_m": self.min_obstacle_clearance_m,
             "terminal_footprint_inside_bay": self.terminal_footprint_inside_bay,
+            "selected_candidate_id": self.selected_candidate_id,
+            "selection_status": self.selection_status,
+            "candidate_count": int(self.candidate_count),
+            "route_source": self.route_source,
+            "alignment_replan_required": self.alignment_replan_required,
+            "execution_ready": self.execution_ready,
+            "required_command": self.required_command,
+            "support_envelope_deg": self.support_envelope_deg,
+            "evidence_status": self.evidence_status,
+            "reachability": self.reachability,
         }
 
 
@@ -155,15 +184,46 @@ def evaluate_entry_start_feasibility(
     task_id: Optional[str] = None,
     tolerances: Optional[EntryTolerances] = None,
     budget: Optional[EntryBudget] = None,
+    closed_loop_evidence: Any = None,
+    evidence_validity: Optional[SteeringEvidenceValidity] = None,
+    evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    require_fresh_evidence: bool = False,
 ) -> EntryStartFeasibility:
-    """Run the production Entry route audit from ``pose`` (no motion)."""
+    """Run the production Entry route audit from ``pose`` (no motion).
+
+    When ``closed_loop_evidence`` (or ``require_fresh_evidence``) is supplied,
+    the verdict additionally requires ``execution_ready`` from the same
+    closed-loop reachability layer the Entry stage uses. A missing, stale or
+    configuration-mismatched record can therefore never turn a trackable
+    geometric candidate into an "Entry is feasible" claim.
+    """
 
     target = _require_target(target)
     task_id = task_id or target.task_id
     if len(pose) != 3:
-        raise ValueError("pose must be (x, y, yaw)")
+        raise ValueError("pose must be (x, y, z)")
+    evidence_required = bool(
+        require_fresh_evidence
+        or closed_loop_evidence is not None
+        or evidence_validity is not None
+    )
+    if evidence_required and closed_loop_evidence is None:
+        return EntryStartFeasibility(
+            ok=False,
+            reasons=(
+                "telemetry_evidence_unavailable: fresh closed-loop telemetry "
+                "is required and none was supplied",
+            ),
+            required_steer_deg=None,
+            max_steer_deg=None,
+            route_length_m=None,
+            min_obstacle_clearance_m=None,
+            terminal_footprint_inside_bay=None,
+            execution_ready=False,
+            evidence_status="UNAVAILABLE",
+        )
     try:
-        builder = ENTRY_ROUTE_BUILDERS[
+        builder = ENTRY_ROUTE_SELECTORS[
             (target.bay_id, target.slot_node_id)
         ]
         _, audit = builder(
@@ -172,6 +232,9 @@ def evaluate_entry_start_feasibility(
             obstacle_points=target.obstacle_points,
             tolerances=tolerances or EntryTolerances(),
             budget=budget or EntryBudget(),
+            recover_from_rejection=evidence_required,
+            recovery_closed_loop_evidence=closed_loop_evidence,
+            recovery_evidence_expectation=evidence_expectation,
         )
     except EntryGeometryError as error:
         return EntryStartFeasibility(
@@ -182,6 +245,8 @@ def evaluate_entry_start_feasibility(
             route_length_m=None,
             min_obstacle_clearance_m=None,
             terminal_footprint_inside_bay=None,
+            execution_ready=False,
+            evidence_status="ERROR",
         )
     except (TypeError, ValueError) as error:
         return EntryStartFeasibility(
@@ -194,13 +259,73 @@ def evaluate_entry_start_feasibility(
             route_length_m=None,
             min_obstacle_clearance_m=None,
             terminal_footprint_inside_bay=None,
+            execution_ready=False,
+            evidence_status="ERROR",
         )
 
     turn = audit.get("turn") or {}
+    selection = audit.get("candidate_selection") or {}
+    selection_status = selection.get("status")
+    selected_meta = selection.get("selected") or {}
+    selected_candidate_id = selection.get("selected_candidate_id")
+    selection_selected = selection_status in (None, "SELECTED")
     reasons = tuple(str(reason) for reason in audit.get("reasons") or ())
-    ok = audit.get("ok") is True
+    reachability = audit.get("reachability")
+    geometry_ok = audit.get("ok") is True
+    evidence_status = "NOT_REQUESTED"
+    if evidence_required:
+        validity = evidence_validity
+        if validity is None:
+            validity = evaluate_steering_evidence_validity(
+                closed_loop_evidence,
+                mode=EVIDENCE_MODE_LIVE,
+                expectation=evidence_expectation,
+            )
+        evidence_status = "VALID" if validity.live_eligible else "INVALID"
+        execution_ready = bool(
+            validity.live_eligible and audit.get("execution_ready") is True
+        )
+        if not validity.live_eligible:
+            reasons = tuple(
+                dict.fromkeys(
+                    [*(f"closed_loop_{reason}" for reason in validity.reasons),
+                     *reasons]
+                )
+            )
+        if not execution_ready:
+            execution_reasons = tuple(
+                str(reason)
+                for reason in (
+                    audit.get("execution_reasons")
+                    or (reachability or {}).get("reasons")
+                    or ()
+                )
+            )
+            if not execution_reasons:
+                execution_reasons = (
+                    "entry_route_not_execution_ready",
+                )
+            reasons = tuple(
+                dict.fromkeys(
+                    [*execution_reasons, *reasons]
+                )
+            )
+    else:
+        execution_ready = geometry_ok
+    ok = bool(geometry_ok and selection_selected and execution_ready)
+    if not selection_selected:
+        reasons = tuple(
+            dict.fromkeys(
+                [
+                    str(reason)
+                    for reason in selection.get("reasons") or ()
+                ]
+                + list(reasons)
+            )
+        )
     if not ok and not reasons:
         reasons = ("entry_audit_rejected",)
+    counts = selection.get("counts") or {}
     return EntryStartFeasibility(
         ok=ok,
         reasons=reasons,
@@ -209,6 +334,16 @@ def evaluate_entry_start_feasibility(
         route_length_m=audit.get("route_length_m"),
         min_obstacle_clearance_m=audit.get("min_obstacle_clearance_m"),
         terminal_footprint_inside_bay=audit.get("terminal_footprint_inside_bay"),
+        selected_candidate_id=selected_candidate_id,
+        selection_status=selection_status,
+        candidate_count=int(counts.get("generated") or 0),
+        route_source=selected_meta.get("route_source"),
+        alignment_replan_required=selection.get("alignment_replan_required"),
+        execution_ready=execution_ready,
+        required_command=(reachability or {}).get("required_command"),
+        support_envelope_deg=(reachability or {}).get("support_envelope_deg"),
+        evidence_status=evidence_status,
+        reachability=reachability,
     )
 
 

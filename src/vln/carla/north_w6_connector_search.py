@@ -43,6 +43,9 @@ __all__ = [
     "CLASS_UNKNOWN",
     "DEFAULT_CORRIDOR_EVIDENCE_DIR",
     "DEFAULT_REASSESSMENT_EVIDENCE_DIR",
+    "GEARS",
+    "GEAR_FORWARD",
+    "GEAR_REVERSE",
     "CellGrid",
     "Pose2D",
     "Primitive",
@@ -87,6 +90,9 @@ CLASSIFICATIONS = frozenset(
 STATUS_CLEAR = "KNOWN_CLEAR_AT_TESTED_QUERY"
 STATUS_KNOWN = "KNOWN_OBSTACLE"
 STATUS_UNKNOWN = "UNKNOWN"
+GEAR_FORWARD = "FORWARD"
+GEAR_REVERSE = "REVERSE"
+GEARS = frozenset({GEAR_FORWARD, GEAR_REVERSE})
 _EPS = 1e-9
 
 
@@ -155,10 +161,15 @@ class Primitive:
     signed_curvature_1pm: float
     radius_m: Optional[float]
     delta_psi_rad: float
+    #: Motion direction. The geometric path is identical for both gears; the
+    #: gear only says whether the vehicle drives it forwards or backwards.
+    gear: str = GEAR_FORWARD
 
     def __post_init__(self) -> None:
         if self.kind not in ("LINE", "ARC"):
             raise ValueError(f"unknown primitive kind {self.kind!r}")
+        if self.gear not in GEARS:
+            raise ValueError(f"unknown gear {self.gear!r}")
         _finite(self.length_m, "length_m")
         _finite(self.signed_curvature_1pm, "signed_curvature_1pm")
         _finite(self.delta_psi_rad, "delta_psi_rad")
@@ -186,14 +197,26 @@ class Primitive:
 
     @property
     def direction(self) -> str:
+        """World path turn (left/right), independent of gear."""
+
         if self.kind == "LINE":
             return "STRAIGHT"
         return "LEFT" if self.delta_psi_rad > 0.0 else "RIGHT"
+
+    @property
+    def steer_direction(self) -> str:
+        """Steering direction in the forward-driving convention."""
+
+        if self.kind == "LINE":
+            return "STRAIGHT"
+        return "LEFT" if self.signed_curvature_1pm > 0.0 else "RIGHT"
 
     def to_metadata(self) -> dict:
         return {
             "kind": self.kind,
             "direction": self.direction,
+            "steer_direction": self.steer_direction,
+            "gear": self.gear,
             "start": self.start.to_metadata(),
             "end": self.end.to_metadata(),
             "length_m": round(self.length_m, 6),
@@ -203,14 +226,19 @@ class Primitive:
         }
 
 
-def line_primitive(start: Pose2D, length_m: float) -> Primitive:
+def line_primitive(
+    start: Pose2D, length_m: float, *, gear: str = GEAR_FORWARD
+) -> Primitive:
     length = _finite(length_m, "length_m")
     if length <= _EPS:
         raise ValueError("line length must be positive")
+    if gear not in GEARS:
+        raise ValueError(f"unknown gear {gear!r}")
+    sign = 1.0 if gear == GEAR_FORWARD else -1.0
     cosine, sine = math.cos(start.yaw_rad), math.sin(start.yaw_rad)
     end = Pose2D(
-        start.x + cosine * length,
-        start.y + sine * length,
+        start.x + sign * cosine * length,
+        start.y + sign * sine * length,
         start.yaw_rad,
     )
     return Primitive(
@@ -221,14 +249,30 @@ def line_primitive(start: Pose2D, length_m: float) -> Primitive:
         signed_curvature_1pm=0.0,
         radius_m=None,
         delta_psi_rad=0.0,
+        gear=gear,
     )
 
 
 def arc_primitive(
-    start: Pose2D, radius_m: float, delta_psi_rad: float
+    start: Pose2D,
+    radius_m: float,
+    delta_psi_rad: float,
+    *,
+    gear: str = GEAR_FORWARD,
 ) -> Primitive:
+    """Constant-curvature arc.
+
+    ``delta_psi_rad`` is the **actual world heading change**.  For reverse
+    motion the caller passes the opposite sign of the steering input, because
+    a left-steering car driving backwards turns clockwise.  The stored
+    ``signed_curvature_1pm`` is always the forward-driving steering curvature,
+    so ``required_steer_deg`` is gear-independent.
+    """
+
     radius = _finite(radius_m, "radius_m")
     delta = _finite(delta_psi_rad, "delta_psi_rad")
+    if gear not in GEARS:
+        raise ValueError(f"unknown gear {gear!r}")
     if radius <= 0.0:
         raise ValueError("arc radius must be positive")
     if abs(delta) <= _EPS:
@@ -244,14 +288,17 @@ def arc_primitive(
         center_y + offset_x * sine + offset_y * cosine,
         _wrap(start.yaw_rad + delta),
     )
+    gear_sign = 1.0 if gear == GEAR_FORWARD else -1.0
     return Primitive(
         kind="ARC",
         start=start,
         end=end,
         length_m=abs(delta) * radius,
-        signed_curvature_1pm=(1.0 / radius) * (1.0 if delta > 0.0 else -1.0),
+        signed_curvature_1pm=(1.0 / radius) * (1.0 if delta > 0.0 else -1.0)
+        * gear_sign,
         radius_m=radius,
         delta_psi_rad=delta,
+        gear=gear,
     )
 
 
@@ -292,6 +339,9 @@ class PathCandidate:
             # Label-only addition for the I-03 bounded Hybrid A* connector. The
             # evaluator never reads ``family``; no threshold or check changed.
             "HYBRID_ASTAR",
+            # Label-only addition for the generic same-heading straight
+            # connector family; the evaluator still audits every primitive.
+            "STRAIGHT",
         ):
             raise ValueError(f"unknown family {self.family!r}")
 
@@ -711,11 +761,21 @@ class SearchConfig:
     # cells are never dropped. Default False keeps all offline/replay callers
     # byte-identical; enabled only on the live scene-derived planning path.
     ego_self_exclusion: bool = False
+    #: Connector end-pose residual acceptance. Default 1e-6 keeps every existing
+    #: analytic family byte-identical; the scene approach planner may widen it
+    #: for the STRAIGHT family only, where the line cannot bend to a staging
+    #: pose and the production Alignment stage measures the real pose.
+    endpoint_position_tolerance_m: float = 1e-6
+    endpoint_heading_tolerance_rad: float = 1e-6
 
     def __post_init__(self) -> None:
         _finite(self.sample_step_m, "sample_step_m")
         if not 0.02 <= self.sample_step_m <= 0.50:
             raise ValueError("sample step must be within [0.02, 0.50] m")
+        for name in ("endpoint_position_tolerance_m", "endpoint_heading_tolerance_rad"):
+            value = getattr(self, name)
+            if not math.isfinite(float(value)) or float(value) < 0.0:
+                raise ValueError(f"{name} must be finite and non-negative")
         if not self.lal_radii_m:
             raise ValueError("lal radii must not be empty")
         if not self.lal_turn_modes or any(
@@ -760,6 +820,7 @@ class SampledPose:
     y: float
     yaw_rad: float
     primitive_index: int
+    gear: str = GEAR_FORWARD
 
     def to_metadata(self, extras: Optional[Mapping[str, Any]] = None) -> dict:
         record = {
@@ -769,6 +830,7 @@ class SampledPose:
             "y_m": round(self.y, 6),
             "yaw_deg": round(math.degrees(self.yaw_rad), 6),
             "primitive_index": self.primitive_index,
+            "gear": self.gear,
         }
         if extras:
             record.update(extras)
@@ -791,6 +853,7 @@ def sample_primitives(
             y=primitives[0].start.y,
             yaw_rad=primitives[0].start.yaw_rad,
             primitive_index=0,
+            gear=primitives[0].gear,
         )
     ]
     station = 0.0
@@ -800,8 +863,15 @@ def sample_primitives(
             fraction = step_index / count
             travelled = primitive.length_m * fraction
             if primitive.kind == "LINE":
-                x = primitive.start.x + math.cos(primitive.start.yaw_rad) * travelled
-                y = primitive.start.y + math.sin(primitive.start.yaw_rad) * travelled
+                sign = 1.0 if primitive.gear == GEAR_FORWARD else -1.0
+                x = (
+                    primitive.start.x
+                    + sign * math.cos(primitive.start.yaw_rad) * travelled
+                )
+                y = (
+                    primitive.start.y
+                    + sign * math.sin(primitive.start.yaw_rad) * travelled
+                )
                 yaw = primitive.start.yaw_rad
             else:
                 delta = primitive.delta_psi_rad * fraction
@@ -833,6 +903,7 @@ def sample_primitives(
                     y=y,
                     yaw_rad=yaw,
                     primitive_index=primitive_index,
+                    gear=primitive.gear,
                 )
             )
     return tuple(poses)
@@ -1216,11 +1287,13 @@ def evaluate_candidate(
             hard_failures.append("primitive_position_discontinuity")
         if heading_gap > 1e-7:
             hard_failures.append("primitive_heading_discontinuity")
-    if _distance(candidate.primitives[-1].end, target) > 1e-6:
+    if _distance(candidate.primitives[-1].end, target) > (
+        config.endpoint_position_tolerance_m + _EPS
+    ):
         hard_failures.append("candidate_endpoint_residual_position")
     if (
         abs(_wrap(candidate.primitives[-1].end.yaw_rad - target.yaw_rad))
-        > 1e-6
+        > config.endpoint_heading_tolerance_rad + _EPS
     ):
         hard_failures.append("candidate_endpoint_residual_heading")
 

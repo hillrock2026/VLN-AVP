@@ -55,6 +55,16 @@ boundary/obstacle clearance and the existing 1.5 m approach area. Ranking only
 orders candidates that already satisfy every hard constraint; it never trades
 a hard constraint for a lower soft cost.
 
+Geometry reference contract
+---------------------------
+``target.entry_xy`` is the Alignment/Entry reference. The 1.5 m terminal area
+is measured against the *executor's* approach node, resolved from
+``target.approach_node_id`` by
+:func:`vln.carla.approach_reference.resolve_approach_terminal_reference`. The
+two references are never substituted for one another: a missing, unknown or
+conflicting node fails closed before any endpoint can be selected
+(CAP-18.01C-02).
+
 Hard constraints and evidence
 -----------------------------
 Each candidate is audited at two poses:
@@ -79,11 +89,23 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from vln.carla.alignment_route import AlignmentRouteStatus, plan_alignment_round
+from vln.carla.approach_endpoint_execution import (
+    ApproachExecutionTarget,
+    ApproachTerminalError,
+    plan_approach_terminal,
+)
+from vln.carla.approach_reference import (
+    APPROACH_NODE_CONFLICT,
+    APPROACH_NODE_ID_MISSING,
+    ApproachReferenceError,
+    ApproachTerminalReference,
+    resolve_approach_terminal_reference,
+)
 from vln.carla.entry_scene import ENTRY_ROUTE_BUILDERS
-from vln.carla.route_control import MAX_STEER_EFF, WHEELBASE
+from vln.carla.route_control import MAX_STEER_EFF, WHEELBASE, cumulative_lengths
 from vln.parking.alignment import (
     AlignmentBudget,
     AlignmentTarget,
@@ -97,14 +119,18 @@ __all__ = [
     "SELECTION_POLICY",
     "AlignmentPrediction",
     "ApproachEndpoint",
+    "ApproachReferenceError",
+    "ApproachTerminalReference",
     "EndpointEvaluation",
     "ApproachEndpointPlan",
     "ApproachPlanStatus",
     "endpoint_from_pose",
     "generate_approach_endpoints",
+    "generate_route_terminal_endpoints",
     "evaluate_approach_endpoint",
     "plan_approach_endpoint",
     "predict_alignment",
+    "resolve_approach_terminal_reference",
     "forced_approach_plan_metadata",
 ]
 
@@ -123,7 +149,7 @@ SELECTION_POLICY = (
     "smaller Alignment heading correction",
     "larger Entry terminal painted-boundary clearance",
     "shorter Entry route length",
-    "smaller distance from the approach node",
+    "smaller distance from the measured terminal area",
     "endpoint_id lexical order",
 )
 
@@ -165,6 +191,10 @@ class ApproachEndpoint:
     standoff_m: float
     lateral_m: float
     source: str = "alignment_acceptance_envelope"
+    #: Euclidean distance to the resolved terminal area centre. ``None`` only
+    #: for endpoints built outside the production generator; the evaluator
+    #: always re-measures against the resolved reference.
+    approach_node_distance_m: Optional[float] = None
 
     def __post_init__(self) -> None:
         _nonblank(self.endpoint_id, "endpoint_id")
@@ -180,6 +210,15 @@ class ApproachEndpoint:
         )
         if self.standoff_m < 0.0:
             raise ValueError("standoff_m must be non-negative")
+        if self.approach_node_distance_m is not None:
+            distance = _finite(
+                self.approach_node_distance_m, "approach_node_distance_m"
+            )
+            if distance < 0.0:
+                raise ValueError(
+                    "approach_node_distance_m must be non-negative"
+                )
+            object.__setattr__(self, "approach_node_distance_m", distance)
 
     def to_metadata(self) -> dict:
         return {
@@ -191,6 +230,11 @@ class ApproachEndpoint:
             "standoff_m": round(self.standoff_m, 4),
             "lateral_m": round(self.lateral_m, 4),
             "source": self.source,
+            "approach_node_distance_m": (
+                None
+                if self.approach_node_distance_m is None
+                else round(self.approach_node_distance_m, 4)
+            ),
         }
 
 
@@ -208,6 +252,7 @@ class EndpointEvaluation:
     entry_start_pose: Optional[tuple[float, float, float]]
     entry_audit: Optional[dict]
     metrics: dict
+    terminal_reference: Optional[ApproachTerminalReference] = None
 
     def __post_init__(self) -> None:
         if self.ok and self.reasons:
@@ -240,6 +285,11 @@ class EndpointEvaluation:
             ),
             "entry_audit": self.entry_audit,
             "metrics": dict(self.metrics),
+            "approach_reference": (
+                None
+                if self.terminal_reference is None
+                else self.terminal_reference.to_metadata()
+            ),
         }
 
 
@@ -252,6 +302,7 @@ class ApproachEndpointPlan:
     evaluations: tuple[EndpointEvaluation, ...]
     reason: str
     selection_policy: tuple[str, ...] = SELECTION_POLICY
+    terminal_reference: Optional[ApproachTerminalReference] = None
 
     def __post_init__(self) -> None:
         if self.status not in ApproachPlanStatus.ALL:
@@ -260,8 +311,8 @@ class ApproachEndpointPlan:
             self.selected is not None
         ):
             raise ValueError("only a selected plan carries a selected endpoint")
-        if not self.evaluations:
-            raise ValueError("a plan must retain its candidate evaluations")
+        if not self.evaluations and self.status == ApproachPlanStatus.SELECTED:
+            raise ValueError("a selected plan must retain its evaluations")
         if self.selected is not None and not self.selected.ok:
             raise ValueError("the selected endpoint must be feasible")
         _nonblank(self.reason, "reason")
@@ -276,6 +327,11 @@ class ApproachEndpointPlan:
             "reason": self.reason,
             "selected": None if self.selected is None else self.selected.to_metadata(),
             "selection_policy": list(self.selection_policy),
+            "approach_reference": (
+                None
+                if self.terminal_reference is None
+                else self.terminal_reference.to_metadata()
+            ),
             "candidate_count": len(self.evaluations),
             "feasible_count": sum(1 for item in self.evaluations if item.ok),
             "evaluations": [item.to_metadata() for item in self.evaluations],
@@ -301,6 +357,64 @@ def _require_target(target: object) -> AlignmentTarget:
     return target
 
 
+def _validate_reference_for_target(
+    target: AlignmentTarget, reference: ApproachTerminalReference
+) -> ApproachTerminalReference:
+    """Refuse a reference that belongs to another target."""
+
+    node_id = getattr(target, "approach_node_id", None)
+    if type(node_id) is not str or not node_id.strip():
+        raise ApproachReferenceError(
+            APPROACH_NODE_ID_MISSING,
+            "target does not declare an approach_node_id",
+        )
+    if reference.approach_node_id != node_id:
+        raise ApproachReferenceError(
+            APPROACH_NODE_CONFLICT,
+            f"approach reference node {reference.approach_node_id!r} does not "
+            f"match target node {node_id!r}",
+        )
+    if reference.slot_node_id != target.slot_node_id:
+        raise ApproachReferenceError(
+            APPROACH_NODE_CONFLICT,
+            f"approach reference slot {reference.slot_node_id!r} does not "
+            f"match target slot {target.slot_node_id!r}",
+        )
+    if math.hypot(
+        reference.entry_xy[0] - target.entry_xy[0],
+        reference.entry_xy[1] - target.entry_xy[1],
+    ) > 1e-6:
+        raise ApproachReferenceError(
+            APPROACH_NODE_CONFLICT,
+            "approach reference entry_xy does not match the target",
+        )
+    if (
+        reference.terminal_xy is not None
+        and reference.terminal_xy != reference.approach_node_xy
+    ):
+        if not target.region_contains(*reference.terminal_xy):
+            raise ApproachReferenceError(
+                APPROACH_NODE_CONFLICT,
+                "approach terminal point is outside the target's measured "
+                "alignment region",
+            )
+        forward = (
+            math.cos(target.reference_heading_rad),
+            math.sin(target.reference_heading_rad),
+        )
+        before_entry_m = (
+            (target.entry_xy[0] - reference.terminal_xy[0]) * forward[0]
+            + (target.entry_xy[1] - reference.terminal_xy[1]) * forward[1]
+        )
+        if before_entry_m <= 0.0:
+            raise ApproachReferenceError(
+                APPROACH_NODE_CONFLICT,
+                "approach terminal point is not before Entry along the "
+                "measured approach heading",
+            )
+    return reference
+
+
 def endpoint_from_pose(
     *,
     target: AlignmentTarget,
@@ -309,10 +423,16 @@ def endpoint_from_pose(
     yaw_rad: float,
     endpoint_id: str = "actual_approach_stop",
     source: str = "actual_approach_stop",
+    terminal_reference: Optional[ApproachTerminalReference] = None,
 ) -> ApproachEndpoint:
     """Wrap a measured pose as an endpoint, deriving standoff/lateral."""
 
     target = _require_target(target)
+    if terminal_reference is None:
+        terminal_reference = resolve_approach_terminal_reference(target)
+    terminal_reference = _validate_reference_for_target(
+        target, terminal_reference
+    )
     measurement = measure_alignment(
         target,
         x=_finite(x, "x"),
@@ -329,6 +449,9 @@ def endpoint_from_pose(
         standoff_m=max(0.0, measurement.standoff_m),
         lateral_m=measurement.lateral_error_m,
         source=source,
+        approach_node_distance_m=terminal_reference.distance_to(
+            measurement.x, measurement.y
+        ),
     )
 
 
@@ -337,6 +460,7 @@ def generate_approach_endpoints(
     *,
     standoffs: Optional[Sequence[float]] = None,
     lateral_offsets: Optional[Sequence[float]] = None,
+    terminal_reference: Optional[ApproachTerminalReference] = None,
 ) -> tuple[ApproachEndpoint, ...]:
     """Sample the existing Alignment acceptance envelope around the reference.
 
@@ -344,9 +468,19 @@ def generate_approach_endpoints(
     ``AlignmentTolerances.longitudinal_m`` around the existing
     ``ALIGNMENT_STANDOFF_M`` and its lateral extent is the declared
     ``AlignmentTolerances.lateral_m``. Heading is the existing staging heading.
+
+    The Alignment envelope is generated from its own entry reference. Every
+    candidate also records its distance to the resolved Approach terminal node,
+    so candidate generation and ranking share the executor's reference without
+    changing the Alignment semantics.
     """
 
     target = _require_target(target)
+    if terminal_reference is None:
+        terminal_reference = resolve_approach_terminal_reference(target)
+    terminal_reference = _validate_reference_for_target(
+        target, terminal_reference
+    )
     tolerance = target.tolerances
     if standoffs is None:
         standoffs = (
@@ -385,16 +519,121 @@ def generate_approach_endpoints(
     endpoints: list[ApproachEndpoint] = []
     for standoff in checked_standoffs:
         for lateral in checked_laterals:
+            x = entry_x - forward[0] * standoff + left[0] * lateral
+            y = entry_y - forward[1] * standoff + left[1] * lateral
             endpoints.append(
                 ApproachEndpoint(
                     endpoint_id=f"staging_s{standoff:.3f}_l{lateral:+.3f}",
-                    x=entry_x - forward[0] * standoff + left[0] * lateral,
-                    y=entry_y - forward[1] * standoff + left[1] * lateral,
+                    x=x,
+                    y=y,
                     yaw_rad=target.reference_heading_rad,
                     standoff_m=standoff,
                     lateral_m=lateral,
+                    approach_node_distance_m=terminal_reference.distance_to(
+                        x, y
+                    ),
                 )
             )
+    return tuple(endpoints)
+
+
+#: Sampling step for the scene-derived terminal family. 0.05 m is well below
+#: the 1.5 m approach area and the 0.10 m terminal position tolerance, so a
+#: reachable pose cannot be skipped between samples.
+ROUTE_TERMINAL_STEP_M = 0.05
+
+
+def generate_route_terminal_endpoints(
+    target: AlignmentTarget,
+    route_points: Sequence[Sequence[float]],
+    *,
+    terminal_reference: ApproachTerminalReference,
+    approach_area_radius_m: float = APPROACH_AREA_RADIUS_M,
+    step_m: float = ROUTE_TERMINAL_STEP_M,
+) -> tuple[ApproachEndpoint, ...]:
+    """Sample Alignment-receivable stops along the measured approach route.
+
+    This is the missing family for a target whose Alignment staging area is
+    beside the aisle rather than on the last graph-node approach line. Every
+    pose is derived from the target's own measured region and the real route
+    tangent, so a different start or target changes the candidates instead of
+    reusing a fixed terminal point. The unchanged Alignment and Entry gates
+    still decide whether any sampled pose is usable.
+    """
+
+    target = _require_target(target)
+    _validate_reference_for_target(target, terminal_reference)
+    checked_step = _finite(step_m, "step_m")
+    if checked_step <= 0.0:
+        raise ValueError("step_m must be positive")
+    radius = _finite(approach_area_radius_m, "approach_area_radius_m")
+    if radius <= 0.0:
+        raise ValueError("approach_area_radius_m must be positive")
+
+    points = tuple(
+        (_finite(point[0], "route.x"), _finite(point[1], "route.y"))
+        for point in route_points
+    )
+    if len(points) < 2:
+        raise ValueError("route_points must contain at least two points")
+    cumulative = cumulative_lengths(points)
+    total = cumulative[-1]
+    if total <= 0.0:
+        raise ValueError("route_points must have a positive length")
+
+    def sample(s: float) -> tuple[float, float, float]:
+        index = 1
+        while index < len(points) - 1 and cumulative[index] < s:
+            index += 1
+        start_s = cumulative[index - 1]
+        segment = cumulative[index] - start_s
+        fraction = 0.0 if segment <= 0.0 else (s - start_s) / segment
+        x = points[index - 1][0] + (points[index][0] - points[index - 1][0]) * fraction
+        y = points[index - 1][1] + (points[index][1] - points[index - 1][1]) * fraction
+        heading = math.atan2(
+            points[index][1] - points[index - 1][1],
+            points[index][0] - points[index - 1][0],
+        )
+        return x, y, heading
+
+    endpoints: list[ApproachEndpoint] = []
+    seen: set[tuple[float, float, float]] = set()
+    sample_count = max(2, int(math.ceil(total / checked_step)) + 1)
+    for index in range(sample_count):
+        s = min(total, index * checked_step)
+        x, y, heading = sample(s)
+        if terminal_reference.distance_to(x, y) > radius + 1e-9:
+            continue
+        if not target.region_contains(x, y):
+            continue
+        measurement = measure_alignment(
+            target,
+            x=x,
+            y=y,
+            yaw_rad=heading,
+            speed_mps=0.0,
+            stopped=True,
+        )
+        if measurement.standoff_m < -1e-9:
+            continue
+        if measurement.reference_inside_bay:
+            continue
+        key = (round(x, 4), round(y, 4), round(heading, 6))
+        if key in seen:
+            continue
+        seen.add(key)
+        endpoints.append(
+            ApproachEndpoint(
+                endpoint_id=f"route_s{s:.3f}",
+                x=x,
+                y=y,
+                yaw_rad=heading,
+                standoff_m=max(0.0, float(measurement.standoff_m)),
+                lateral_m=float(measurement.lateral_error_m),
+                source="scene_approach_route_terminal",
+                approach_node_distance_m=terminal_reference.distance_to(x, y),
+            )
+        )
     return tuple(endpoints)
 
 
@@ -430,7 +669,12 @@ def _within_tolerances(target: AlignmentTarget, measurement) -> bool:
 
 
 def _alignment_pose_reasons(
-    target: AlignmentTarget, measurement, *, approach_area_radius_m: float
+    target: AlignmentTarget,
+    measurement,
+    *,
+    terminal_reference: ApproachTerminalReference,
+    approach_area_radius_m: float,
+    enforce_approach_area: bool = True,
 ) -> list[str]:
     tolerance = target.tolerances
     reasons: list[str] = []
@@ -445,12 +689,16 @@ def _alignment_pose_reasons(
         obstacle = measurement.obstacle_clearance_m
         if obstacle is None or obstacle < tolerance.obstacle_clearance_m:
             reasons.append(f"alignment_obstacle_clearance:{obstacle}")
-    distance = math.hypot(
-        measurement.x - target.entry_xy[0],
-        measurement.y - target.entry_xy[1],
-    )
-    if distance > approach_area_radius_m + 1e-9:
-        reasons.append(f"approach_area_distance:{round(distance, 4)}")
+    # The terminal area belongs to the node the executor stops against, not to
+    # the Alignment entry point. Conflating the two is the CAP-18.01C-01 defect.
+    # A fixed-trajectory joint mode stops at the evaluated staging pose, not at
+    # this node, so its scene layer explicitly disables only this check.
+    if enforce_approach_area:
+        distance = terminal_reference.distance_to(measurement.x, measurement.y)
+        if distance > approach_area_radius_m + 1e-9:
+            reasons.append(f"approach_area_distance:{round(distance, 4)}")
+    # This is an Alignment-region constraint relative to the entry reference
+    # and keeps its original meaning independent of the terminal node.
     if measurement.standoff_m < -1e-9:
         reasons.append("approach_endpoint_south_of_entry")
     return reasons
@@ -569,6 +817,8 @@ def predict_alignment(
     target: AlignmentTarget,
     max_alignment_rounds: int = MAX_ALIGNMENT_ROUNDS,
     approach_area_radius_m: float = APPROACH_AREA_RADIUS_M,
+    terminal_reference: Optional[ApproachTerminalReference] = None,
+    enforce_approach_area: bool = True,
 ) -> AlignmentPrediction:
     """Predict the post-Alignment Entry start pose and gate the Alignment side.
 
@@ -580,6 +830,13 @@ def predict_alignment(
     if not isinstance(endpoint, ApproachEndpoint):
         raise TypeError("endpoint must be an ApproachEndpoint")
     target = _require_target(target)
+    if terminal_reference is None:
+        terminal_reference = resolve_approach_terminal_reference(target)
+    terminal_reference = _validate_reference_for_target(
+        target, terminal_reference
+    )
+    if type(enforce_approach_area) is not bool:
+        raise ValueError("enforce_approach_area must be a bool")
     if type(max_alignment_rounds) is not int or max_alignment_rounds < 1:
         raise ValueError("max_alignment_rounds must be a positive int")
     radius = _finite(approach_area_radius_m, "approach_area_radius_m")
@@ -595,7 +852,11 @@ def predict_alignment(
         stopped=True,
     )
     reasons = _alignment_pose_reasons(
-        target, measurement, approach_area_radius_m=radius
+        target,
+        measurement,
+        terminal_reference=terminal_reference,
+        approach_area_radius_m=radius,
+        enforce_approach_area=enforce_approach_area,
     )
 
     alignment_status = "NOT_EVALUATED"
@@ -641,7 +902,11 @@ def predict_alignment(
     )
     if not reasons:
         predicted_reasons = _alignment_pose_reasons(
-            target, predicted_measurement, approach_area_radius_m=radius
+            target,
+            predicted_measurement,
+            terminal_reference=terminal_reference,
+            approach_area_radius_m=radius,
+            enforce_approach_area=enforce_approach_area,
         )
         reasons.extend(
             f"predicted_{reason}" for reason in predicted_reasons
@@ -669,12 +934,38 @@ def evaluate_approach_endpoint(
     task_id: str,
     max_alignment_rounds: int = MAX_ALIGNMENT_ROUNDS,
     approach_area_radius_m: float = APPROACH_AREA_RADIUS_M,
+    terminal_reference: Optional[ApproachTerminalReference] = None,
+    enforce_approach_area: bool = True,
+    route_points: Optional[Sequence[Sequence[float]]] = None,
+    start_pose: Optional[Sequence[float]] = None,
+    footprint: object = None,
+    obstacle_points: Sequence[Sequence[float]] = (),
+    required_clearance_m: float = 0.2,
+    acquisition_planner: Optional[Callable[[ApproachEndpoint], Any]] = None,
 ) -> EndpointEvaluation:
-    """Evaluate one endpoint against Alignment and the production Entry route."""
+    """Evaluate one endpoint against Alignment and the production Entry route.
+
+    When ``route_points`` is supplied, the unchanged production terminal
+    planner also proves the endpoint is reachable from the measured route (and
+    from ``start_pose`` when supplied). This is an additional hard gate: an
+    endpoint that the executor cannot join is not selectable.
+
+    ``acquisition_planner`` extends that gate to the *measured pose*.  When the
+    short terminal connector refuses the start (off-route or heading-off), the
+    planner may return a scene-derived multi-segment acquisition plan from the
+    real ego pose to this endpoint (CAP-18.03-08-07).  The endpoint is selectable
+    only when that plan is planning-feasible; its metadata is carried in
+    ``metrics["acquisition"]`` so the driver can execute it before the Approach.
+    """
 
     if not isinstance(endpoint, ApproachEndpoint):
         raise TypeError("endpoint must be an ApproachEndpoint")
     target = _require_target(target)
+    if terminal_reference is None:
+        terminal_reference = resolve_approach_terminal_reference(target)
+    terminal_reference = _validate_reference_for_target(
+        target, terminal_reference
+    )
     _nonblank(task_id, "task_id")
     if type(max_alignment_rounds) is not int or max_alignment_rounds < 1:
         raise ValueError("max_alignment_rounds must be a positive int")
@@ -684,6 +975,8 @@ def evaluate_approach_endpoint(
         target=target,
         max_alignment_rounds=max_alignment_rounds,
         approach_area_radius_m=approach_area_radius_m,
+        terminal_reference=terminal_reference,
+        enforce_approach_area=enforce_approach_area,
     )
     measurement = prediction.measurement
     predicted_measurement = prediction.predicted_measurement
@@ -729,6 +1022,67 @@ def evaluate_approach_endpoint(
                         for reason in endpoint_audit["reasons"]
                     )
 
+    endpoint_reachable = None
+    reachability_detail = None
+    acquisition_metadata = None
+    if route_points is not None and not reasons:
+        execution_target = ApproachExecutionTarget(
+            endpoint_id=endpoint.endpoint_id,
+            x=endpoint.x,
+            y=endpoint.y,
+            yaw_rad=endpoint.yaw_rad,
+            source="vln.carla.approach_feasibility:reachability_audit",
+            approach_node_id=terminal_reference.approach_node_id,
+            approach_terminal_xy=terminal_reference.terminal_point,
+        )
+        try:
+            terminal = plan_approach_terminal(
+                route_points,
+                approach_node_xy=terminal_reference.approach_node_xy,
+                approach_node_id=terminal_reference.approach_node_id,
+                target=execution_target,
+                start_pose=start_pose,
+                footprint=footprint,
+                obstacle_points=obstacle_points,
+                required_clearance_m=required_clearance_m,
+                approach_area_radius_m=approach_area_radius_m,
+            )
+        except ApproachTerminalError as error:
+            acquisition = None
+            if acquisition_planner is not None:
+                try:
+                    acquisition = acquisition_planner(endpoint)
+                except Exception:  # noqa: BLE001 - treated as no acquisition
+                    acquisition = None
+            if acquisition is not None and getattr(
+                acquisition, "planning_feasible", False
+            ):
+                endpoint_reachable = True
+                acquisition_metadata = acquisition.to_metadata()
+                reachability_detail = {
+                    "code": "MULTI_SEGMENT_ACQUISITION",
+                    "terminal_connector_code": error.code,
+                    "terminal_connector_reason": error.reason,
+                    "acquisition_status": getattr(acquisition, "status", None),
+                    "execution_ready": bool(
+                        getattr(acquisition, "execution_ready", False)
+                    ),
+                }
+            else:
+                reasons.append(f"endpoint_unreachable:{error.code}")
+                endpoint_reachable = False
+                reachability_detail = {
+                    "code": error.code,
+                    "reason": error.reason,
+                }
+        else:
+            endpoint_reachable = True
+            reachability_detail = {
+                "join_lateral_m": round(terminal.join_lateral_m, 4),
+                "start_connector_used": terminal.start_connector_used,
+                "terminal_route_points": len(terminal.route_points),
+            }
+
     turn = (audit or {}).get("turn") or {}
     required_steer = turn.get("max_required_steer_deg")
     max_steer = turn.get("max_steer_deg")
@@ -751,7 +1105,27 @@ def evaluate_approach_endpoint(
         "alignment_heading_correction_deg": round(
             abs(measurement.heading_error_deg), 4
         ),
+        "approach_node_id": terminal_reference.approach_node_id,
+        "approach_node_xy": [
+            round(terminal_reference.approach_node_xy[0], 6),
+            round(terminal_reference.approach_node_xy[1], 6),
+        ],
+        "approach_area_radius_m": round(
+            float(approach_area_radius_m), 4
+        ),
+        "approach_area_enforced": bool(enforce_approach_area),
+        "approach_terminal_xy": [
+            round(terminal_reference.terminal_point[0], 6),
+            round(terminal_reference.terminal_point[1], 6),
+        ],
+        "approach_terminal_source": terminal_reference.terminal_source,
         "approach_distance_m": round(
+            terminal_reference.distance_to(endpoint.x, endpoint.y), 4
+        ),
+        "endpoint_reachable": endpoint_reachable,
+        "endpoint_reachability": reachability_detail,
+        "acquisition": acquisition_metadata,
+        "entry_reference_distance_m": round(
             math.hypot(
                 endpoint.x - target.entry_xy[0],
                 endpoint.y - target.entry_xy[1],
@@ -805,6 +1179,7 @@ def evaluate_approach_endpoint(
         entry_start_pose=predicted_pose,
         entry_audit=None if audit is None else _compact_audit(audit),
         metrics=metrics,
+        terminal_reference=terminal_reference,
     )
 
 
@@ -836,13 +1211,46 @@ def plan_approach_endpoint(
     endpoints: Optional[Sequence[ApproachEndpoint]] = None,
     max_alignment_rounds: int = MAX_ALIGNMENT_ROUNDS,
     approach_area_radius_m: float = APPROACH_AREA_RADIUS_M,
+    route_points: Optional[Sequence[Sequence[float]]] = None,
+    start_pose: Optional[Sequence[float]] = None,
+    footprint: object = None,
+    obstacle_points: Sequence[Sequence[float]] = (),
+    required_clearance_m: float = 0.2,
 ) -> ApproachEndpointPlan:
-    """Generate, hard-filter and lexicographically rank Approach endpoints."""
+    """Generate, hard-filter and lexicographically rank Approach endpoints.
+
+    When the measured approach route is supplied, every candidate must also be
+    reachable by the unchanged production terminal planner. If the target's
+    Alignment staging envelope has no reachable pose (bay-11: the envelope is
+    beside the aisle while the graph node is the Entry arc exit), a second
+    scene-derived family is sampled along the real route tangent inside the
+    target's measured staging area. Safety gates are not relaxed or weighted;
+    an unreachable family contributes no selectable endpoint.
+    """
 
     target = _require_target(target)
     _nonblank(task_id, "task_id")
+    try:
+        terminal_reference = _validate_reference_for_target(
+            target, resolve_approach_terminal_reference(target)
+        )
+    except ApproachReferenceError as error:
+        # Fail closed before any candidate is produced. There is no fallback
+        # to entry_xy and no endpoint can be reported as selectable.
+        return ApproachEndpointPlan(
+            status=ApproachPlanStatus.NO_FEASIBLE_ENDPOINT,
+            selected=None,
+            evaluations=(),
+            reason=(
+                "approach reference is not usable: "
+                f"{error.code}: {error.reason}"
+            ),
+            terminal_reference=None,
+        )
     if endpoints is None:
-        candidates = generate_approach_endpoints(target)
+        candidates = generate_approach_endpoints(
+            target, terminal_reference=terminal_reference
+        )
     else:
         candidates = tuple(endpoints)
         if not candidates:
@@ -851,17 +1259,39 @@ def plan_approach_endpoint(
             if not isinstance(candidate, ApproachEndpoint):
                 raise TypeError("every endpoint must be an ApproachEndpoint")
 
-    evaluations = tuple(
-        evaluate_approach_endpoint(
-            candidate,
-            target=target,
-            task_id=task_id,
-            max_alignment_rounds=max_alignment_rounds,
+    def _evaluate_candidates(
+        candidates: Sequence[ApproachEndpoint],
+    ) -> tuple[EndpointEvaluation, ...]:
+        return tuple(
+            evaluate_approach_endpoint(
+                candidate,
+                target=target,
+                task_id=task_id,
+                max_alignment_rounds=max_alignment_rounds,
+                approach_area_radius_m=approach_area_radius_m,
+                terminal_reference=terminal_reference,
+                route_points=route_points,
+                start_pose=start_pose,
+                footprint=footprint,
+                obstacle_points=obstacle_points,
+                required_clearance_m=required_clearance_m,
+            )
+            for candidate in candidates
+        )
+
+    evaluations = _evaluate_candidates(candidates)
+    feasible = [item for item in evaluations if item.ok]
+    if not feasible and route_points is not None:
+        route_candidates = generate_route_terminal_endpoints(
+            target,
+            route_points,
+            terminal_reference=terminal_reference,
             approach_area_radius_m=approach_area_radius_m,
         )
-        for candidate in candidates
-    )
-    feasible = [item for item in evaluations if item.ok]
+        if route_candidates:
+            route_evaluations = _evaluate_candidates(route_candidates)
+            evaluations = evaluations + route_evaluations
+            feasible = [item for item in route_evaluations if item.ok]
     if not feasible:
         detail = "; ".join(
             f"{item.endpoint.endpoint_id}: {', '.join(item.reasons)}"
@@ -873,8 +1303,10 @@ def plan_approach_endpoint(
             evaluations=evaluations,
             reason=(
                 f"no feasible approach endpoint among {len(evaluations)} "
-                f"candidates: {detail}"
+                f"candidates around {terminal_reference.approach_node_id!r}: "
+                f"{detail}"
             ),
+            terminal_reference=terminal_reference,
         )
 
     selected = min(feasible, key=_rank_key)
@@ -902,6 +1334,7 @@ def plan_approach_endpoint(
         selected=selected,
         evaluations=evaluations,
         reason=reason,
+        terminal_reference=terminal_reference,
     )
 
 
@@ -930,6 +1363,11 @@ def forced_approach_plan_metadata(
         "reason": reason,
         "selected": evaluation.to_metadata(),
         "selection_policy": [],
+        "approach_reference": (
+            None
+            if evaluation.terminal_reference is None
+            else evaluation.terminal_reference.to_metadata()
+        ),
         "candidate_count": 1,
         "feasible_count": 1 if evaluation.ok else 0,
         "evaluations": [evaluation.to_metadata()],

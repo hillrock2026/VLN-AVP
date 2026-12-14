@@ -259,8 +259,31 @@ class EntryTolerances:
         }
 
 
+def _optional_positive_int(value: object, name: str) -> Optional[int]:
+    if value is None:
+        return None
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{name} must be a positive int or None")
+    return value
+
+
 @dataclass(frozen=True)
 class EntryBudget:
+    """Entry segment budget with two independent limits.
+
+    ``route_max_segments`` bounds how many segments the *planner* may accept
+    for the complete Entry route. ``experiment_max_segments`` bounds how many
+    segments *this run* may execute. They are deliberately separate: an
+    experiment may plan a complete two-segment route and still only execute
+    one segment.
+
+    ``max_segments`` is the legacy single budget and remains the execution
+    fallback: when ``experiment_max_segments`` is absent it keeps exactly its
+    historical meaning. ``route_max_segments`` only changes planning and never
+    rewrites the execution budget. An execution limit larger than the route
+    limit is contradictory and is rejected instead of being capped silently.
+    """
+
     max_segments: int = 8
     max_segment_distance_m: float = 4.20
     max_total_distance_m: float = 15.0
@@ -270,10 +293,23 @@ class EntryBudget:
     segments_used: int = 0
     distance_used_m: float = 0.0
     sim_used_s: float = 0.0
+    route_max_segments: Optional[int] = None
+    experiment_max_segments: Optional[int] = None
 
     def __post_init__(self) -> None:
         if type(self.max_segments) is not int or self.max_segments < 1:
             raise ValueError("max_segments must be a positive int")
+        _optional_positive_int(self.route_max_segments, "route_max_segments")
+        _optional_positive_int(
+            self.experiment_max_segments, "experiment_max_segments"
+        )
+        if (
+            self.experiment_max_segments is not None
+            and self.experiment_max_segments > self.effective_route_max_segments
+        ):
+            raise ValueError(
+                "experiment_max_segments must not exceed route_max_segments"
+            )
         for name in (
             "max_segment_distance_m",
             "max_total_distance_m",
@@ -292,9 +328,21 @@ class EntryBudget:
             raise ValueError("sim_used_s must be non-negative")
 
     @property
+    def effective_route_max_segments(self) -> int:
+        if self.route_max_segments is not None:
+            return self.route_max_segments
+        return self.max_segments
+
+    @property
+    def effective_execution_max_segments(self) -> int:
+        if self.experiment_max_segments is not None:
+            return self.experiment_max_segments
+        return self.max_segments
+
+    @property
     def can_start_segment(self) -> bool:
         return (
-            self.segments_used < self.max_segments
+            self.segments_used < self.effective_execution_max_segments
             and self.distance_used_m < self.max_total_distance_m
             and self.sim_used_s < self.max_total_sim_seconds
         )
@@ -319,11 +367,19 @@ class EntryBudget:
             segments_used=self.segments_used + 1,
             distance_used_m=self.distance_used_m + travelled,
             sim_used_s=self.sim_used_s + sim,
+            route_max_segments=self.route_max_segments,
+            experiment_max_segments=self.experiment_max_segments,
         )
 
     def to_metadata(self) -> dict:
         return {
             "max_segments": self.max_segments,
+            "route_max_segments": self.route_max_segments,
+            "experiment_max_segments": self.experiment_max_segments,
+            "effective_route_max_segments": self.effective_route_max_segments,
+            "effective_execution_max_segments": (
+                self.effective_execution_max_segments
+            ),
             "max_segment_distance_m": self.max_segment_distance_m,
             "max_total_distance_m": self.max_total_distance_m,
             "max_segment_sim_seconds": self.max_segment_sim_seconds,
@@ -1611,7 +1667,7 @@ def authorize_entry(
         expires_at=expires_at,
         consumed_at=None,
         revoked=False,
-        max_segments=entry_budget.max_segments,
+        max_segments=entry_budget.effective_execution_max_segments,
         max_segment_distance_m=entry_budget.max_segment_distance_m,
         max_total_distance_m=entry_budget.max_total_distance_m,
         max_segment_sim_seconds=entry_budget.max_segment_sim_seconds,

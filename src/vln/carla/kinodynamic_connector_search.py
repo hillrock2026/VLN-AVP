@@ -39,6 +39,8 @@ from vln.carla.north_w6_alternative_connector import (
     intersected_cells,
 )
 from vln.carla.north_w6_connector_search import (
+    GEAR_FORWARD,
+    GEAR_REVERSE,
     Primitive,
     Pose2D,
     arc_primitive,
@@ -53,6 +55,14 @@ __all__ = [
     "STATUS_NO_PATH",
     "STATUS_PATH_FOUND",
     "STATUS_SEARCH_LIMIT",
+    "TERMINATION_BUDGET_EXHAUSTED",
+    "TERMINATION_CANCELLED",
+    "TERMINATION_CLOSURE_BLOCKED",
+    "TERMINATION_FAILED",
+    "TERMINATION_GOAL_REGION_BLOCKED",
+    "TERMINATION_NO_PATH",
+    "TERMINATION_ROUTE_FOUND",
+    "TERMINATION_TIME_LIMIT",
     "ConnectorSearchConfig",
     "ConnectorSearchResult",
     "MODE_EXPLORATORY",
@@ -65,6 +75,19 @@ STATUS_NO_PATH = "NO_PATH_IN_SEARCHED_LATTICE"
 STATUS_SEARCH_LIMIT = "SEARCH_LIMIT_REACHED"
 STATUS_GOAL_REGION_BLOCKED = "GOAL_REGION_BLOCKED"
 STATUS_EXACT_CLOSURE_BLOCKED = "EXACT_CLOSURE_BLOCKED"
+
+#: Explicit termination vocabulary (CAP-18.03-02-05).  A budget-limited search
+#: is never described as exhaustive; ``TIME_LIMIT`` and ``CANCELLED`` exist in
+#: the vocabulary but are not produced because this search has no wall-clock
+#: limit and no cancellation channel.
+TERMINATION_ROUTE_FOUND = "ROUTE_FOUND"
+TERMINATION_NO_PATH = "SEARCH_COMPLETED_NO_PATH"
+TERMINATION_BUDGET_EXHAUSTED = "SEARCH_BUDGET_EXHAUSTED"
+TERMINATION_TIME_LIMIT = "SEARCH_TIME_LIMIT"
+TERMINATION_CANCELLED = "SEARCH_CANCELLED"
+TERMINATION_FAILED = "SEARCH_FAILED"
+TERMINATION_GOAL_REGION_BLOCKED = "SEARCH_GOAL_REGION_BLOCKED"
+TERMINATION_CLOSURE_BLOCKED = "SEARCH_CLOSURE_BLOCKED"
 
 MODE_FAIL_CLOSED = "fail_closed"
 MODE_EXPLORATORY = "exploratory"
@@ -103,6 +126,19 @@ class ConnectorSearchConfig:
     mode: str = MODE_FAIL_CLOSED
     max_blocked_records: int = 40
     max_closure_nodes: int = 8
+    #: CAP-18.03-03-01 bidirectional extension.  Forward-only remains the
+    #: default so every existing caller is byte-identical; the scene-derived
+    #: production path enables this explicitly.
+    allow_reverse: bool = False
+    max_gear_transitions: int = 4
+    gear_transition_cost_m: float = 2.0
+    reverse_cost_factor: float = 1.05
+    min_gear_segment_m: float = 0.6
+    #: When the closure-node budget is exhausted, keep expanding instead of
+    #: terminating the whole search.  Off by default to preserve the historical
+    #: forward-only termination contract; the bidirectional production path
+    #: enables it so the bounded expansion budget is actually used.
+    continue_after_closure_budget: bool = False
 
     def __post_init__(self) -> None:
         if type(self.max_expansions) is not int or self.max_expansions < 1:
@@ -125,6 +161,14 @@ class ConnectorSearchConfig:
             raise ValueError(f"unknown search mode {self.mode!r}")
         if type(self.max_closure_nodes) is not int or self.max_closure_nodes < 1:
             raise ValueError("max_closure_nodes must be a positive int")
+        if type(self.max_gear_transitions) is not int or self.max_gear_transitions < 0:
+            raise ValueError("max_gear_transitions must be a non-negative int")
+        if _finite(self.gear_transition_cost_m, "gear_transition_cost_m") < 0.0:
+            raise ValueError("gear_transition_cost_m must be non-negative")
+        if _finite(self.reverse_cost_factor, "reverse_cost_factor") < 1.0:
+            raise ValueError("reverse_cost_factor must be at least 1.0")
+        if _finite(self.min_gear_segment_m, "min_gear_segment_m") < 0.0:
+            raise ValueError("min_gear_segment_m must be non-negative")
 
     def to_metadata(self) -> dict:
         return {
@@ -137,10 +181,20 @@ class ConnectorSearchConfig:
             "goal_trigger_heading_deg": self.goal_trigger_heading_deg,
             "mode": self.mode,
             "max_closure_nodes": self.max_closure_nodes,
+            "allow_reverse": self.allow_reverse,
+            "max_gear_transitions": self.max_gear_transitions,
+            "gear_transition_cost_m": self.gear_transition_cost_m,
+            "reverse_cost_factor": self.reverse_cost_factor,
+            "min_gear_segment_m": self.min_gear_segment_m,
+            "continue_after_closure_budget": self.continue_after_closure_budget,
             "primitives": [
                 {"turn": kind, "radius_factor": factor} for kind, factor in _KINDS
             ],
-            "heuristic": "dubins_six_words_min_radius_with_euclidean_fallback",
+            "heuristic": (
+                "dubins_six_words_min_radius_with_euclidean_fallback"
+                if not self.allow_reverse
+                else "euclidean_admissible_for_bidirectional"
+            ),
             "completeness": (
                 "bounded resolution search; same-key pruning is an approximation "
                 "and is not a mathematical infeasibility proof"
@@ -176,6 +230,52 @@ class ConnectorSearchResult:
     validated_by_evaluator: bool
     evaluation: Optional[dict] = None
     notes: tuple[str, ...] = field(default_factory=tuple)
+    expansion_budget: int = 0
+    gear_transitions: int = 0
+    reverse_segment_count: int = 0
+    reverse_length_m: float = 0.0
+    gear_switch_cost_m: float = 0.0
+    motion_directions: tuple[str, ...] = ()
+    cusp_poses: tuple[dict, ...] = ()
+    closure_budget_exhausted: bool = False
+
+    @property
+    def route_found(self) -> bool:
+        return self.status == STATUS_PATH_FOUND
+
+    @property
+    def budget_exhausted(self) -> bool:
+        return self.status == STATUS_SEARCH_LIMIT or (
+            self.expansion_budget > 0 and self.expansions >= self.expansion_budget
+        )
+
+    @property
+    def open_set_empty(self) -> bool:
+        return self.status == STATUS_NO_PATH
+
+    @property
+    def termination_reason(self) -> str:
+        return {
+            STATUS_PATH_FOUND: TERMINATION_ROUTE_FOUND,
+            STATUS_NO_PATH: TERMINATION_NO_PATH,
+            STATUS_SEARCH_LIMIT: TERMINATION_BUDGET_EXHAUSTED,
+            STATUS_GOAL_REGION_BLOCKED: TERMINATION_GOAL_REGION_BLOCKED,
+            STATUS_EXACT_CLOSURE_BLOCKED: TERMINATION_CLOSURE_BLOCKED,
+        }.get(self.status, TERMINATION_FAILED)
+
+    def termination_metadata(self) -> dict:
+        return {
+            "reason": self.termination_reason,
+            "status": self.status,
+            "route_found": self.route_found,
+            "budget_exhausted": self.budget_exhausted,
+            "open_set_empty": self.open_set_empty,
+            "expansions": self.expansions,
+            "expansion_budget": self.expansion_budget,
+            "invocations": 1,
+            "time_limit": None,
+            "closure_budget_exhausted": self.closure_budget_exhausted,
+        }
 
     def to_metadata(self, include_primitives: bool = False) -> dict:
         record = {
@@ -187,6 +287,17 @@ class ConnectorSearchResult:
                 None if self.path_length_m is None else round(self.path_length_m, 6)
             ),
             "expansions": self.expansions,
+            "expansion_budget": self.expansion_budget,
+            "closure_budget_exhausted": self.closure_budget_exhausted,
+            "gear": {
+                "transitions": self.gear_transitions,
+                "reverse_segment_count": self.reverse_segment_count,
+                "reverse_length_m": round(self.reverse_length_m, 6),
+                "gear_switch_cost_m": round(self.gear_switch_cost_m, 6),
+                "motion_directions": list(self.motion_directions),
+                "cusp_poses": [dict(item) for item in self.cusp_poses],
+            },
+            "termination": self.termination_metadata(),
             "generated": self.generated,
             "pruned_by_dedup": self.pruned_by_dedup,
             "closed_count": self.closed_count,
@@ -229,38 +340,112 @@ def _pose_metadata(pose: Pose2D) -> dict:
 
 
 class _Node:
-    __slots__ = ("pose", "g", "parent", "primitive", "depth", "key")
+    __slots__ = (
+        "pose",
+        "g",
+        "parent",
+        "primitive",
+        "depth",
+        "key",
+        "gear",
+        "gear_transitions",
+        "gear_segment_length",
+    )
 
-    def __init__(self, pose, g, parent, primitive, depth, key):
+    def __init__(
+        self,
+        pose,
+        g,
+        parent,
+        primitive,
+        depth,
+        key,
+        *,
+        gear=GEAR_FORWARD,
+        gear_transitions=0,
+        gear_segment_length=0.0,
+    ):
         self.pose = pose
         self.g = g
         self.parent = parent
         self.primitive = primitive
         self.depth = depth
         self.key = key
+        self.gear = gear
+        self.gear_transitions = gear_transitions
+        self.gear_segment_length = gear_segment_length
 
 
-def _state_key(pose: Pose2D, config: ConnectorSearchConfig) -> tuple[int, int, int]:
+def _state_key(
+    pose: Pose2D,
+    config: ConnectorSearchConfig,
+    gear: str = GEAR_FORWARD,
+    gear_transitions: int = 0,
+) -> tuple[int, int, int, str, int]:
     heading = math.degrees(_wrap(pose.yaw_rad)) / config.heading_resolution_deg
     return (
         int(round(pose.x / config.xy_resolution_m)),
         int(round(pose.y / config.xy_resolution_m)),
         int(round(heading)),
+        gear,
+        int(gear_transitions),
     )
 
 
-def _heuristic(pose: Pose2D, goal: Pose2D, radius_m: float) -> float:
-    best = None
-    for word in DUBINS_WORDS:
-        candidate = dubins_candidate(pose, goal, radius_m, word)
-        if candidate is None:
-            continue
-        length = candidate.path_length_m
-        if best is None or length < best:
-            best = length
-    if best is not None:
-        return best
+def _heuristic(
+    pose: Pose2D,
+    goal: Pose2D,
+    radius_m: float,
+    *,
+    allow_reverse: bool = False,
+) -> float:
+    if not allow_reverse:
+        best = None
+        for word in DUBINS_WORDS:
+            candidate = dubins_candidate(pose, goal, radius_m, word)
+            if candidate is None:
+                continue
+            length = candidate.path_length_m
+            if best is None or length < best:
+                best = length
+        if best is not None:
+            return best
+    # Euclidean distance is admissible for bidirectional (reverse) motion; a
+    # forward-only Dubins length is not an admissible bound once reverse is
+    # allowed.
     return math.hypot(goal.x - pose.x, goal.y - pose.y)
+
+
+def _gear_summary(primitives: Sequence[Primitive]) -> dict:
+    transitions = 0
+    reverse_count = 0
+    reverse_length = 0.0
+    directions: list[str] = []
+    cusps: list[dict] = []
+    previous: Optional[Primitive] = None
+    for primitive in primitives:
+        directions.append(primitive.gear)
+        if primitive.gear == GEAR_REVERSE:
+            reverse_count += 1
+            reverse_length += primitive.length_m
+        if previous is not None and primitive.gear != previous.gear:
+            transitions += 1
+            cusps.append(
+                {
+                    "station_kind": "GEAR_TRANSITION",
+                    "from_gear": previous.gear,
+                    "to_gear": primitive.gear,
+                    "pose": primitive.start.to_metadata(),
+                }
+            )
+        previous = primitive
+    return {
+        "gear_transitions": transitions,
+        "reverse_segment_count": reverse_count,
+        "reverse_length_m": reverse_length,
+        "motion_directions": tuple(directions),
+        "cusp_poses": tuple(cusps),
+    }
 
 
 def _primitive_for(
@@ -269,13 +454,19 @@ def _primitive_for(
     radius_factor: Optional[float],
     radius_m: float,
     length_m: float,
+    *,
+    gear: str = GEAR_FORWARD,
 ) -> Primitive:
     if kind == "S":
-        return line_primitive(start, length_m)
+        return line_primitive(start, length_m, gear=gear)
     assert radius_factor is not None
     radius = radius_factor * radius_m
-    delta = length_m / radius
-    return arc_primitive(start, radius, delta if kind == "L" else -delta)
+    steer_delta = length_m / radius
+    if kind == "R":
+        steer_delta = -steer_delta
+    # Reverse steering has the opposite world heading change.
+    delta = steer_delta if gear == GEAR_FORWARD else -steer_delta
+    return arc_primitive(start, radius, delta, gear=gear)
 
 
 class _BlockedMask:
@@ -462,8 +653,33 @@ def _path_to(node: _Node) -> list[Primitive]:
     return primitives
 
 
-def _closure_options(node_pose: Pose2D, goal: Pose2D, radius_m: float):
-    """Deterministic list of analytic closures from the continuous node pose."""
+def _best_dubins(
+    start: Pose2D, goal: Pose2D, radius_m: float
+) -> Optional[tuple[str, Any]]:
+    best: Optional[tuple[str, Any]] = None
+    for word in DUBINS_WORDS:
+        candidate = dubins_candidate(start, goal, radius_m, word)
+        if candidate is None:
+            continue
+        if best is None or candidate.path_length_m < best[1].path_length_m:
+            best = (word, candidate)
+    return best
+
+
+def _closure_options(
+    node_pose: Pose2D,
+    goal: Pose2D,
+    radius_m: float,
+    *,
+    allow_reverse: bool = False,
+    primitive_length_m: float = 0.6,
+):
+    """Deterministic analytic closures from the continuous node pose.
+
+    Forward closures are unchanged.  When reverse is allowed, a bounded
+    reverse-then-forward cusp family is appended; the reverse leg is a real
+    primitive and the cusp pose is preserved in the route.
+    """
 
     options = []
     for turn_mode in ("short", "long"):
@@ -491,6 +707,45 @@ def _closure_options(node_pose: Pose2D, goal: Pose2D, radius_m: float):
                 "family": f"DUBINS_{word}",
                 "primitives": None if candidate is None else candidate.primitives,
                 "error": None if candidate is not None else "no_dubins_solution",
+            }
+        )
+    if not allow_reverse:
+        return options
+
+    reverse_primitives: list[tuple[str, Primitive]] = []
+    length = float(primitive_length_m)
+    for index, factor in enumerate((1.0, 2.0)):
+        reverse_primitives.append(
+            (
+                f"REVERSE_LINE_{index}",
+                line_primitive(node_pose, length * factor, gear=GEAR_REVERSE),
+            )
+        )
+    for index, sign in enumerate((1.0, -1.0)):
+        delta = sign * length / radius_m
+        reverse_primitives.append(
+            (
+                f"REVERSE_ARC_{index}",
+                arc_primitive(node_pose, radius_m, delta, gear=GEAR_REVERSE),
+            )
+        )
+    for reverse_name, reverse_primitive in reverse_primitives:
+        best = _best_dubins(reverse_primitive.end, goal, radius_m)
+        if best is None:
+            options.append(
+                {
+                    "family": f"CUSP_{reverse_name}_DUBINS",
+                    "primitives": None,
+                    "error": "no_dubins_solution_after_reverse",
+                }
+            )
+            continue
+        word, dubins = best
+        options.append(
+            {
+                "family": f"CUSP_{reverse_name}_DUBINS_{word}",
+                "primitives": (reverse_primitive,) + tuple(dubins.primitives),
+                "error": None,
             }
         )
     return options
@@ -523,6 +778,12 @@ def plan_kinodynamic_connector(
         "bounded resolution search; same-key pruning is an approximation",
         "collision checks sample the full footprint at "
         f"{config.footprint_sample_step_m} m; this is not a continuous proof",
+        (
+            "bidirectional: forward and reverse primitives with explicit gear "
+            "state, cusp cost and a bounded gear-transition count"
+            if config.allow_reverse
+            else "forward-only primitives"
+        ),
     ]
 
     mask = _BlockedMask(
@@ -565,6 +826,7 @@ def plan_kinodynamic_connector(
             reason="goal footprint is outside the measured grid",
             validated_by_evaluator=False,
             notes=tuple(notes),
+            expansion_budget=config.max_expansions,
         )
     goal_known = [f"x{ix}_y{iy}" for ix, iy, status in goal_cells if status == "KNOWN_OBSTACLE"]
     goal_unknown = [f"x{ix}_y{iy}" for ix, iy, status in goal_cells if status == "UNKNOWN"]
@@ -603,16 +865,32 @@ def plan_kinodynamic_connector(
             reason="goal footprint is not measured clear under the search policy",
             validated_by_evaluator=False,
             notes=tuple(notes),
+            expansion_budget=config.max_expansions,
         )
 
     counter = itertools.count()
-    root = _Node(start, 0.0, None, None, 0, _state_key(start, config))
+    root = _Node(
+        start,
+        0.0,
+        None,
+        None,
+        0,
+        _state_key(start, config, GEAR_FORWARD, 0),
+        gear=GEAR_FORWARD,
+        gear_transitions=0,
+        gear_segment_length=0.0,
+    )
     open_heap: list[tuple[float, float, int, _Node]] = [
-        (_heuristic(start, goal, min_radius), 0.0, next(counter), root)
+        (
+            _heuristic(start, goal, min_radius, allow_reverse=config.allow_reverse),
+            0.0,
+            next(counter),
+            root,
+        )
     ]
     # Tie-break by larger g (deeper nodes first): deterministic and it cuts the
     # number of expansions without changing admissibility.
-    closed: dict[tuple[int, int, int], _Node] = {root.key: root}
+    closed: dict[tuple[int, int, int, str, int], _Node] = {root.key: root}
     expansions = 0
     generated = 0
     pruned = 0
@@ -624,11 +902,13 @@ def plan_kinodynamic_connector(
     closure_successes = 0
     closure_failures: list[dict] = []
     reached_goal_region = False
+    closure_budget_exhausted = False
 
     def result(status: str, primitives=(), evaluation=None, reason="") -> ConnectorSearchResult:
         path_length = (
             sum(item.length_m for item in primitives) if primitives else None
         )
+        gear = _gear_summary(primitives)
         return ConnectorSearchResult(
             status=status,
             mode=config.mode,
@@ -656,7 +936,111 @@ def plan_kinodynamic_connector(
             validated_by_evaluator=bool(evaluation is not None),
             evaluation=evaluation,
             notes=tuple(notes),
+            expansion_budget=config.max_expansions,
+            gear_transitions=gear["gear_transitions"],
+            reverse_segment_count=gear["reverse_segment_count"],
+            reverse_length_m=gear["reverse_length_m"],
+            gear_switch_cost_m=(
+                gear["gear_transitions"] * config.gear_transition_cost_m
+            ),
+            motion_directions=gear["motion_directions"],
+            cusp_poses=gear["cusp_poses"],
+            closure_budget_exhausted=closure_budget_exhausted,
         )
+
+    def attempt_closure(node):
+        """Try every bounded closure from one goal-region node.
+
+        Returns a PATH_FOUND result or ``None``.  The counters are shared with
+        the search so the termination telemetry still reports every attempt.
+        """
+
+        nonlocal closure_attempts, closure_successes, closure_nodes
+        closure_nodes += 1
+        prefix = _path_to(node)
+        for option in _closure_options(
+            node.pose,
+            goal,
+            min_radius,
+            allow_reverse=config.allow_reverse,
+            primitive_length_m=length,
+        ):
+            closure_attempts += 1
+            if option["primitives"] is None:
+                closure_failures.append(
+                    {
+                        "family": option["family"],
+                        "reason": option["error"],
+                        "node_pose": _pose_metadata(node.pose),
+                    }
+                )
+                continue
+            closure_primitives = tuple(option["primitives"])
+            closure_switch = bool(
+                prefix and prefix[-1].gear != closure_primitives[0].gear
+            )
+            if closure_switch:
+                if node.gear_transitions >= config.max_gear_transitions:
+                    closure_failures.append(
+                        {
+                            "family": option["family"],
+                            "reason": "gear_transition_budget_exhausted",
+                            "node_pose": _pose_metadata(node.pose),
+                        }
+                    )
+                    continue
+                if (
+                    node.parent is not None
+                    and node.gear_segment_length < config.min_gear_segment_m
+                ):
+                    closure_failures.append(
+                        {
+                            "family": option["family"],
+                            "reason": "gear_segment_too_short_for_cusp",
+                            "node_pose": _pose_metadata(node.pose),
+                        }
+                    )
+                    continue
+            violation = None
+            for primitive in closure_primitives:
+                violation = _scan_primitive(scene, primitive, config, mask)
+                if violation is not None:
+                    break
+            if violation is not None:
+                closure_failures.append(
+                    {
+                        "family": option["family"],
+                        "reason": f"closure_footprint_blocked:{violation['class']}",
+                        "node_pose": _pose_metadata(node.pose),
+                        "violation": violation,
+                    }
+                )
+                continue
+            merged = tuple(prefix) + closure_primitives
+            if not merged:
+                continue
+            if evaluate is not None:
+                evaluation = evaluate(merged)
+                if not evaluation.get("accepted"):
+                    closure_failures.append(
+                        {
+                            "family": option["family"],
+                            "reason": "evaluator_rejected",
+                            "node_pose": _pose_metadata(node.pose),
+                            "evaluation": evaluation,
+                        }
+                    )
+                    continue
+            else:
+                evaluation = None
+            closure_successes += 1
+            return result(
+                STATUS_PATH_FOUND,
+                primitives=merged,
+                evaluation=evaluation,
+                reason=f"exact closure via {option['family']}",
+            )
+        return None
 
     while open_heap:
         if expansions >= config.max_expansions:
@@ -685,108 +1069,107 @@ def plan_kinodynamic_connector(
         ):
             reached_goal_region = True
             if closure_nodes >= config.max_closure_nodes:
-                return result(
-                    STATUS_EXACT_CLOSURE_BLOCKED,
-                    reason=(
-                        "goal neighbourhood reached but the closure node budget "
-                        f"{config.max_closure_nodes} was exhausted with no exact "
-                        "closure accepted"
-                    ),
+                if not config.continue_after_closure_budget:
+                    return result(
+                        STATUS_EXACT_CLOSURE_BLOCKED,
+                        reason=(
+                            "goal neighbourhood reached but the closure node "
+                            f"budget {config.max_closure_nodes} was exhausted "
+                            "with no exact closure accepted"
+                        ),
+                    )
+                closure_budget_exhausted = True
+            else:
+                found = attempt_closure(node)
+                if found is not None:
+                    return found
+
+        gears = (
+            (GEAR_FORWARD, GEAR_REVERSE)
+            if config.allow_reverse
+            else (GEAR_FORWARD,)
+        )
+        for gear in gears:
+            for kind, radius_factor in _KINDS:
+                primitive = _primitive_for(
+                    node.pose,
+                    kind,
+                    radius_factor,
+                    min_radius,
+                    length,
+                    gear=gear,
                 )
-            closure_nodes += 1
-            prefix = _path_to(node)
-            for option in _closure_options(node.pose, goal, min_radius):
-                closure_attempts += 1
-                if option["primitives"] is None:
-                    closure_failures.append(
-                        {
-                            "family": option["family"],
-                            "reason": option["error"],
-                            "node_pose": _pose_metadata(node.pose),
-                        }
-                    )
-                    continue
-                violation = None
-                for primitive in option["primitives"]:
-                    violation = _scan_primitive(
-                        scene, primitive, config, mask
-                    )
-                    if violation is not None:
-                        break
+                violation = _scan_primitive(
+                    scene, primitive, config, mask
+                )
+                generated += 1
                 if violation is not None:
-                    closure_failures.append(
+                    counts_key = {
+                        "KNOWN_OBSTACLE": "known",
+                        "UNKNOWN": "unknown",
+                        "OUTSIDE_GRID": "outside",
+                    }[violation["class"]]
+                    counts[counts_key] += 1
+                    note_block(
                         {
-                            "family": option["family"],
-                            "reason": f"closure_footprint_blocked:{violation['class']}",
-                            "node_pose": _pose_metadata(node.pose),
+                            "expansion": expansions,
+                            "kind": (
+                                f"{gear}:{kind}"
+                                f"{'' if radius_factor is None else radius_factor}"
+                            ),
+                            "from": _pose_metadata(node.pose),
                             "violation": violation,
                         }
                     )
                     continue
-                merged = tuple(prefix) + tuple(option["primitives"])
-                if not merged:
-                    continue
-                if evaluate is not None:
-                    evaluation = evaluate(merged)
-                    if not evaluation.get("accepted"):
-                        closure_failures.append(
-                            {
-                                "family": option["family"],
-                                "reason": "evaluator_rejected",
-                                "node_pose": _pose_metadata(node.pose),
-                                "evaluation": evaluation,
-                            }
-                        )
+                switch = gear != node.gear
+                new_transitions = node.gear_transitions
+                new_segment_length = node.gear_segment_length + primitive.length_m
+                switch_cost = 0.0
+                if switch:
+                    if node.gear_transitions >= config.max_gear_transitions:
                         continue
-                else:
-                    evaluation = None
-                closure_successes += 1
-                return result(
-                    STATUS_PATH_FOUND,
-                    primitives=merged,
-                    evaluation=evaluation,
-                    reason=f"exact closure via {option['family']}",
+                    if (
+                        node.parent is not None
+                        and node.gear_segment_length < config.min_gear_segment_m
+                    ):
+                        continue
+                    new_transitions += 1
+                    new_segment_length = primitive.length_m
+                    switch_cost = config.gear_transition_cost_m
+                successor = primitive.end
+                key = _state_key(successor, config, gear, new_transitions)
+                if key in closed:
+                    pruned += 1
+                    continue
+                length_cost = primitive.length_m * (
+                    config.reverse_cost_factor if gear == GEAR_REVERSE else 1.0
                 )
-
-        for kind, radius_factor in _KINDS:
-            primitive = _primitive_for(
-                node.pose, kind, radius_factor, min_radius, length
-            )
-            violation = _scan_primitive(
-                scene, primitive, config, mask
-            )
-            generated += 1
-            if violation is not None:
-                counts_key = {
-                    "KNOWN_OBSTACLE": "known",
-                    "UNKNOWN": "unknown",
-                    "OUTSIDE_GRID": "outside",
-                }[violation["class"]]
-                counts[counts_key] += 1
-                note_block(
-                    {
-                        "expansion": expansions,
-                        "kind": f"{kind}{'' if radius_factor is None else radius_factor}",
-                        "from": _pose_metadata(node.pose),
-                        "violation": violation,
-                    }
+                g = node.g + length_cost + switch_cost
+                depth = node.depth + 1
+                child = _Node(
+                    successor,
+                    g,
+                    node,
+                    primitive,
+                    depth,
+                    key,
+                    gear=gear,
+                    gear_transitions=new_transitions,
+                    gear_segment_length=new_segment_length,
                 )
-                continue
-            successor = primitive.end
-            key = _state_key(successor, config)
-            if key in closed:
-                pruned += 1
-                continue
-            g = node.g + primitive.length_m
-            depth = node.depth + 1
-            child = _Node(successor, g, node, primitive, depth, key)
-            closed[key] = child
-            h = _heuristic(successor, goal, min_radius)
-            heapq.heappush(
-                open_heap,
-                (g + h, -g, next(counter), child),
-            )
-            open_peak = max(open_peak, len(open_heap))
+                closed[key] = child
+                h = _heuristic(
+                    successor,
+                    goal,
+                    min_radius,
+                    allow_reverse=config.allow_reverse,
+                )
+                heapq.heappush(
+                    open_heap,
+                    (g + h, -g, next(counter), child),
+                )
+                open_peak = max(open_peak, len(open_heap))
 
     if reached_goal_region and closure_failures:
         return result(

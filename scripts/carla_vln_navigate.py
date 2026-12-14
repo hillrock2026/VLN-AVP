@@ -83,6 +83,7 @@ from vln.carla import (  # noqa: E402
     select_execution_route,
     footprint_clearance,
     forward_safety_verdict,
+    forward_stop_threshold,
     generate_and_decide,
     may_drive,
     parking_track_command,
@@ -95,6 +96,13 @@ from vln.carla import (  # noqa: E402
     write_rgb_png,
 )
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
+from vln.carla import steering_telemetry  # noqa: E402
+from vln.carla.route_control import (  # noqa: E402
+    MAX_GROUND_Z,
+    MAX_STEER_EFF,
+    STEER_COMMAND_LIMIT,
+    WHEELBASE,
+)
 from vln.carla.parking_control import (  # noqa: E402
     PARKING_LAUNCH_THROTTLE,
     PARKING_LOOKAHEAD_BASE,
@@ -228,6 +236,24 @@ from vln.carla.approach_endpoint_execution import (  # noqa: E402
     terminal_endpoint_passed,
     terminal_pose_errors,
     terminal_pose_reached,
+)
+from vln.carla.terminal_approach import (  # noqa: E402
+    TERMINAL_FINE_HEADING_TOLERANCE_DEG,
+    TERMINAL_FINE_LEAD_IN_M,
+    TERMINAL_FINE_MAX_LEAD_IN_M,
+    TERMINAL_FINE_MAX_RANGE_M,
+    TERMINAL_FINE_POSITION_TOLERANCE_M,
+    TERMINAL_FINE_REQUIRED_CLEARANCE_M,
+    TERMINAL_FINE_SPEED_CAP_MPS,
+    FeedbackFreshness,
+    TerminalFineError,
+    TerminalFineMonitor,
+    classify_terminal_safety,
+    plan_terminal_fine_approach,
+    terminal_fine_command,
+    terminal_fine_verdict,
+    terminal_kernel_failure_code,
+    validate_coarse_staging_handoff,
 )
 from vln.observability.trace import span  # noqa: E402
 from vln.stm import NavigationTaskMemory, RoundOutcome  # noqa: E402
@@ -1134,6 +1160,65 @@ def _state_metadata(session, ego, image=None, *, with_road=False) -> dict:
             }
         )
     return state
+
+
+def _permit_telemetry_context(permit, *, run_id=None, stage=None) -> dict:
+    """Build normal production transaction provenance from one live permit."""
+
+    context = getattr(permit, "context", None)
+    context = context if isinstance(context, dict) else {}
+    return steering_telemetry.build_transaction_provenance(
+        request_id=getattr(permit, "request_id", None),
+        intent_id=getattr(permit, "intent_id", None),
+        session_id=(
+            getattr(permit, "session_id", None)
+            or context.get("host_session_id")
+        ),
+        context_revision=(
+            getattr(permit, "context_revision", None)
+            if getattr(permit, "context_revision", None) is not None
+            else context.get("host_context_revision")
+        ),
+        stage=stage,
+        round_index=context.get("round_index"),
+        direction=context.get("direction"),
+        run_id=run_id,
+        source=(
+            "ExecutionPermit (Kernel-authorized parking.move) + live ego actor"
+        ),
+    )
+
+
+def _record_step_telemetry(
+    record,
+    session,
+    ego,
+    pre_state,
+    *,
+    command,
+    telemetry_context=None,
+    stage=None,
+    route_s=None,
+    cross_track_m=None,
+    extra_context=None,
+    command_submission_monotonic_ns=None,
+):
+    """Attach the paired recorder envelope to one already-executed step."""
+
+    return steering_telemetry.attach_production_step(
+        record,
+        carla_module=carla,
+        world=session.world,
+        ego=ego,
+        pre_state=pre_state,
+        command=command,
+        transaction=telemetry_context,
+        stage=stage,
+        route_s=route_s,
+        cross_track_m=cross_track_m,
+        extra_context=extra_context,
+        command_submission_monotonic_ns=command_submission_monotonic_ns,
+    )
 
 
 def _projection_metadata(points, cumulative, s) -> dict:
@@ -2360,6 +2445,8 @@ def _align_parking_pose(
     target_y: float,
     obstacles,
     args,
+    *,
+    telemetry_context=None,
 ) -> dict:
     """Short reverse-align then forward-to-slot correction.
 
@@ -2457,6 +2544,7 @@ def _align_parking_pose(
         control = carla.VehicleControl(
             throttle=throttle, steer=steer, brake=brake, reverse=True
         )
+        command_submission_ns = time.monotonic_ns()
         ego.apply_control(control)
         record = {
             "phase": "reverse_align",
@@ -2478,6 +2566,21 @@ def _align_parking_pose(
         phase1["records"].append(record)
         phase_records.append(record)
         session.tick()
+        _record_step_telemetry(
+            record,
+            session,
+            ego,
+            state,
+            command=control,
+            telemetry_context=telemetry_context,
+            stage="alignment",
+            extra_context={
+                "alignment_phase": "reverse_align",
+                "heading_error_deg": round(_heading_error_deg(state), 3),
+                "traveled_m": round(traveled, 3),
+            },
+            command_submission_monotonic_ns=command_submission_ns,
+        )
     ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
     for _ in range(80):
         session.tick()
@@ -2549,6 +2652,7 @@ def _align_parking_pose(
         control = carla.VehicleControl(
             throttle=throttle, steer=steer, brake=brake, reverse=False
         )
+        command_submission_ns = time.monotonic_ns()
         ego.apply_control(control)
         record = {
             "phase": "forward_to_slot",
@@ -2571,6 +2675,22 @@ def _align_parking_pose(
         phase2["records"].append(record)
         phase_records.append(record)
         session.tick()
+        _record_step_telemetry(
+            record,
+            session,
+            ego,
+            state,
+            command=control,
+            telemetry_context=telemetry_context,
+            stage="alignment",
+            extra_context={
+                "alignment_phase": "forward_to_slot",
+                "heading_error_deg": round(_heading_error_deg(state), 3),
+                "distance_to_slot_m": round(distance, 3),
+                "traveled_m": round(traveled, 3),
+            },
+            command_submission_monotonic_ns=command_submission_ns,
+        )
     ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
     for _ in range(80):
         session.tick()
@@ -2640,6 +2760,7 @@ def _approach_terminal_plan(
     return plan_approach_terminal(
         route_points,
         approach_node_xy=NODES[target_node_id],
+        approach_node_id=target_node_id,
         target=target,
         lead_in_m=float(
             getattr(args, "approach_terminal_lead_in_m", APPROACH_TERMINAL_LEAD_IN_M)
@@ -2704,6 +2825,8 @@ def _drive_parking_segment(
     args,
     round_index: int,
     decision_direction: str,
+    *,
+    telemetry_context=None,
 ) -> dict:
     """Execute the final bay-03 arc with the shared low-speed parking law.
 
@@ -2962,45 +3085,61 @@ def _drive_parking_segment(
             command = ControlCommand(
                 throttle=0.0, brake=0.4, steer=command.steer
             )
-        ego.apply_control(
-            carla.VehicleControl(
-                throttle=command.throttle,
-                steer=command.steer,
-                brake=command.brake,
-            )
+        control = carla.VehicleControl(
+            throttle=command.throttle,
+            steer=command.steer,
+            brake=command.brake,
         )
+        command_submission_ns = time.monotonic_ns()
+        ego.apply_control(control)
         last_command = {
             "throttle": round(command.throttle, 3),
             "brake": round(command.brake, 3),
             "steer": round(command.steer, 3),
         }
-        result["records"].append(
-            {
-                "step": steps,
-                "t": state["t"],
-                "x": state["x"],
-                "y": state["y"],
-                "z": state["z"],
-                "yaw": state["yaw"],
-                "speed": state["speed"],
-                "throttle": round(command.throttle, 3),
-                "brake": round(command.brake, 3),
-                "steer": round(command.steer, 3),
-                "progress_m": round(s, 3),
-                "cross_track_m": round(cross, 3),
-                "signed_lateral_m": round(signed_lateral, 3),
+        record = {
+            "step": steps,
+            "t": state["t"],
+            "x": state["x"],
+            "y": state["y"],
+            "z": state["z"],
+            "yaw": state["yaw"],
+            "speed": state["speed"],
+            "throttle": round(command.throttle, 3),
+            "brake": round(command.brake, 3),
+            "steer": round(command.steer, 3),
+            "progress_m": round(s, 3),
+            "cross_track_m": round(cross, 3),
+            "signed_lateral_m": round(signed_lateral, 3),
+            "distance_to_target_m": round(distance, 3),
+            "heading_error_deg": round(heading_error, 3),
+            "safety_min_hit_m": None if min_hit is None else round(min_hit, 3),
+            "ground_z": ground,
+            "static_clearance_m": clearance["min_clearance_m"],
+            "collision_count": collision_count,
+            **info.to_metadata(),
+            "decision_direction": decision_direction,
+            "selected_edge": list(arbitration.selected_edge),
+        }
+        result["records"].append(record)
+        session.tick()
+        _record_step_telemetry(
+            record,
+            session,
+            ego,
+            state,
+            command=control,
+            telemetry_context=telemetry_context,
+            stage="entry",
+            route_s=s,
+            cross_track_m=cross,
+            extra_context={
+                "parking_phase": True,
                 "distance_to_target_m": round(distance, 3),
                 "heading_error_deg": round(heading_error, 3),
-                "safety_min_hit_m": None if min_hit is None else round(min_hit, 3),
-                "ground_z": ground,
-                "static_clearance_m": clearance["min_clearance_m"],
-                "collision_count": collision_count,
-                **info.to_metadata(),
-                "decision_direction": decision_direction,
-                "selected_edge": list(arbitration.selected_edge),
-            }
+            },
+            command_submission_monotonic_ns=command_submission_ns,
         )
-        session.tick()
         steps += 1
 
     if reason is None:
@@ -3014,7 +3153,13 @@ def _drive_parking_segment(
             break
     if reason == "alignment":
         alignment = _align_parking_pose(
-            session, ego, target_x, target_y, obstacles, args
+            session,
+            ego,
+            target_x,
+            target_y,
+            obstacles,
+            args,
+            telemetry_context=telemetry_context,
         )
         result["alignment"] = alignment
         result["records"].extend(alignment["records"])
@@ -3089,6 +3234,7 @@ def _drive_segment(
     fixed_route=None,
     fixed_target_pose=None,
     skip_terminal_suffix=False,
+    telemetry_context=None,
 ) -> dict:
     """Follow the selected route for a bounded number of nodes, then stop.
 
@@ -3127,6 +3273,7 @@ def _drive_segment(
             args,
             round_index,
             decision_direction,
+            telemetry_context=telemetry_context,
         )
     pre_state = _state_metadata(session, ego, with_road=True)
     try:
@@ -3602,41 +3749,55 @@ def _drive_segment(
                 brake=0.0,
                 steer=command.steer,
             )
-        ego.apply_control(
-            carla.VehicleControl(
-                throttle=command.throttle,
-                steer=command.steer,
-                brake=command.brake,
-            )
+        control = carla.VehicleControl(
+            throttle=command.throttle,
+            steer=command.steer,
+            brake=command.brake,
         )
+        command_submission_ns = time.monotonic_ns()
+        ego.apply_control(control)
         last_command = {
             "throttle": round(command.throttle, 3),
             "brake": round(command.brake, 3),
             "steer": round(command.steer, 3),
         }
-        result["records"].append(
-            {
-                "step": steps,
-                "t": state["t"],
-                "x": state["x"],
-                "y": state["y"],
-                "z": state["z"],
-                "yaw": state["yaw"],
-                "speed": state["speed"],
-                "throttle": round(command.throttle, 3),
-                "brake": round(command.brake, 3),
-                "steer": round(command.steer, 3),
-                "progress_m": round(s, 3),
-                "cross_track_m": round(cross, 3),
-                "distance_to_target_m": round(distance_goal, 3),
-                "safety_min_hit_m": None if min_hit is None else round(min_hit, 3),
-                "ground_z": ground,
-                **info.to_metadata(),
-                "decision_direction": decision_direction,
-                "selected_edge": list(arbitration.selected_edge),
-            }
-        )
+        record = {
+            "step": steps,
+            "t": state["t"],
+            "x": state["x"],
+            "y": state["y"],
+            "z": state["z"],
+            "yaw": state["yaw"],
+            "speed": state["speed"],
+            "throttle": round(command.throttle, 3),
+            "brake": round(command.brake, 3),
+            "steer": round(command.steer, 3),
+            "progress_m": round(s, 3),
+            "cross_track_m": round(cross, 3),
+            "distance_to_target_m": round(distance_goal, 3),
+            "safety_min_hit_m": None if min_hit is None else round(min_hit, 3),
+            "ground_z": ground,
+            **info.to_metadata(),
+            "decision_direction": decision_direction,
+            "selected_edge": list(arbitration.selected_edge),
+        }
+        result["records"].append(record)
         session.tick()
+        _record_step_telemetry(
+            record,
+            session,
+            ego,
+            state,
+            command=control,
+            telemetry_context=telemetry_context,
+            stage="approach",
+            route_s=s,
+            cross_track_m=cross,
+            extra_context={
+                "distance_to_target_m": round(distance_goal, 3),
+            },
+            command_submission_monotonic_ns=command_submission_ns,
+        )
         steps += 1
 
     if reason is None:
@@ -3733,6 +3894,430 @@ def _drive_segment(
         )
     result["monitor"] = monitor.to_metadata()
     return result
+
+
+def _terminal_probe_path(
+    points,
+    cumulative,
+    *,
+    extension_m: float = 5.0,
+    step_m: float = 1.0,
+) -> tuple[list[list[float]], list[float]]:
+    """Extend the terminal path along its final tangent for floor probes.
+
+    The shared safety check probes the floor 3-5 m ahead along the path. A
+    1-2 m terminal path would skip every probe, so the floor under and just
+    beyond the stop pose would never be measured. The extension only adds
+    probe targets ahead of the stop; the drive path is unchanged.
+    """
+
+    tail = [[float(point[0]), float(point[1])] for point in points]
+    last_x, last_y = tail[-1]
+    prev_x, prev_y = tail[-2]
+    length = math.hypot(last_x - prev_x, last_y - prev_y)
+    if length <= 1e-9:
+        raise ValueError("terminal path has no final segment")
+    dx = (last_x - prev_x) / length
+    dy = (last_y - prev_y) / length
+    distance = step_m
+    while distance <= float(extension_m) + 1e-9:
+        tail.append([last_x + dx * distance, last_y + dy * distance])
+        distance += step_m
+    return tail, cumulative_lengths(tail)
+
+
+def _drive_terminal_fine_segment(
+    session, ego, context, args, *, telemetry_context=None
+) -> dict:
+    """Drive the audited terminal connector under the Kernel-authorized permit.
+
+    This is the closed-loop fine stage of the two-stage Approach. Every step
+    reads the real Ego pose, checks feedback freshness, runs the existing
+    forward-ray/floor safety gate (with a floor-probe extension beyond the
+    endpoint), checks for collisions, and only then commands the shared CARLA
+    control. It never invents a pose, never widens a tolerance, and stops on
+    the first non-convergent signal.
+    """
+
+    raw_route = context.get("fixed_route")
+    if not isinstance(raw_route, (list, tuple)) or len(raw_route) != 2:
+        raise ValueError("terminal permit has no fixed route")
+    route_node_ids = [str(node) for node in raw_route[0]]
+    route_points = [
+        [float(point[0]), float(point[1])] for point in raw_route[1]
+    ]
+    target_pose = context.get("fixed_target_pose")
+    if not isinstance(target_pose, (list, tuple)) or len(target_pose) != 3:
+        raise ValueError("terminal permit has no target pose")
+    target = ApproachExecutionTarget(
+        endpoint_id="terminal_fine_endpoint",
+        x=float(target_pose[0]),
+        y=float(target_pose[1]),
+        yaw_rad=float(target_pose[2]),
+        source="evaluated_connector_endpoint",
+    )
+    target_node_id = route_node_ids[-1]
+    position_tolerance = float(
+        getattr(
+            args,
+            "approach_terminal_position_tolerance_m",
+            TERMINAL_FINE_POSITION_TOLERANCE_M,
+        )
+    )
+    heading_tolerance = float(
+        getattr(
+            args,
+            "approach_terminal_heading_tolerance_deg",
+            TERMINAL_FINE_HEADING_TOLERANCE_DEG,
+        )
+    )
+    speed_cap = float(
+        getattr(
+            args, "terminal_fine_speed_cap_mps", TERMINAL_FINE_SPEED_CAP_MPS
+        )
+    )
+    max_steps = int(getattr(args, "terminal_fine_max_steps", 1200))
+    max_sim_seconds = float(
+        getattr(args, "terminal_fine_max_sim_seconds", 40.0)
+    )
+    cumulative = cumulative_lengths(route_points)
+    probe_points, probe_cumulative = _terminal_probe_path(
+        route_points, cumulative
+    )
+    pre_state = _state_metadata(session, ego, with_road=True)
+    initial_details = {}
+    initial_blocked, initial_min, initial_ground = nav01b.safety_check(
+        session,
+        ego,
+        probe_points,
+        probe_cumulative,
+        0.0,
+        floor_probe_z=FLOOR_PROBE_Z,
+        ray_z_offset=SAFETY_RAY_Z_OFFSET,
+        min_probe_distance_m=float(args.safety_probe_distance),
+        details_out=initial_details,
+    )
+    plan_metadata = context.get("terminal_fine_plan") or {}
+    result = {
+        "target_node_id": target_node_id,
+        "target_xy": {"x": target.x, "y": target.y},
+        "target_heading_rad": target.yaw_rad,
+        "route_node_ids": route_node_ids,
+        "route_points": route_points,
+        "probe_extension_m": round(probe_cumulative[-1] - cumulative[-1], 3),
+        "pre_state": pre_state,
+        "initial_safety": {
+            "blocked": initial_blocked,
+            "min_hit_m": (
+                None if initial_min is None else round(initial_min, 3)
+            ),
+            "ground_z": initial_ground,
+        },
+        "initial_safety_details": initial_details,
+        "terminal_fine_plan": plan_metadata,
+        "model_control_note": (
+            "the terminal fine stage follows an audited connector to the "
+            "original endpoint pose; every control value comes from the "
+            "closed-loop terminal controller inside the Kernel-invoked CARLA "
+            "execution"
+        ),
+        "records": [],
+        "steps": 0,
+        "stop_reason": None,
+    }
+    if initial_blocked:
+        result.update(
+            {
+                "stop_reason": "safety_precheck",
+                "terminal_failure_code": "TERMINAL_FINE_ENVIRONMENT_UNKNOWN",
+                "post_state": pre_state,
+                "stopped": pre_state["speed"] < 0.25,
+                "distance_to_target_m": round(
+                    math.hypot(
+                        pre_state["x"] - target.x,
+                        pre_state["y"] - target.y,
+                    ),
+                    3,
+                ),
+                "moved_m": 0.0,
+                "segment_success": False,
+            }
+        )
+        return result
+
+    baseline_collisions = _collision_count()
+    monitor = TerminalFineMonitor(
+        position_tolerance_m=position_tolerance,
+        heading_tolerance_deg=heading_tolerance,
+        start_t=pre_state["t"],
+        max_steps=max_steps,
+        max_sim_seconds=max_sim_seconds,
+    )
+    freshness = FeedbackFreshness()
+    steps = 0
+    reason = None
+    failure_code = None
+    last_state = pre_state
+    last_s = 0.0
+    last_cross = 0.0
+    last_details = initial_details
+    last_min_hit = initial_min
+    last_ground = initial_ground
+    last_command = None
+    last_errors = terminal_pose_errors(
+        pre_state["x"],
+        pre_state["y"],
+        math.radians(pre_state["yaw"]),
+        target,
+    )
+    motion_start_frame = pre_state["snapshot_frame"]
+    while steps < max_steps:
+        state = _state_metadata(session, ego)
+        stale = freshness.check(
+            t=state["t"], snapshot_frame=state["snapshot_frame"]
+        )
+        if stale is not None:
+            reason = "terminal_feedback_stale"
+            failure_code = stale
+            break
+        errors = terminal_pose_errors(
+            state["x"],
+            state["y"],
+            math.radians(state["yaw"]),
+            target,
+        )
+        last_errors = errors
+        code, monitor_metadata = monitor.update(
+            t=state["t"],
+            step=steps,
+            errors=errors,
+            speed_mps=state["speed"],
+        )
+        if code is not None:
+            reason = monitor.stop_reason
+            failure_code = code
+            last_state = state
+            break
+        s, _, _, cross = project_to_path(
+            route_points,
+            cumulative,
+            state["x"],
+            state["y"],
+            last_s,
+            window_m=PROJECTION_WINDOW_M,
+        )
+        safety_details = {}
+        blocked, min_hit, ground = nav01b.safety_check(
+            session,
+            ego,
+            probe_points,
+            probe_cumulative,
+            s,
+            floor_probe_z=FLOOR_PROBE_Z,
+            ray_z_offset=SAFETY_RAY_Z_OFFSET,
+            min_probe_distance_m=float(args.safety_probe_distance),
+            details_out=safety_details,
+        )
+        last_state, last_s, last_cross = state, s, cross
+        last_details, last_min_hit, last_ground = (
+            safety_details,
+            min_hit,
+            ground,
+        )
+        collision_delta = _collision_count() - baseline_collisions
+        safety_code = classify_terminal_safety(
+            blocked=bool(blocked),
+            obstacle_hit=bool(
+                min_hit is not None
+                and min_hit < forward_stop_threshold(state["speed"])
+            ),
+            ground_bad=bool(
+                any(
+                    z is None or z > MAX_GROUND_Z
+                    for z in (ground or ())
+                )
+            ),
+            ground_unknown=bool(any(z is None for z in (ground or ()))),
+            collision_delta=collision_delta,
+        )
+        if safety_code is not None:
+            reason = (
+                "collision"
+                if safety_code == "TERMINAL_FINE_COLLISION"
+                else "terminal_environment_unknown"
+                if safety_code == "TERMINAL_FINE_ENVIRONMENT_UNKNOWN"
+                else "obstacle"
+            )
+            failure_code = safety_code
+            break
+        command, info = terminal_fine_command(
+            x=state["x"],
+            y=state["y"],
+            yaw_rad=math.radians(state["yaw"]),
+            speed_mps=state["speed"],
+            points=route_points,
+            cumulative=cumulative,
+            s=s,
+            target_yaw_rad=target.yaw_rad,
+            distance_to_target_m=errors["position_error_m"],
+            speed_cap_mps=speed_cap,
+            position_tolerance_m=position_tolerance,
+            heading_tolerance_deg=heading_tolerance,
+        )
+        control = carla.VehicleControl(
+            throttle=command.throttle,
+            steer=command.steer,
+            brake=command.brake,
+        )
+        command_submission_ns = time.monotonic_ns()
+        ego.apply_control(control)
+        last_command = {
+            "throttle": round(command.throttle, 3),
+            "brake": round(command.brake, 3),
+            "steer": round(command.steer, 3),
+        }
+        record = {
+            "step": steps,
+            "t": state["t"],
+            "snapshot_frame": state["snapshot_frame"],
+            "x": state["x"],
+            "y": state["y"],
+            "z": state["z"],
+            "yaw": state["yaw"],
+            "speed": state["speed"],
+            "throttle": round(command.throttle, 3),
+            "brake": round(command.brake, 3),
+            "steer": round(command.steer, 3),
+            "progress_m": round(s, 3),
+            "cross_track_m": round(cross, 3),
+            "distance_to_target_m": errors["position_error_m"],
+            "longitudinal_m": errors["longitudinal_m"],
+            "lateral_m": errors["lateral_m"],
+            "heading_error_deg": errors["heading_error_deg"],
+            "safety_min_hit_m": (
+                None if min_hit is None else round(min_hit, 3)
+            ),
+            "ground_z": ground,
+            "collision_count": baseline_collisions + collision_delta,
+            **info,
+        }
+        result["records"].append(record)
+        session.tick()
+        _record_step_telemetry(
+            record,
+            session,
+            ego,
+            state,
+            command=control,
+            telemetry_context=telemetry_context,
+            stage="terminal_fine",
+            route_s=s,
+            cross_track_m=cross,
+            extra_context={
+                "position_error_m": errors["position_error_m"],
+                "heading_error_deg": errors["heading_error_deg"],
+            },
+            command_submission_monotonic_ns=command_submission_ns,
+        )
+        steps += 1
+
+    if reason is None:
+        reason = "terminal_timeout"
+        failure_code = "TERMINAL_FINE_TIMEOUT"
+    result["steps"] = steps
+    ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
+    for _ in range(120):
+        session.tick()
+        parked_state = _state_metadata(session, ego)
+        if parked_state["speed"] < 0.03:
+            break
+    session.tick(5)
+    post_state = _state_metadata(session, ego, with_road=True)
+    post_errors = terminal_pose_errors(
+        post_state["x"],
+        post_state["y"],
+        math.radians(post_state["yaw"]),
+        target,
+    )
+    verdict = terminal_fine_verdict(
+        post_errors,
+        position_tolerance_m=position_tolerance,
+        heading_tolerance_deg=heading_tolerance,
+        speed_mps=post_state["speed"],
+        stopped=post_state["speed"] < 0.05,
+    )
+    result.update(
+        {
+            "stop_reason": reason,
+            "post_state": post_state,
+            "stopped": post_state["speed"] < 0.05,
+            "moved_m": round(
+                math.hypot(
+                    post_state["x"] - pre_state["x"],
+                    post_state["y"] - pre_state["y"],
+                ),
+                3,
+            ),
+            "distance_to_target_m": post_errors["position_error_m"],
+            "terminal_pose_errors": post_errors,
+            "terminal_pose_reached": verdict["ok"],
+            "terminal_fine_verdict": verdict,
+            "terminal_fine_monitor": monitor.to_metadata(errors=last_errors),
+            "feedback_frames_observed": max(
+                0,
+                int(post_state["snapshot_frame"])
+                - int(motion_start_frame),
+            ),
+            "segment_success": bool(reason == "success" and verdict["ok"]),
+            "stop_diagnostics": _segment_stop_diagnostics(
+                step=max(0, steps - 1),
+                state=last_state,
+                target_node_id=target_node_id,
+                target_x=target.x,
+                target_y=target.y,
+                s=last_s,
+                cross_track_m=last_cross,
+                points=route_points,
+                cumulative=cumulative,
+                safety_details=last_details,
+                min_hit=last_min_hit,
+                ground=last_ground,
+                monitor=monitor.to_metadata(errors=last_errors),
+                monitor_reason=reason,
+                ego=ego,
+                route_node_ids=route_node_ids,
+                last_command=last_command,
+            ),
+        }
+    )
+    if reason != "success":
+        result["terminal_failure_code"] = (
+            failure_code or "TERMINAL_FINE_NOT_REACHED"
+        )
+        result["terminal_failure_reason"] = (
+            "terminal fine approach stopped before satisfying the production "
+            f"gate (position={post_errors['position_error_m']} m, "
+            f"heading={post_errors['heading_error_deg']} deg, "
+            f"reason={reason})"
+        )
+    return result
+
+
+def _round_kernel_executions(item: dict) -> list[dict]:
+    """Every Kernel execution record produced by one round.
+
+    A two-phase Approach produces a coarse and a terminal single-use
+    authorization; both must be audited, not just the last one.
+    """
+
+    kernels: list[dict] = []
+    coarse = (item.get("coarse_execution") or {}).get("kernel")
+    if isinstance(coarse, dict):
+        kernels.append(coarse)
+    kernel = item.get("kernel")
+    if isinstance(kernel, dict):
+        kernels.append(kernel)
+    return kernels
 
 
 def _brake_and_state(session, ego):
@@ -3901,6 +4486,9 @@ def _execute_segment_via_kernel(
     fixed_route=None,
     fixed_target_pose=None,
     skip_terminal_suffix=False,
+    terminal_fine=False,
+    terminal_fine_plan=None,
+    request_suffix="",
 ) -> dict:
     """Execute one arbitrated segment through the real Kernel host.
 
@@ -4138,7 +4726,10 @@ def _execute_segment_via_kernel(
         target=Target(x=target_x, y=target_y, heading=heading),
     )
     payload = intent.to_payload()
-    request_id = f"carla-02-r{round_index:02d}-req-{pre_state['snapshot_frame']}"
+    request_id = (
+        f"carla-02-r{round_index:02d}-req-{pre_state['snapshot_frame']}"
+        f"{request_suffix}"
+    )
     bridge.register_permit(
         request_id=request_id,
         intent_id=intent.intent_id,
@@ -4149,6 +4740,8 @@ def _execute_segment_via_kernel(
             "round_index": round_index,
             "direction": decision_direction,
             "pre_state": pre_state,
+            "host_session_id": host_session_id,
+            "host_context_revision": host_context_revision,
             # The evaluated joint trajectory travels with the single-use
             # permit. The Kernel-invoked handler executes exactly this path;
             # it never re-plans or substitutes a graph route.
@@ -4156,6 +4749,10 @@ def _execute_segment_via_kernel(
                 fixed_route=fixed_route,
                 fixed_target_pose=fixed_target_pose,
                 skip_terminal_suffix=skip_terminal_suffix,
+                terminal_fine=terminal_fine,
+            ),
+            "terminal_fine_plan": (
+                None if terminal_fine_plan is None else dict(terminal_fine_plan)
             ),
         },
     )
@@ -4168,9 +4765,12 @@ def _execute_segment_via_kernel(
         "route_node_ids": route_node_ids,
         "direction": decision_direction,
         "parking": PARKING_CONTEXT,
+        "terminal_fine": bool(terminal_fine),
     }
     if terminal is not None:
         execution_domain["approach_terminal"] = terminal.to_metadata()
+    if terminal_fine_plan is not None:
+        execution_domain["terminal_fine_plan"] = dict(terminal_fine_plan)
     request = build_request(
         intent,
         request_id=request_id,
@@ -4679,7 +5279,9 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         approach_plan_path = getattr(args, "approach_endpoint_plan", None)
         if approach_plan_path:
             approach_endpoint_target = load_approach_endpoint_plan(
-                approach_plan_path
+                approach_plan_path,
+                expected_approach_node_id=route.goal_node_id,
+                expected_approach_node_xy=tuple(NODES[route.goal_node_id]),
             )
             if route.goal_node_id not in PARKING_ARC_ENTRY_NODE_IDS:
                 raise ApproachTerminalError(
@@ -4688,21 +5290,24 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     f"got goal {route.goal_node_id!r}",
                 )
             node_x, node_y = NODES[route.goal_node_id]
+            area_x, area_y = approach_endpoint_target.terminal_xy
             area_distance = math.hypot(
-                approach_endpoint_target.x - node_x,
-                approach_endpoint_target.y - node_y,
+                approach_endpoint_target.x - area_x,
+                approach_endpoint_target.y - area_y,
             )
             if area_distance > args.approach_terminal_area_radius_m + 1e-9:
                 raise ApproachTerminalError(
                     TerminalFailureCode.ENDPOINT_UNREACHABLE,
                     "selected endpoint is "
-                    f"{area_distance:.3f} m from {route.goal_node_id}",
+                    f"{area_distance:.3f} m from the terminal area",
                 )
             result["meta"]["approach_terminal"] = {
                 "enabled": True,
                 "plan_path": str(approach_plan_path),
                 "selected_endpoint": approach_endpoint_target.to_metadata(),
                 "goal_node_id": route.goal_node_id,
+                "goal_node_xy": [round(node_x, 6), round(node_y, 6)],
+                "terminal_xy": [round(area_x, 6), round(area_y, 6)],
                 "approach_area_distance_m": round(area_distance, 4),
                 "lead_in_m": float(args.approach_terminal_lead_in_m),
                 "terminal_tolerances": {
@@ -4972,17 +5577,51 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 """Run one already-authorized segment on the existing controller."""
 
                 context = permit.context
+                telemetry_context = _permit_telemetry_context(
+                    permit, run_id=run_id
+                )
                 try:
-                    segment = _drive_segment(
-                        session,
-                        ego,
-                        context["arbitration"],
-                        args,
-                        context["round_index"],
-                        context["direction"],
-                        **fixed_route_handler_kwargs(context),
-                    )
+                    if bool(context.get("terminal_fine")):
+                        segment = _drive_terminal_fine_segment(
+                            session,
+                            ego,
+                            context,
+                            args,
+                            telemetry_context=telemetry_context,
+                        )
+                    else:
+                        handler_kwargs = fixed_route_handler_kwargs(context)
+                        # ``terminal_fine`` selects this branch; ``_drive_segment``
+                        # is not the terminal controller and does not accept it.
+                        handler_kwargs.pop("terminal_fine", None)
+                        handler_kwargs["telemetry_context"] = telemetry_context
+                        segment = _drive_segment(
+                            session,
+                            ego,
+                            context["arbitration"],
+                            args,
+                            context["round_index"],
+                            context["direction"],
+                            **handler_kwargs,
+                        )
                     segment = dict(segment)
+                    settings = session.world.get_settings()
+                    segment = steering_telemetry.record_configuration(
+                        segment,
+                        session=session,
+                        ego=ego,
+                        carla_module=carla,
+                        fixed_dt=getattr(
+                            settings, "fixed_delta_seconds", None
+                        ),
+                        controller_parameters={
+                            "wheelbase_m": WHEELBASE,
+                            "max_steer_eff_deg": math.degrees(MAX_STEER_EFF),
+                            "steer_command_limit": STEER_COMMAND_LIMIT,
+                            "controller": "pure_pursuit_01b",
+                        },
+                        run_id=run_id,
+                    )
                     # "completed" means the capability invocation finished and
                     # returned a valid, confirmed-stopped CARLA result. Whether
                     # the segment reached its target is the separate
@@ -5207,7 +5846,14 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     break
                 round_result["joint_start_check"] = start_check
                 result["joint_start_check"] = start_check
+                fine_terminal = bool(
+                    getattr(args, "joint_terminal_fine_approach", False)
+                )
                 stop_offset = float(args.joint_approach_stop_offset_m)
+                if fine_terminal:
+                    stop_offset = float(
+                        args.joint_terminal_staging_offset_m
+                    )
                 if stop_offset > 0.0:
                     fixed_nodes, fixed_points, fixed_target = (
                         fixed_route_stop_from_plan(
@@ -5247,6 +5893,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     fixed_route=(fixed_nodes, fixed_points),
                     fixed_target_pose=fixed_target,
                     skip_terminal_suffix=True,
+                    request_suffix="-coarse" if fine_terminal else "",
                 )
                 execution_finished_utc = utc_now()
                 execution_finished_monotonic = time.monotonic()
@@ -5259,8 +5906,51 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                         3,
                     ),
                 }
-                round_result["execution"] = execution
-                round_result["kernel"] = execution.get("kernel")
+                if fine_terminal:
+                    # The coarse authorization advances the Session Context.
+                    # The terminal request must carry the new revision or the
+                    # Kernel correctly rejects it (run-02: revision 7 vs 8).
+                    coarse_response = (
+                        execution.get("kernel") or {}
+                    ).get("response") or {}
+                    if isinstance(
+                        coarse_response.get("context_revision"), int
+                    ):
+                        host_context_revision = coarse_response[
+                            "context_revision"
+                        ]
+                if not fine_terminal:
+                    round_result["execution"] = execution
+                    round_result["kernel"] = execution.get("kernel")
+                else:
+                    round_result["coarse_execution"] = execution
+                    round_result["kernel_executions"] = [
+                        execution.get("kernel")
+                    ] if execution.get("kernel") else []
+                    result["joint_coarse_execution"] = {
+                        "candidate_id": joint_plan.candidate_id,
+                        "connector_planner": joint_plan.connector_planner,
+                        "staging_offset_m": stop_offset,
+                        "staging_pose": {
+                            "x": round(fixed_target[0], 6),
+                            "y": round(fixed_target[1], 6),
+                            "yaw_rad": round(fixed_target[2], 9),
+                        },
+                        "route_node_ids": list(
+                            execution.get("route_node_ids") or ()
+                        ),
+                        "target_node_id": execution.get("target_node_id"),
+                        "moved_m": execution.get("moved_m"),
+                        "stop_reason": execution.get("stop_reason"),
+                        "post_state": execution.get("post_state"),
+                        "kernel_called": bool(
+                            (execution.get("kernel") or {}).get("called")
+                        ),
+                        "context_revision_after": (
+                            (execution.get("kernel") or {}).get("response")
+                            or {}
+                        ).get("context_revision"),
+                    }
                 result["joint_connector_execution"] = {
                     "candidate_id": joint_plan.candidate_id,
                     "connector_planner": joint_plan.connector_planner,
@@ -5275,6 +5965,283 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                         (execution.get("kernel") or {}).get("called")
                     ),
                 }
+                if fine_terminal:
+                    coarse_state = execution["post_state"]
+                    coarse_stop_reason = execution.get("stop_reason")
+                    result["joint_connector_execution"]["coarse_stop_reason"] = (
+                        coarse_stop_reason
+                    )
+                    if coarse_stop_reason in (
+                        "kernel_transport_failed",
+                        "kernel_validation_failed",
+                    ):
+                        round_result["status"] = "segment_failed"
+                        result["stop"] = {
+                            "stage": "joint_connector",
+                            "round": round_index,
+                            "reason": coarse_stop_reason,
+                            "detail": "the coarse connector Kernel execution "
+                            "did not complete",
+                        }
+                        execution_error = True
+                        terminal_failed = True
+                        break
+                    handoff = validate_coarse_staging_handoff(
+                        joint_plan,
+                        x=coarse_state["x"],
+                        y=coarse_state["y"],
+                        yaw_rad=math.radians(coarse_state["yaw"]),
+                        speed_mps=coarse_state["speed"],
+                        collision_delta=_collision_count(),
+                    )
+                    if coarse_stop_reason not in (
+                        "success",
+                        "terminal_overshoot",
+                        "terminal_heading_not_reached",
+                    ):
+                        handoff = dict(handoff)
+                        handoff["ok"] = False
+                        handoff["reasons"] = [
+                            *handoff["reasons"],
+                            f"coarse_stop_reason:{coarse_stop_reason}",
+                        ]
+                    result["joint_connector_execution"]["coarse_stop_reason"] = (
+                        coarse_stop_reason
+                    )
+                    round_result["terminal_handoff"] = handoff
+                    result["joint_connector_execution"][
+                        "terminal_handoff"
+                    ] = handoff
+                    if not handoff["ok"]:
+                        round_result["status"] = "segment_failed"
+                        result["terminal_failure_code"] = (
+                            "TERMINAL_FINE_START_INFEASIBLE"
+                        )
+                        result["terminal_failure_reason"] = (
+                            "coarse staging hand-off is outside the terminal "
+                            "envelope: " + "; ".join(handoff["reasons"])
+                        )
+                        result["stop"] = {
+                            "stage": "terminal_fine",
+                            "round": round_index,
+                            "reason": "terminal_handoff_refused",
+                            "detail": "; ".join(handoff["reasons"]),
+                        }
+                        terminal_failed = True
+                        break
+                    coarse_goal = evaluate_goal(
+                        goal_spec,
+                        VehiclePose(
+                            x=coarse_state["x"],
+                            y=coarse_state["y"],
+                            heading=math.radians(coarse_state["yaw"]),
+                        ),
+                        speed_mps=coarse_state["speed"],
+                        stopped=execution["stopped"],
+                    )
+                    if coarse_goal.ok and execution.get("stopped"):
+                        # The coarse stop already satisfies the original
+                        # production gate; no terminal motion is needed.
+                        execution["goal_reached"] = True
+                        round_result["execution"] = execution
+                        round_result["kernel"] = execution.get("kernel")
+                        round_result["goal_evaluation"] = (
+                            coarse_goal.to_metadata()
+                        )
+                        result["joint_connector_execution"][
+                            "goal_evaluation"
+                        ] = coarse_goal.to_metadata()
+                        result["joint_connector_execution"][
+                            "post_state"
+                        ] = coarse_state
+                        goal_reached = True
+                        round_result["status"] = TaskStatus.GOAL_REACHED
+                        result["stop"] = {
+                            "stage": "goal",
+                            "round": round_index,
+                            "reason": "goal_reached",
+                            "detail": (
+                                "coarse connector reached the original "
+                                "endpoint gate: "
+                                f"distance={coarse_goal.distance_m:.3f} m, "
+                                "heading_error="
+                                f"{math.degrees(coarse_goal.heading_error_rad):.3f} deg"
+                            ),
+                        }
+                        break
+                    terminal_target = ApproachExecutionTarget(
+                        endpoint_id=f"joint_{joint_plan.candidate_id}",
+                        x=joint_plan.staging_pose[0],
+                        y=joint_plan.staging_pose[1],
+                        yaw_rad=joint_plan.staging_pose[2],
+                        source="joint_connector_plan",
+                    )
+                    try:
+                        terminal_plan = plan_terminal_fine_approach(
+                            route_points=joint_plan.path_xy,
+                            target=terminal_target,
+                            start_pose=(
+                                coarse_state["x"],
+                                coarse_state["y"],
+                                math.radians(coarse_state["yaw"]),
+                            ),
+                            footprint=PARKING_FOOTPRINT,
+                            obstacle_points=_all_parking_obstacles(),
+                            required_clearance_m=PARKING_STATIC_CLEARANCE_M,
+                            lead_in_m=float(
+                                getattr(
+                                    args,
+                                    "terminal_fine_lead_in_m",
+                                    TERMINAL_FINE_LEAD_IN_M,
+                                )
+                            ),
+                            max_lead_in_m=float(
+                                getattr(
+                                    args,
+                                    "terminal_fine_max_lead_in_m",
+                                    TERMINAL_FINE_MAX_LEAD_IN_M,
+                                )
+                            ),
+                            max_start_offset_m=float(
+                                getattr(
+                                    args,
+                                    "terminal_fine_max_start_offset_m",
+                                    1.0,
+                                )
+                            ),
+                            position_tolerance_m=float(
+                                args.joint_goal_distance_tolerance_m
+                            ),
+                            heading_tolerance_deg=float(
+                                args.joint_goal_heading_tolerance_deg
+                            ),
+                            speed_cap_mps=float(
+                                getattr(
+                                    args,
+                                    "terminal_fine_speed_cap_mps",
+                                    TERMINAL_FINE_SPEED_CAP_MPS,
+                                )
+                            ),
+                            max_range_m=float(
+                                getattr(
+                                    args,
+                                    "terminal_fine_max_range_m",
+                                    TERMINAL_FINE_MAX_RANGE_M,
+                                )
+                            ),
+                        )
+                    except TerminalFineError as error:
+                        round_result["status"] = "terminal_failed"
+                        result["terminal_failure_code"] = (
+                            error.terminal_code
+                        )
+                        result["terminal_failure_reason"] = str(error)
+                        result["stop"] = {
+                            "stage": "terminal_fine",
+                            "round": round_index,
+                            "reason": "terminal_plan_infeasible",
+                            "detail": str(error),
+                        }
+                        terminal_failed = True
+                        break
+                    round_result["terminal_fine_plan"] = (
+                        terminal_plan.to_metadata()
+                    )
+                    result["joint_connector_execution"][
+                        "terminal_fine_plan"
+                    ] = terminal_plan.to_metadata()
+                    terminal_nodes = [route.start_node_id, route.goal_node_id]
+                    terminal_arbitration = fixed_route_arbitration(
+                        start_node_id=route.start_node_id,
+                        goal_node_id=route.goal_node_id,
+                        points=terminal_plan.route_points,
+                        direction="fixed_joint_connector_terminal",
+                    )
+                    terminal_started_utc = utc_now()
+                    terminal_started_monotonic = time.monotonic()
+                    execution = _execute_segment_via_kernel(
+                        session,
+                        ego,
+                        terminal_arbitration,
+                        args,
+                        round_index,
+                        "fixed_joint_connector_terminal",
+                        f"joint-{joint_plan.candidate_id}-terminal",
+                        host_client,
+                        bridge,
+                        host_session_id=host_session_id,
+                        host_context_revision=host_context_revision,
+                        fixed_route=(
+                            terminal_nodes,
+                            terminal_plan.route_points,
+                        ),
+                        fixed_target_pose=terminal_target.pose,
+                        skip_terminal_suffix=True,
+                        terminal_fine=True,
+                        terminal_fine_plan=terminal_plan.to_metadata(),
+                        request_suffix="-terminal",
+                    )
+                    execution["timing"] = {
+                        "started_utc": terminal_started_utc,
+                        "finished_utc": utc_now(),
+                        "wall_s": round(
+                            time.monotonic() - terminal_started_monotonic,
+                            3,
+                        ),
+                    }
+                    if (
+                        execution.get("stop_reason")
+                        in ("kernel_validation_failed", "kernel_transport_failed")
+                        and execution.get("terminal_failure_code") is None
+                    ):
+                        execution["terminal_failure_code"] = (
+                            terminal_kernel_failure_code(
+                                execution.get("stop_reason")
+                            )
+                        )
+                    terminal_response = (
+                        execution.get("kernel") or {}
+                    ).get("response") or {}
+                    if isinstance(
+                        terminal_response.get("context_revision"), int
+                    ):
+                        host_context_revision = terminal_response[
+                            "context_revision"
+                        ]
+                    round_result["execution"] = execution
+                    round_result["kernel"] = execution.get("kernel")
+                    round_result["terminal_fine"] = {
+                        "coarse_stop_reason": coarse_stop_reason,
+                        "coarse_post_state": coarse_state,
+                        "handoff": handoff,
+                        "plan": terminal_plan.to_metadata(),
+                        "execution": {
+                            "stop_reason": execution.get("stop_reason"),
+                            "terminal_failure_code": execution.get(
+                                "terminal_failure_code"
+                            ),
+                            "segment_success": execution.get(
+                                "segment_success"
+                            ),
+                            "distance_to_target_m": execution.get(
+                                "distance_to_target_m"
+                            ),
+                            "terminal_pose_errors": execution.get(
+                                "terminal_pose_errors"
+                            ),
+                            "terminal_fine_verdict": execution.get(
+                                "terminal_fine_verdict"
+                            ),
+                            "terminal_fine_monitor": execution.get(
+                                "terminal_fine_monitor"
+                            ),
+                            "moved_m": execution.get("moved_m"),
+                            "steps": execution.get("steps"),
+                        },
+                    }
+                    result["joint_connector_execution"]["terminal_fine"] = (
+                        round_result["terminal_fine"]
+                    )
                 post_state = execution["post_state"]
                 goal_eval = evaluate_goal(
                     goal_spec,
@@ -5316,6 +6283,8 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     round_result["status"] = TaskStatus.GOAL_REACHED
                     break
                 round_result["status"] = "segment_failed"
+                if fine_terminal:
+                    terminal_failed = True
                 stop_reason = execution.get("stop_reason")
                 safety_stopped = stop_reason in (
                     "safety_precheck",
@@ -6339,6 +7308,17 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     args,
                     round_index,
                     execution_outcome.directive.direction,
+                    telemetry_context=(
+                        steering_telemetry.build_transaction_provenance(
+                            run_id=run_id,
+                            round_index=round_index,
+                            direction=execution_outcome.directive.direction,
+                            source=(
+                                "direct production controller "
+                                "(no Kernel request)"
+                            ),
+                        )
+                    ),
                 )
                 execution["executed"] = True
             execution_finished_utc = utc_now()
@@ -6962,9 +7942,8 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             if approach_only and ego is not None:
                 result["collision_events"] = _collision_snapshot()
                 result["target_approach_kernel_executions"] = sum(
-                    1
+                    len(_round_kernel_executions(item))
                     for item in result["rounds"]
-                    if ((item.get("execution") or {}).get("kernel"))
                 )
                 last_round = result["rounds"][-1] if result["rounds"] else {}
                 last_kernel = (
@@ -7058,6 +8037,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         total_motion_m = round(
             sum(
                 float((item.get("execution") or {}).get("moved_m") or 0.0)
+                + float((item.get("coarse_execution") or {}).get("moved_m") or 0.0)
                 for item in rounds
             ),
             3,
@@ -7082,10 +8062,9 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         kernel_rounds = sum(
             1
             for item in rounds
-            if (item.get("kernel") or {}).get("called") is True
-            and ((item.get("kernel") or {}).get("response") or {}).get(
-                "execution_status"
-            )
+            for kernel in _round_kernel_executions(item)
+            if kernel.get("called") is True
+            and (kernel.get("response") or {}).get("execution_status")
             == "completed"
         )
         redecision_rounds = [
@@ -7345,21 +8324,20 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 "pass": True
                 if not kernel_exe
                 else all(
-                    (item.get("kernel") or {}).get("called") is True
+                    kernel.get("called") is True
                     and (
-                        ((item.get("kernel") or {}).get("response") or {}).get(
-                            "host_kind"
-                        )
+                        (kernel.get("response") or {}).get("host_kind")
                         == "kernel"
                     )
                     and (
-                        ((item.get("kernel") or {}).get("response") or {}).get(
+                        (kernel.get("response") or {}).get(
                             "execution_status"
                         )
                         == "completed"
                     )
                     for item in rounds
-                    if (item.get("execution") or {}).get("executed")
+                    for kernel in _round_kernel_executions(item)
+                    if kernel.get("called") is True
                 ),
             },
             {
@@ -7367,16 +8345,17 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 "pass": True
                 if not kernel_exe
                 else all(
-                    (
-                        (item.get("kernel") or {}).get("bridge_transaction") or {}
-                    ).get("authorized")
+                    (kernel.get("bridge_transaction") or {}).get(
+                        "authorized"
+                    )
                     is True
-                    and (
-                        (item.get("kernel") or {}).get("bridge_transaction") or {}
-                    ).get("handler_finished")
+                    and (kernel.get("bridge_transaction") or {}).get(
+                        "handler_finished"
+                    )
                     is True
                     for item in rounds
-                    if (item.get("execution") or {}).get("executed")
+                    for kernel in _round_kernel_executions(item)
+                    if kernel.get("called") is True
                 ),
             },
             {
@@ -7385,18 +8364,20 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 if not kernel_exe
                 else all(
                     math.isclose(
-                        float(item["execution"]["moved_m"]),
+                        float(record["moved_m"]),
                         math.hypot(
-                            item["execution"]["post_state"]["x"]
-                            - item["execution"]["pre_state"]["x"],
-                            item["execution"]["post_state"]["y"]
-                            - item["execution"]["pre_state"]["y"],
+                            record["post_state"]["x"]
+                            - record["pre_state"]["x"],
+                            record["post_state"]["y"]
+                            - record["pre_state"]["y"],
                         ),
                         rel_tol=0.0,
                         abs_tol=1e-3,
                     )
                     for item in rounds
-                    if (item.get("execution") or {}).get("executed")
+                    for key in ("coarse_execution", "execution")
+                    for record in (item.get(key) or {},)
+                    if record.get("executed")
                 ),
             },
             {
@@ -8148,6 +9129,71 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--joint-terminal-fine-approach",
+        action="store_true",
+        help=(
+            "two-stage Approach: the evaluated joint connector is executed to "
+            "a distinct staging pose, then a bounded audited terminal "
+            "connector drives the real Ego pose into the original endpoint "
+            "through a second single-use Agent-Kernel authorization"
+        ),
+    )
+    parser.add_argument(
+        "--joint-terminal-staging-offset-m",
+        type=float,
+        default=2.4,
+        help=(
+            "with --joint-terminal-fine-approach, stop the coarse connector "
+            "this many metres (along its own trajectory) before the evaluated "
+            "endpoint"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-fine-speed-cap-mps",
+        type=float,
+        default=TERMINAL_FINE_SPEED_CAP_MPS,
+        help="terminal fine-approach low speed cap",
+    )
+    parser.add_argument(
+        "--terminal-fine-max-range-m",
+        type=float,
+        default=TERMINAL_FINE_MAX_RANGE_M,
+        help="maximum audited terminal connector length",
+    )
+    parser.add_argument(
+        "--terminal-fine-lead-in-m",
+        type=float,
+        default=TERMINAL_FINE_LEAD_IN_M,
+        help="preferred final straight length inside the terminal connector",
+    )
+    parser.add_argument(
+        "--terminal-fine-max-lead-in-m",
+        type=float,
+        default=TERMINAL_FINE_MAX_LEAD_IN_M,
+        help="maximum final straight length searched by the terminal planner",
+    )
+    parser.add_argument(
+        "--terminal-fine-max-start-offset-m",
+        type=float,
+        default=1.0,
+        help=(
+            "maximum distance between the measured coarse stop and the "
+            "evaluated connector before the terminal planner refuses"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-fine-max-steps",
+        type=int,
+        default=1200,
+        help="terminal fine-approach control step budget",
+    )
+    parser.add_argument(
+        "--terminal-fine-max-sim-seconds",
+        type=float,
+        default=40.0,
+        help="terminal fine-approach simulated-time budget",
+    )
+    parser.add_argument(
         "--joint-goal-distance-tolerance-m",
         type=float,
         default=0.10,
@@ -8677,6 +9723,61 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         ):
             parser.error(
                 "--joint-approach-stop-offset-m must be non-negative"
+            )
+        if not (
+            math.isfinite(args.joint_terminal_staging_offset_m)
+            and args.joint_terminal_staging_offset_m > 0.0
+        ):
+            parser.error(
+                "--joint-terminal-staging-offset-m must be positive"
+            )
+        if (
+            args.joint_terminal_fine_approach
+            and args.joint_approach_stop_offset_m != 0.0
+        ):
+            parser.error(
+                "--joint-approach-stop-offset-m cannot be combined with "
+                "--joint-terminal-fine-approach: the terminal stage owns the "
+                "final endpoint approach"
+            )
+        if not (
+            math.isfinite(args.terminal_fine_speed_cap_mps)
+            and 0.0 < args.terminal_fine_speed_cap_mps <= 1.0
+        ):
+            parser.error(
+                "--terminal-fine-speed-cap-mps must be in (0, 1]"
+            )
+        if not (
+            math.isfinite(args.terminal_fine_max_range_m)
+            and args.terminal_fine_max_range_m > 0.0
+        ):
+            parser.error("--terminal-fine-max-range-m must be positive")
+        if not (
+            math.isfinite(args.terminal_fine_lead_in_m)
+            and args.terminal_fine_lead_in_m > 0.0
+            and math.isfinite(args.terminal_fine_max_lead_in_m)
+            and args.terminal_fine_max_lead_in_m
+            >= args.terminal_fine_lead_in_m
+        ):
+            parser.error(
+                "--terminal-fine-lead-in-m must be positive and no larger "
+                "than --terminal-fine-max-lead-in-m"
+            )
+        if not (
+            math.isfinite(args.terminal_fine_max_start_offset_m)
+            and args.terminal_fine_max_start_offset_m > 0.0
+        ):
+            parser.error(
+                "--terminal-fine-max-start-offset-m must be positive"
+            )
+        if args.terminal_fine_max_steps < 1:
+            parser.error("--terminal-fine-max-steps must be at least 1")
+        if not (
+            math.isfinite(args.terminal_fine_max_sim_seconds)
+            and args.terminal_fine_max_sim_seconds > 0.0
+        ):
+            parser.error(
+                "--terminal-fine-max-sim-seconds must be positive"
             )
         if not (
             math.isfinite(args.joint_goal_distance_tolerance_m)

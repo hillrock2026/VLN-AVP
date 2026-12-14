@@ -19,6 +19,7 @@ from typing import Sequence
 
 from .route_control import (
     MAX_STEER_EFF,
+    STEER_COMMAND_LIMIT,
     WHEELBASE,
     ControlCommand,
     PurePursuitInfo,
@@ -336,7 +337,11 @@ def parking_command(
         return command, info
     curvature = path_curvature_at_s(points, cumulative, s)
     feedforward = math.atan(WHEELBASE * curvature) / MAX_STEER_EFF
-    steer = clamp(command.steer + feedforward_gain * feedforward, -0.9, 0.9)
+    steer = clamp(
+        command.steer + feedforward_gain * feedforward,
+        -STEER_COMMAND_LIMIT,
+        STEER_COMMAND_LIMIT,
+    )
     command = ControlCommand(
         throttle=command.throttle, brake=command.brake, steer=steer
     )
@@ -420,8 +425,8 @@ def parking_track_command(
     heading_error = wrap_angle(tangent - yaw_rad)
     steer = clamp(
         curvature_steer - cross_gain * signed_lateral_m + heading_gain * heading_error,
-        -0.9,
-        0.9,
+        -STEER_COMMAND_LIMIT,
+        STEER_COMMAND_LIMIT,
     )
     throttle = base.throttle
     if speed_mps < PARKING_LAUNCH_SPEED_MPS and throttle > 0.0:

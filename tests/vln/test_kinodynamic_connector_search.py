@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import random
 import types
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,12 @@ from vln.carla.kinodynamic_connector_search import (
     STATUS_NO_PATH,
     STATUS_PATH_FOUND,
     STATUS_SEARCH_LIMIT,
+    TERMINATION_BUDGET_EXHAUSTED,
+    TERMINATION_CLOSURE_BLOCKED,
+    TERMINATION_FAILED,
+    TERMINATION_GOAL_REGION_BLOCKED,
+    TERMINATION_NO_PATH,
+    TERMINATION_ROUTE_FOUND,
     ConnectorSearchConfig,
     _BlockedMask,
     _first_blocking_cell,
@@ -511,3 +518,116 @@ def test_planner_topology_search_is_opt_in():
             assert item["classification"] != CLASS_FEASIBLE or item[
                 "known_obstacle_cell_count"
             ] == 0
+
+
+# --------------------------------------------------------------------------- #
+# CAP-18.03-02-05 bounded-search termination telemetry
+# --------------------------------------------------------------------------- #
+
+
+def test_route_found_termination_metadata():
+    result = _search(_scene(), _Endpoint(-6.0, -16.0, -90.0))
+    assert result.status == STATUS_PATH_FOUND
+    metadata = result.to_metadata()
+    termination = metadata["termination"]
+    assert termination["reason"] == TERMINATION_ROUTE_FOUND
+    assert termination["route_found"] is True
+    assert termination["budget_exhausted"] is False
+    assert termination["open_set_empty"] is False
+    assert metadata["expansion_budget"] == result.expansion_budget
+    assert result.expansion_budget == 6000
+
+
+def test_budget_exhaustion_is_not_exhaustive_search():
+    result = _search(_scene(), _Endpoint(-6.0, -26.0, -90.0), max_expansions=2)
+    assert result.status == STATUS_SEARCH_LIMIT
+    termination = result.termination_metadata()
+    assert result.termination_reason == TERMINATION_BUDGET_EXHAUSTED
+    assert termination["budget_exhausted"] is True
+    assert termination["open_set_empty"] is False
+    assert termination["expansions"] == 2
+    assert termination["expansion_budget"] == 2
+
+
+def test_open_set_exhaustion_termination_metadata():
+    cells = []
+    for x in [-9.0 + i * _STEP for i in range(int(6.0 / _STEP) + 1)]:
+        for y in (-11.2, -11.0):
+            cells.append(_cell(x, y))
+    scene = _scene(known_cells=cells)
+    result = _search(scene, _Endpoint(-6.0, -16.0, -90.0), max_expansions=50)
+    assert result.status == STATUS_NO_PATH
+    termination = result.termination_metadata()
+    assert termination["reason"] == TERMINATION_NO_PATH
+    assert termination["open_set_empty"] is True
+    assert termination["budget_exhausted"] is False
+
+
+def test_goal_blocked_and_closure_blocked_termination_metadata():
+    known = _box(-6.0, -16.0, half=0.4)
+    goal_blocked = _search(_scene(known_cells=known), _Endpoint(-6.0, -16.0, -90.0))
+    assert goal_blocked.status == STATUS_GOAL_REGION_BLOCKED
+    assert (
+        goal_blocked.termination_reason == TERMINATION_GOAL_REGION_BLOCKED
+    )
+    closed = _search(
+        _scene(), _Endpoint(-6.0, -16.0, -90.0), max_closure_nodes=1
+    )
+    if closed.status == STATUS_EXACT_CLOSURE_BLOCKED:
+        assert closed.termination_reason == TERMINATION_CLOSURE_BLOCKED
+        assert closed.termination_metadata()["route_found"] is False
+
+
+def test_unknown_status_maps_to_search_failed():
+    result = _search(_scene(), _Endpoint(-6.0, -16.0, -90.0))
+    unknown = replace(result, status="UNMODELLED_STATUS")
+    assert unknown.termination_reason == TERMINATION_FAILED
+    assert unknown.route_found is False
+    assert unknown.termination_metadata()["reason"] == TERMINATION_FAILED
+
+
+def test_scene_approach_plan_aggregates_termination_telemetry():
+    from vln.carla.scene_approach_planning import SceneApproachPlan
+
+    first = _search(_scene(), _Endpoint(-6.0, -16.0, -90.0))
+    budget = _search(_scene(), _Endpoint(-6.0, -26.0, -90.0), max_expansions=2)
+    plan = SceneApproachPlan(
+        scene=None,
+        endpoints=(),
+        searched_endpoints=(),
+        endpoint_plans=(),
+        evaluations=(),
+        classification_counts={},
+        feasible_candidate_ids=(),
+        topology_search=True,
+        topology_results=(
+            first.to_metadata(),
+            budget.to_metadata(),
+        ),
+    )
+    telemetry = plan.search_telemetry
+    assert telemetry["invocation_count"] == 2
+    assert telemetry["route_found_count"] == 1
+    assert telemetry["budget_exhausted_count"] == 1
+    assert telemetry["open_set_empty_count"] == 0
+    assert telemetry["termination_counts"] == {
+        TERMINATION_BUDGET_EXHAUSTED: 1,
+        TERMINATION_ROUTE_FOUND: 1,
+    }
+    assert telemetry["search_exhaustive_no_path"] is False
+    assert telemetry["not_exhaustive_reason"] is not None
+    assert telemetry["expansions_total"] == first.expansions + 2
+
+    empty = SceneApproachPlan(
+        scene=None,
+        endpoints=(),
+        searched_endpoints=(),
+        endpoint_plans=(),
+        evaluations=(),
+        classification_counts={},
+        feasible_candidate_ids=(),
+        topology_search=False,
+        topology_results=(),
+    )
+    assert empty.search_telemetry["invocation_count"] == 0
+    assert empty.search_telemetry["not_exhaustive_reason"] == "no_search_invoked"

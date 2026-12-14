@@ -729,3 +729,125 @@ def test_evidence_writer_emits_required_files_and_hashes(tmp_path):
     assert summary["manifest_capture_cell_count"] == 2
     assert summary["processed_cell_count"] == 2
     assert summary["clear_halo_control_cell_count_not_recaptured"] == 0
+
+
+def _probe_stub(object_id, x_span, y_span, z_span):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        object_id=object_id,
+        world_box=SimpleNamespace(
+            x_span=tuple(x_span), y_span=tuple(y_span), z_span=tuple(z_span)
+        ),
+    )
+
+
+def test_safe_probe_placement_is_unchanged_when_unambiguous():
+    from vln.carla.north_w6_required_region_capture import _safe_probe_placement
+
+    target = _probe_stub("t", (0.0, 1.0), (5.0, 6.0), (6.0, 7.0))
+    far = _probe_stub("f", (50.0, 51.0), (50.0, 51.0), (6.0, 7.0))
+    through, z = _safe_probe_placement(
+        target.world_box, [target, far], "t", "y", 6.5
+    )
+    assert through == 0.5  # centre of the through (x) span
+    assert z == 6.5
+
+
+def test_safe_probe_placement_lifts_short_object_through_ambiguity():
+    # Reproduce the CAP-15-03-04-04 barrier (short, z<=6.8) / column (tall)
+    # overlap: the barrier centre ray at z=6.5 is inside both boxes, so the
+    # helper must slide the through (x) coordinate outside the column span.
+    from vln.carla.north_w6_required_region_capture import (
+        TARGETED_BBOX_TOLERANCE_M,
+        _safe_probe_placement,
+    )
+
+    barrier = _probe_stub(
+        "barrier",
+        (-7.78762, -6.81238),
+        (-19.40707, -18.57421),
+        (5.80, 6.80),
+    )
+    column = _probe_stub(
+        "column",
+        (-7.60668, -6.98663),
+        (-19.30669, -18.68663),
+        (5.80, 8.60),
+    )
+    objects = [barrier, column]
+    through, z = _safe_probe_placement(barrier.world_box, objects, "barrier", "y", 6.5)
+    # placement stays inside the barrier body ...
+    assert -7.78762 <= through <= -6.81238
+    assert 5.80 <= z <= 6.80
+    # ... and is no longer inside the column's overlapping envelope.
+    tol = TARGETED_BBOX_TOLERANCE_M
+    assert not (column.world_box.x_span[0] - tol <= through <= column.world_box.x_span[1] + tol)
+
+
+def test_safe_probe_placement_raises_tall_object_above_short_neighbour():
+    from vln.carla.north_w6_required_region_capture import (
+        TARGETED_BBOX_TOLERANCE_M,
+        _safe_probe_placement,
+    )
+
+    barrier = _probe_stub(
+        "barrier",
+        (-7.78762, -6.81238),
+        (-19.40707, -18.57421),
+        (5.80, 6.80),
+    )
+    column = _probe_stub(
+        "column",
+        (-7.60668, -6.98663),
+        (-19.30669, -18.68663),
+        (5.80, 8.60),
+    )
+    objects = [barrier, column]
+    through, z = _safe_probe_placement(column.world_box, objects, "column", "x", 6.5)
+    assert -19.30669 <= through <= -18.68663
+    assert 5.80 <= z <= 8.60
+    tol = TARGETED_BBOX_TOLERANCE_M
+    # through (y) stays inside the barrier span, so uniqueness must come from z
+    # being above the barrier top.
+    assert z > barrier.world_box.z_span[1] + tol
+
+
+def test_ego_self_only_dynamic_overlap_is_not_environment_unknown():
+    # The ego is not an obstacle to itself: when the only body-band dynamic
+    # actor overlapping a cell is the ego (identified by ego_actor_id, no
+    # non-ego overlap), the cell must fall through to the environment evidence
+    # instead of being reported UNKNOWN. Without ego_actor_id the same overlap
+    # stays conservatively UNKNOWN.
+    floor = FakeEnvironmentObject(
+        "floor", "floor", FakeBox(0.0, 0.0, 5.7955, 60.0, 10.0, 0.0055)
+    )
+    ego = FakeActor(500, 0.0, 0.0)
+    world = FakeWorld(objects=(floor,), actors=(ego,))
+
+    _, without_id = _capture([_cell(0, 0)], world=world)
+    record = _find(without_id.cells, 0, 0)
+    assert record["final_status"] == CLASS_UNKNOWN
+    assert "DYNAMIC" in (record["final_cause"] or "")
+
+    _, with_id = _capture([_cell(0, 0)], world=world, ego_actor_id=500)
+    record = _find(with_id.cells, 0, 0)
+    assert record["dynamic_ego_overlap"] is True
+    assert record["dynamic_non_ego_overlap_ids"] == []
+    assert record["final_status"] == CLASS_CLEAR_AT_TESTED_QUERY
+
+
+def test_non_ego_dynamic_overlap_stays_unknown_with_ego_actor_id():
+    # A third-party dynamic actor overlapping the cell is still conservative
+    # UNKNOWN even when the ego actor id is supplied.
+    floor = FakeEnvironmentObject(
+        "floor", "floor", FakeBox(0.0, 0.0, 5.7955, 60.0, 10.0, 0.0055)
+    )
+    ego = FakeActor(500, 20.0, 0.0)
+    other = FakeActor(501, 0.0, 0.0)
+    world = FakeWorld(objects=(floor,), actors=(ego, other))
+    _, result = _capture([_cell(0, 0)], world=world, ego_actor_id=500)
+    record = _find(result.cells, 0, 0)
+    assert record["dynamic_ego_overlap"] is False
+    assert record["dynamic_non_ego_overlap_ids"] == ["501"]
+    assert record["final_status"] == CLASS_UNKNOWN

@@ -17,7 +17,13 @@ stage only claims ``ENTRY_COMPLETED``; it does not run a parking verdict.
 from __future__ import annotations
 
 import math
+from datetime import datetime
+from typing import Any, Optional
 
+from vln.carla.entry_reachability import (
+    EVIDENCE_MODE_LIVE,
+    SteeringEvidenceExpectation,
+)
 from vln.carla.entry_route import build_segments, route_geometry_audit, validate_entry_route
 from vln.carla.parking_control import build_forward_right_arc
 from vln.carla.parking_verdict import (
@@ -32,6 +38,7 @@ from vln.carla.parking_verdict import (
 from vln.carla.route_control import cumulative_lengths
 from vln.carla.underground_carpark_parking import (
     BAY11_ARC_POINTS,
+    BAY11_ARC_START_XY,
     BAY11_SLOT_XY,
     BAY11_TURN_NODE_ID,
     PARKING_ARC_RADIUS_M,
@@ -50,10 +57,16 @@ from vln.parking.entry import (
 
 __all__ = [
     "ENTRY_ROUTE_BUILDERS",
+    "ENTRY_ROUTE_SELECTORS",
     "bay03_entry_route",
     "bay11_entry_route",
     "build_bay03_entry_route",
+    "build_bay03_entry_route_selected",
     "build_bay11_entry_route",
+    "build_bay11_entry_route_selected",
+    "build_east11_entry_route",
+    "build_east11_entry_route_selected",
+    "select_profile_entry_route",
 ]
 
 
@@ -279,9 +292,334 @@ def bay11_entry_route(
     return route, audit
 
 
+def build_east11_entry_route(
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+    tolerances: EntryTolerances | None = None,
+    budget: EntryBudget | None = None,
+) -> tuple[EntryRoute, dict]:
+    """Descriptor-driven Entry route for the measured east11 target."""
+
+    from vln.carla.parking_target_descriptor import require_target_descriptor
+    from vln.carla.target_profile_factories import build_descriptor_entry_route
+
+    return build_descriptor_entry_route(
+        require_target_descriptor("east11"),
+        task_id=task_id,
+        actual_pose=actual_pose,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+    )
+
+
 #: Production Entry-route builders keyed by the bound target identity. An
 #: absent identity is reported as unsupported instead of being substituted.
+#:
+#: These are the fixed, previously validated profile routes. They are kept for
+#: joint-candidate/approach evidence, which evaluates the profile route at the
+#: alignment reference pose. The Alignment -> Entry production path uses
+#: :data:`ENTRY_ROUTE_SELECTORS` below.
 ENTRY_ROUTE_BUILDERS = {
     (BAY03_ID, PARKING_SLOT_NODE_ID): build_bay03_entry_route,
     (BAY11_ID, BAY11_SLOT_NODE_ID): build_bay11_entry_route,
+    ("east11", "east11_slot"): build_east11_entry_route,
 }
+
+
+def _selected_entry_route(
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    fixed_route,
+    fixed_audit: dict,
+    entry_xy,
+    slot_pose,
+    bay_polygon,
+    alignment_target_factory,
+    obstacle_points=(),
+    tolerances=None,
+    budget=None,
+    recover_from_rejection: bool = False,
+    recovery_evidence_mode: str = EVIDENCE_MODE_LIVE,
+    recovery_evidence_now_utc: Optional[datetime] = None,
+    recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    recovery_closed_loop_evidence: Any = None,
+    include_alignment_replan: bool = True,
+):
+    """Return the selected validated Entry route, or the rejected profile.
+
+    The fixed profile route is candidate zero inside the planner; when it is
+    feasible the returned route is byte-identical to today's production route.
+    When it is not, a scene-derived candidate is selected. If nothing is
+    feasible, the profile route is returned with ``ok=False`` and the real
+    candidate rejection reasons for the caller's SAFE_STOP.
+    """
+
+    # Lazy import keeps the fixed profile builders importable without pulling
+    # the scene maneuver / north-W6 connector graph into every caller (that
+    # graph transitively imports this module).
+    from vln.carla.entry_maneuvers import (
+        ENTRY_SELECTION_SELECTED,
+        select_entry_route,
+    )
+
+    tolerances = tolerances or EntryTolerances()
+    budget = budget or EntryBudget()
+    obstacles = tuple(
+        (float(point[0]), float(point[1])) for point in obstacle_points
+    )
+    alignment_target = alignment_target_factory(
+        task_id=task_id, obstacle_points=obstacles
+    )
+    selection = select_entry_route(
+        task_id=task_id,
+        start_pose=actual_pose,
+        production_route=fixed_route,
+        entry_xy=entry_xy,
+        target_pose=slot_pose[:2],
+        target_heading_rad=float(slot_pose[2]),
+        bay_polygon=bay_polygon,
+        footprint=PARKING_FOOTPRINT,
+        obstacle_points=obstacles,
+        tolerances=tolerances,
+        budget=budget,
+        alignment_target=alignment_target,
+        recover_from_rejection=bool(recover_from_rejection),
+        recovery_evidence_mode=recovery_evidence_mode,
+        recovery_evidence_now_utc=recovery_evidence_now_utc,
+        recovery_evidence_expectation=recovery_evidence_expectation,
+        recovery_closed_loop_evidence=recovery_closed_loop_evidence,
+        include_alignment_replan=bool(include_alignment_replan),
+    )
+    selection_metadata = selection.to_metadata()
+    if selection.status == ENTRY_SELECTION_SELECTED and selection.selected is not None:
+        audit = dict(selection.selected.audit)
+        audit["candidate_selection"] = selection_metadata
+        # Carry the actuator/closed-loop verdict with the selected route so a
+        # downstream READY_FOR_EXECUTION check cannot silently drop it.
+        audit["execution_ready"] = bool(selection.execution_ready)
+        audit["reachability"] = selection.selected_reachability
+        if not selection.execution_ready:
+            audit["execution_reasons"] = list(
+                (selection.selected_reachability or {}).get("reasons") or ()
+            )
+        return selection.selected.route, audit
+    audit = dict(fixed_audit)
+    reasons = list(fixed_audit.get("reasons") or ())
+    reasons.extend(selection.reasons)
+    audit["ok"] = False
+    audit["reasons"] = list(dict.fromkeys(reasons))
+    audit["candidate_selection"] = selection_metadata
+    audit["execution_ready"] = False
+    audit["reachability"] = selection.selected_reachability
+    return fixed_route, audit
+
+
+def build_east11_entry_route_selected(
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+    tolerances: EntryTolerances | None = None,
+    budget: EntryBudget | None = None,
+    recover_from_rejection: bool = False,
+    recovery_evidence_mode: str = EVIDENCE_MODE_LIVE,
+    recovery_evidence_now_utc: Optional[datetime] = None,
+    recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    recovery_closed_loop_evidence: Any = None,
+    include_alignment_replan: bool = True,
+) -> tuple[EntryRoute, dict]:
+    """Descriptor-driven selected Entry route for the measured east11 target."""
+
+    from vln.carla.parking_target_descriptor import require_target_descriptor
+    from vln.carla.target_profile_factories import (
+        build_descriptor_alignment_target,
+    )
+
+    descriptor = require_target_descriptor("east11")
+    fixed_route, fixed_audit = build_east11_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+    )
+
+    def alignment_target_factory(**kwargs):
+        return build_descriptor_alignment_target(descriptor, **kwargs)
+
+    return _selected_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        fixed_route=fixed_route,
+        fixed_audit=fixed_audit,
+        entry_xy=descriptor.entry_reference.entry_xy,
+        slot_pose=descriptor.entry_reference.target_pose,
+        bay_polygon=descriptor.bay_geometry.slot_polygon,
+        alignment_target_factory=alignment_target_factory,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+        recover_from_rejection=bool(recover_from_rejection),
+        recovery_evidence_mode=recovery_evidence_mode,
+        recovery_evidence_now_utc=recovery_evidence_now_utc,
+        recovery_evidence_expectation=recovery_evidence_expectation,
+        recovery_closed_loop_evidence=recovery_closed_loop_evidence,
+        include_alignment_replan=bool(include_alignment_replan),
+    )
+
+
+def build_bay03_entry_route_selected(
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+    tolerances: EntryTolerances | None = None,
+    budget: EntryBudget | None = None,
+    recover_from_rejection: bool = False,
+    recovery_evidence_mode: str = EVIDENCE_MODE_LIVE,
+    recovery_evidence_now_utc: Optional[datetime] = None,
+    recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    recovery_closed_loop_evidence: Any = None,
+    include_alignment_replan: bool = True,
+) -> tuple[EntryRoute, dict]:
+    """Selected production Entry route for the bay-03 bound target."""
+
+    from vln.carla.alignment_scene import bay03_alignment_target
+
+    fixed_route, fixed_audit = build_bay03_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+    )
+    return _selected_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        fixed_route=fixed_route,
+        fixed_audit=fixed_audit,
+        entry_xy=PARKING_ENTRY_XY,
+        slot_pose=(*PARKING_SLOT_XY, PARKING_SLOT_HEADING_RAD),
+        bay_polygon=tuple(BAY03_POLYGON),
+        alignment_target_factory=bay03_alignment_target,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+        recover_from_rejection=bool(recover_from_rejection),
+        recovery_evidence_mode=recovery_evidence_mode,
+        recovery_evidence_now_utc=recovery_evidence_now_utc,
+        recovery_evidence_expectation=recovery_evidence_expectation,
+        recovery_closed_loop_evidence=recovery_closed_loop_evidence,
+        include_alignment_replan=bool(include_alignment_replan),
+    )
+
+
+def build_bay11_entry_route_selected(
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+    tolerances: EntryTolerances | None = None,
+    budget: EntryBudget | None = None,
+    recover_from_rejection: bool = False,
+    recovery_evidence_mode: str = EVIDENCE_MODE_LIVE,
+    recovery_evidence_now_utc: Optional[datetime] = None,
+    recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    recovery_closed_loop_evidence: Any = None,
+    include_alignment_replan: bool = True,
+) -> tuple[EntryRoute, dict]:
+    """Selected production Entry route for the bay-11 bound target."""
+
+    from vln.carla.alignment_scene import bay11_alignment_target
+
+    fixed_route, fixed_audit = build_bay11_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+    )
+    return _selected_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        fixed_route=fixed_route,
+        fixed_audit=fixed_audit,
+        entry_xy=BAY11_ARC_START_XY,
+        slot_pose=(*BAY11_SLOT_XY, PARKING_SLOT_HEADING_RAD),
+        bay_polygon=tuple(BAY11_POLYGON),
+        alignment_target_factory=bay11_alignment_target,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+        recover_from_rejection=bool(recover_from_rejection),
+        recovery_evidence_mode=recovery_evidence_mode,
+        recovery_evidence_now_utc=recovery_evidence_now_utc,
+        recovery_evidence_expectation=recovery_evidence_expectation,
+        recovery_closed_loop_evidence=recovery_closed_loop_evidence,
+        include_alignment_replan=bool(include_alignment_replan),
+    )
+
+
+#: Production Entry-route *selectors* used by the Alignment feasibility check
+#: and the Entry stage. Same callable signature as the fixed builders above.
+ENTRY_ROUTE_SELECTORS = {
+    (BAY03_ID, PARKING_SLOT_NODE_ID): build_bay03_entry_route_selected,
+    (BAY11_ID, BAY11_SLOT_NODE_ID): build_bay11_entry_route_selected,
+    ("east11", "east11_slot"): build_east11_entry_route_selected,
+}
+
+
+def select_profile_entry_route(
+    profile,
+    *,
+    task_id: str,
+    actual_pose: tuple[float, float, float],
+    obstacle_points: tuple[tuple[float, float], ...] = (),
+    tolerances: EntryTolerances | None = None,
+    budget: EntryBudget | None = None,
+    recover_from_rejection: bool = False,
+    recovery_evidence_mode: str = EVIDENCE_MODE_LIVE,
+    recovery_evidence_now_utc: Optional[datetime] = None,
+    recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    recovery_closed_loop_evidence: Any = None,
+    include_alignment_replan: bool = True,
+) -> tuple[EntryRoute, dict]:
+    """Selected production Entry route for a resolved target profile.
+
+    The profile's validated fixed route is candidate zero; an alternate is
+    returned only when the fixed route fails the production audit. This keeps
+    ``PARKING_TARGET_PROFILES.entry_route`` as the measured profile factory
+    while giving the Entry stage the same selection the Alignment feasibility
+    check sees.
+    """
+
+    fixed_route, fixed_audit = profile.entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+    )
+    return _selected_entry_route(
+        task_id=task_id,
+        actual_pose=actual_pose,
+        fixed_route=fixed_route,
+        fixed_audit=fixed_audit,
+        entry_xy=profile.entry_xy,
+        slot_pose=profile.slot_pose,
+        bay_polygon=profile.bay_polygon,
+        alignment_target_factory=profile.alignment_target,
+        obstacle_points=obstacle_points,
+        tolerances=tolerances,
+        budget=budget,
+        recover_from_rejection=bool(recover_from_rejection),
+        recovery_evidence_mode=recovery_evidence_mode,
+        recovery_evidence_now_utc=recovery_evidence_now_utc,
+        recovery_evidence_expectation=recovery_evidence_expectation,
+        recovery_closed_loop_evidence=recovery_closed_loop_evidence,
+        include_alignment_replan=bool(include_alignment_replan),
+    )
