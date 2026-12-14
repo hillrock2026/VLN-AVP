@@ -95,7 +95,10 @@ from vln.carla.alignment_route import (  # noqa: E402
 )
 from vln.carla.target_profiles import require_target_profile  # noqa: E402
 from vln.carla.goal import GoalSpec, evaluate_goal  # noqa: E402
-from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
+from vln.carla.kernel_bridge import (  # noqa: E402
+    CarlaExecutionBridge,
+    KernelBridgeError,
+)
 from vln.carla.authorization import (  # noqa: E402
     load_authorization_config_from_env,
     optional_authorization_config_from_env,
@@ -225,6 +228,10 @@ ALIGNMENT_CONTROLLER_PARAMETERS = {
     "source": "vln.carla.alignment_control constants",
 }
 STOP_SPEED_MPS = 0.05
+# Wall-clock guard for one reposition controller loop. It is checked between
+# synchronous CARLA calls; it cannot interrupt a CARLA RPC that is itself
+# blocked inside session.tick() / ego.get_transform() / apply_control().
+REPOSITION_WALL_CLOCK_LIMIT_S = 300.0
 DEFAULT_KERNEL_HOST = (
     "/home/gaosong/workspace/Agentic_Program/m1-vln-carla-02-build/kernel_host"
 )
@@ -294,6 +301,32 @@ def _telemetry_abort_stop(
         "stop_confirmation_source": confirmation_source,
         "telemetry_health": health,
     }
+
+
+def _note_bridge_host_response(
+    bridge,
+    request_id: str,
+    *,
+    ok: bool,
+    error: str | None = None,
+) -> dict | None:
+    note = getattr(bridge, "note_host_response", None)
+    if not callable(note):
+        return None
+    try:
+        return note(request_id, ok=ok, error=error)
+    except Exception:  # noqa: BLE001 - compatibility with test doubles
+        return None
+
+
+def _bridge_execution_state(bridge, request_id: str | None) -> dict | None:
+    getter = getattr(bridge, "get_execution_state", None)
+    if not callable(getter):
+        return None
+    try:
+        return getter(request_id)
+    except Exception:  # noqa: BLE001 - compatibility with test doubles
+        return None
 
 
 def _state(session, ego) -> dict:
@@ -980,6 +1013,53 @@ def _run_round_via_kernel(
         response = host_client.send(request)
         if response.context_revision is not None:
             CONTEXT_REVISION = response.context_revision
+        response_ok = bool(getattr(response, "ok", True))
+        response_error = None
+        if not response_ok:
+            error_object = getattr(response, "error", None)
+            response_error = (
+                json.dumps(
+                    error_object,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    default=str,
+                )
+                if isinstance(error_object, Mapping)
+                else str(error_object or "host_error_response")
+            )
+        _note_bridge_host_response(
+            bridge,
+            request_id,
+            ok=response_ok,
+            error=response_error,
+        )
+        execution_state = _bridge_execution_state(bridge, request_id)
+        if isinstance(execution_state, Mapping) and execution_state.get(
+            "unresolved"
+        ):
+            kernel_record.update(
+                {
+                    "request_ok": False,
+                    "error": "path_acquisition_execution_unresolved:"
+                    + str(
+                        execution_state.get("host_failure")
+                        or execution_state.get("classification")
+                        or "handler_active"
+                    ),
+                    "execution_unresolved": True,
+                    "execution_state": execution_state,
+                    "execution_status": getattr(
+                        response, "execution_status", None
+                    ),
+                    "wall_seconds": round(time.monotonic() - started, 3),
+                }
+            )
+            return {
+                "ok": False,
+                "unresolved": True,
+                "error": kernel_record["error"],
+                "kernel": kernel_record,
+            }
         transaction = bridge.get_transaction(request_id)
         error, output = nav01e._validate_kernel_correlation(
             response, request, intent, transaction
@@ -1013,16 +1093,36 @@ def _run_round_via_kernel(
             "kernel": kernel_record,
         }
     except Exception as error:
+        transport_error = f"{type(error).__name__}: {error}"
+        _note_bridge_host_response(
+            bridge,
+            request_id,
+            ok=False,
+            error=f"kernel_transport:{transport_error}",
+        )
+        execution_state = _bridge_execution_state(bridge, request_id)
+        unresolved = bool(
+            isinstance(execution_state, Mapping)
+            and execution_state.get("unresolved")
+        )
+        error_text = (
+            f"path_acquisition_execution_unresolved:{transport_error}"
+            if unresolved
+            else transport_error
+        )
         kernel_record.update(
             {
                 "request_ok": False,
-                "error": f"{type(error).__name__}: {error}",
+                "error": error_text,
+                "execution_unresolved": unresolved,
+                "execution_state": execution_state,
                 "traceback": traceback.format_exc(),
             }
         )
         return {
             "ok": False,
-            "error": f"{type(error).__name__}: {error}",
+            "unresolved": unresolved,
+            "error": error_text,
             "kernel": kernel_record,
         }
 
@@ -1774,14 +1874,18 @@ def execute_reposition_plan(
         state: dict | None = None,
         recoverable: bool = False,
         pending_evidence: bool = False,
+        unresolved: bool = False,
     ) -> dict:
+        unresolved = bool(unresolved or failure_class == "execution_unresolved")
         record["reason"] = reason
         record["failure_class"] = failure_class
+        record["unresolved"] = unresolved
         record["total_moved_m"] = round(total_moved, 4)
         return {
             "ok": False,
             "recoverable": bool(recoverable),
             "pending_evidence": bool(pending_evidence),
+            "unresolved": unresolved,
             "failure_class": failure_class,
             "reason": reason,
             "record": record,
@@ -1858,7 +1962,15 @@ def execute_reposition_plan(
 
     attempt_index = 0
     last_phase_post_state: dict | None = None
-    bridge.set_handler(_handle)
+    try:
+        bridge.set_handler(_handle)
+    except KernelBridgeError as error:
+        return _failure(
+            f"path_acquisition_execution_unresolved:set_handler:{error}",
+            failure_class="execution_unresolved",
+            active_phases=phases,
+            unresolved=True,
+        )
     while True:
         restart_with_new_plan = False
         for phase in phases:
@@ -1893,51 +2005,135 @@ def execute_reposition_plan(
                     "slot_node_id": target.slot_node_id,
                 },
             )
-            bridge.register_permit(
-                request_id=request_id,
-                intent_id=intent.intent_id,
-                target=intent.target.to_object(),
-                payload=intent.to_payload(),
-                context={
-                    "phase": phase,
-                    "attempt_index": attempt_index,
-                    "baseline_collisions": len(collision_events),
-                    "collision_events": collision_events,
-                    "pre_state": pre_phase,
-                    "terminal_position_tolerance_m": (
-                        terminal_position_tolerance_m
-                        if phase.phase_index == phases[-1].phase_index
-                        else None
-                    ),
-                    "terminal_heading_tolerance_deg": (
-                        terminal_heading_tolerance_deg
-                        if phase.phase_index == phases[-1].phase_index
-                        else None
-                    ),
-                    "terminal_heading_rad": (
-                        float(target.reference_heading_rad)
-                        if phase.phase_index == phases[-1].phase_index
-                        else (
-                            float(phase.end_pose[2])
-                            if phase.direction == "FORWARD"
+            try:
+                bridge.register_permit(
+                    request_id=request_id,
+                    intent_id=intent.intent_id,
+                    target=intent.target.to_object(),
+                    payload=intent.to_payload(),
+                    context={
+                        "phase": phase,
+                        "attempt_index": attempt_index,
+                        "baseline_collisions": len(collision_events),
+                        "collision_events": collision_events,
+                        "pre_state": pre_phase,
+                        "terminal_position_tolerance_m": (
+                            terminal_position_tolerance_m
+                            if phase.phase_index == phases[-1].phase_index
                             else None
-                        )
+                        ),
+                        "terminal_heading_tolerance_deg": (
+                            terminal_heading_tolerance_deg
+                            if phase.phase_index == phases[-1].phase_index
+                            else None
+                        ),
+                        "terminal_heading_rad": (
+                            float(target.reference_heading_rad)
+                            if phase.phase_index == phases[-1].phase_index
+                            else (
+                                float(phase.end_pose[2])
+                                if phase.direction == "FORWARD"
+                                else None
+                            )
+                        ),
+                    },
+                )
+            except KernelBridgeError as error:
+                unresolved = "unresolved" in str(error)
+                return _failure(
+                    f"path_acquisition_permit_refused:{error}",
+                    failure_class=(
+                        "execution_unresolved" if unresolved else "permit"
                     ),
-                },
-            )
+                    active_phases=phases,
+                    unresolved=unresolved,
+                )
             started = time.monotonic()
             try:
                 response = host_client.send(request)
             except Exception as error:  # noqa: BLE001
                 bridge.revoke_permit(request_id)
+                transport_error = f"{type(error).__name__}:{error}"
+                _note_bridge_host_response(
+                    bridge,
+                    request_id,
+                    ok=False,
+                    error=f"kernel_transport:{transport_error}",
+                )
+                execution_state = _bridge_execution_state(bridge, request_id)
+                if isinstance(execution_state, Mapping) and execution_state.get(
+                    "unresolved"
+                ):
+                    record["last_execution_state"] = execution_state
+                    return _failure(
+                        "path_acquisition_execution_unresolved:"
+                        f"kernel_transport:{transport_error}",
+                        failure_class="execution_unresolved",
+                        active_phases=phases,
+                        unresolved=True,
+                    )
                 return _failure(
                     f"path_acquisition_kernel_transport:"
-                    f"{type(error).__name__}:{error}",
+                    f"{transport_error}",
                     failure_class="kernel_transport",
                     active_phases=phases,
                 )
             if response.context_revision is not None:
                 CONTEXT_REVISION = response.context_revision
+            response_ok = bool(getattr(response, "ok", True))
+            response_error = None
+            if not response_ok:
+                error_object = getattr(response, "error", None)
+                response_error = (
+                    json.dumps(
+                        error_object,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        default=str,
+                    )
+                    if isinstance(error_object, Mapping)
+                    else str(error_object or "host_error_response")
+                )
+            _note_bridge_host_response(
+                bridge,
+                request_id,
+                ok=response_ok,
+                error=response_error,
+            )
+            execution_state = _bridge_execution_state(bridge, request_id)
+            if isinstance(execution_state, Mapping) and execution_state.get(
+                "unresolved"
+            ):
+                record["last_execution_state"] = execution_state
+                record["attempts"].append(
+                    {
+                        "phase_index": phase.phase_index,
+                        "direction": phase.direction,
+                        "request_id": request_id,
+                        "intent_id": intent.intent_id,
+                        "kernel_error": "execution_unresolved",
+                        "execution_status": getattr(
+                            response, "execution_status", None
+                        ),
+                        "output": None,
+                        "transaction": bridge.get_transaction(request_id),
+                        "wall_seconds": round(time.monotonic() - started, 3),
+                        "phase_success": False,
+                        "execution_unresolved": True,
+                        "execution_state": execution_state,
+                    }
+                )
+                return _failure(
+                    "path_acquisition_execution_unresolved:"
+                    + str(
+                        execution_state.get("host_failure")
+                        or execution_state.get("classification")
+                        or "handler_active"
+                    ),
+                    failure_class="execution_unresolved",
+                    active_phases=phases,
+                    unresolved=True,
+                )
             transaction = bridge.get_transaction(request_id)
             error, output = nav01e._validate_kernel_correlation(
                 response, request, intent, transaction
@@ -2285,9 +2481,17 @@ def _drive_reposition_phase(
     terminal_position_tolerance_m: float | None = None,
     terminal_heading_tolerance_deg: float | None = None,
     telemetry_context: Mapping[str, Any] | None = None,
+    max_wall_s: float | None = None,
 ) -> dict:
     pre = _state(session, ego)
     started_utc = datetime.now(timezone.utc).isoformat()
+    wall_limit_s = (
+        REPOSITION_WALL_CLOCK_LIMIT_S
+        if max_wall_s is None
+        else float(max_wall_s)
+    )
+    if wall_limit_s <= 0.0:
+        raise ValueError("max_wall_s must be positive")
     points = list(phase.points)
     cumulative = list(cumulative_lengths(points))
     control_length = float(cumulative[-1]) if cumulative else phase.length_m
@@ -2337,6 +2541,7 @@ def _drive_reposition_phase(
     stop_reason = "step_limit"
     safety_stop = False
     last_s = 0.0
+    wall_clock_limit_reached = False
     max_steps = int(round(40.0 / FIXED_DT)) + 100
 
     def _planned_path_frame(s_value: float):
@@ -2356,6 +2561,14 @@ def _drive_reposition_phase(
 
     try:
         for step in range(max_steps):
+            # Wall-clock protection is evaluated between synchronous CARLA
+            # calls; a blocked CARLA RPC inside tick/get_transform cannot be
+            # interrupted by this loop.
+            if time.monotonic() - started >= wall_limit_s:
+                stop_reason = "wall_clock_limit"
+                wall_clock_limit_reached = True
+                safety_stop = True
+                break
             current = _state(session, ego)
             s, px, py, cross = project_to_path(
                 points, cumulative, current["x"], current["y"], last_s,
@@ -2543,19 +2756,38 @@ def _drive_reposition_phase(
     except Exception as error:  # noqa: BLE001 - fail closed
         stop_reason = f"control_error:{type(error).__name__}:{error}"
         safety_stop = True
-    finally:
-        try:
-            session.brake_to_stop(ego, max_ticks=100)
-        except Exception:
-            pass
-    post = _state(session, ego)
+    brake_error: str | None = None
+    brake_attempted = False
+    try:
+        brake_attempted = True
+        session.brake_to_stop(ego, max_ticks=100)
+    except Exception as error:  # noqa: BLE001 - preserve and fail closed
+        brake_error = f"{type(error).__name__}: {error}"
+        safety_stop = True
+        if not stop_reason.startswith("control_error"):
+            stop_reason = f"brake_error:{brake_error}"
+    post_state_error: str | None = None
+    try:
+        post = _state(session, ego)
+    except Exception as error:  # noqa: BLE001 - never fabricate state
+        post_state_error = f"{type(error).__name__}: {error}"
+        post = None
+        safety_stop = True
+        if not stop_reason.startswith("control_error") and brake_error is None:
+            stop_reason = f"state_read_error:{post_state_error}"
     finished_utc = datetime.now(timezone.utc).isoformat()
-    stopped = post["speed"] < 0.05
-    endpoint_distance = math.hypot(
-        post["x"] - phase.end_pose[0], post["y"] - phase.end_pose[1]
+    stopped = bool(post is not None and post["speed"] < 0.05)
+    stop_verified = bool(post is not None and stopped)
+    endpoint_distance = (
+        math.hypot(
+            post["x"] - phase.end_pose[0], post["y"] - phase.end_pose[1]
+        )
+        if post is not None
+        else None
     )
     phase_success = bool(
-        not safety_stop
+        post is not None
+        and not safety_stop
         and stopped
         and stop_reason in ("phase_endpoint", "distance_limit")
         and endpoint_distance <= 0.35
@@ -2567,17 +2799,22 @@ def _drive_reposition_phase(
     # recovered from the measured pose. Collisions, footprint/boundary/obstacle
     # violations and control errors are never recoverable.
     terminal_miss = bool(
-        stopped
+        post is not None
+        and stopped
         and not safety_stop
         and collision_count == 0
         and stop_reason in ("phase_endpoint", "distance_limit", "heading_aligned")
         and endpoint_distance > 0.35
     )
     recoverable_deviation = bool(
-        stop_reason == "route_deviation" and collision_count == 0 and stopped
+        post is not None
+        and stop_reason == "route_deviation"
+        and collision_count == 0
+        and stopped
     )
     terminal_heading_miss = bool(
-        stopped
+        post is not None
+        and stopped
         and not safety_stop
         and collision_count == 0
         and terminal_heading_rad is not None
@@ -2589,7 +2826,9 @@ def _drive_reposition_phase(
         not phase_success
         and (terminal_miss or recoverable_deviation or terminal_heading_miss)
     )
-    if phase_success:
+    if post is None:
+        stop_class = "unknown_stop_state"
+    elif phase_success:
         stop_class = "success"
     elif recoverable:
         stop_class = "recoverable_tracking"
@@ -2608,34 +2847,60 @@ def _drive_reposition_phase(
         "safety_stop": safety_stop,
         "phase_success": phase_success,
         "stopped": stopped,
-        "endpoint_distance_m": round(endpoint_distance, 4),
+        "stop_verified": stop_verified,
+        "brake_attempted": brake_attempted,
+        "brake_error": brake_error,
+        "stop_state_error": post_state_error,
+        "wall_clock_limit_s": wall_limit_s,
+        "wall_clock_limit_reached": wall_clock_limit_reached,
+        "endpoint_distance_m": (
+            round(endpoint_distance, 4)
+            if endpoint_distance is not None
+            else None
+        ),
         "pre_state": {
             "x": pre["x"],
             "y": pre["y"],
             "yaw_rad": pre["yaw_rad"],
             "speed": pre["speed"],
         },
-        "post_state": {
-            "x": post["x"],
-            "y": post["y"],
-            "yaw_rad": post["yaw_rad"],
-            "speed": post["speed"],
-        },
+        "post_state": (
+            {
+                "x": post["x"],
+                "y": post["y"],
+                "yaw_rad": post["yaw_rad"],
+                "speed": post["speed"],
+            }
+            if post is not None
+            else None
+        ),
         "started_utc": started_utc,
         "finished_utc": finished_utc,
         "start_frame": pre.get("frame"),
-        "end_frame": post.get("frame"),
+        "end_frame": post.get("frame") if post is not None else None,
         "start_sim_time_s": pre.get("sim_time"),
-        "end_sim_time_s": post.get("sim_time"),
-        "heading_change_deg": round(
-            math.degrees(wrap_angle(post["yaw_rad"] - pre["yaw_rad"])), 4
+        "end_sim_time_s": post.get("sim_time") if post is not None else None,
+        "heading_change_deg": (
+            round(
+                math.degrees(wrap_angle(post["yaw_rad"] - pre["yaw_rad"])), 4
+            )
+            if post is not None
+            else None
         ),
-        "moved_m": round(
-            math.hypot(post["x"] - pre["x"], post["y"] - pre["y"]), 4
+        "moved_m": (
+            round(
+                math.hypot(post["x"] - pre["x"], post["y"] - pre["y"]), 4
+            )
+            if post is not None
+            else None
         ),
         "travelled_m": round(travelled, 4),
         "wall_seconds": round(time.monotonic() - started, 3),
-        "sim_seconds": round(post["sim_time"] - started_sim, 3),
+        "sim_seconds": (
+            round(post["sim_time"] - started_sim, 3)
+            if post is not None
+            else None
+        ),
         "collision_count": len(collision_events) - baseline_collisions,
         "records": records,
     }
@@ -4005,8 +4270,14 @@ def _execute_wide_reposition_recovery(
         )
     finally:
         # The corrective Alignment rounds submit their own permits and rely on
-        # the stage handler being installed.
-        bridge.set_handler(alignment_handler)
+        # the stage handler being installed. An unresolved execution forbids
+        # this replacement (bridge guard) and is recorded, not bypassed.
+        try:
+            bridge.set_handler(alignment_handler)
+        except Exception as error:  # noqa: BLE001 - preserve unresolved state
+            record["set_handler_refused"] = (
+                f"{type(error).__name__}: {error}"
+            )
 
     record["execution"] = execution.get("record")
     record["recoveries"] = list(execution.get("recoveries") or ())
@@ -4106,6 +4377,10 @@ def _execute_wide_reposition_recovery(
     if not execution.get("ok"):
         record["reason"] = str(execution.get("reason"))
         record["execution_failure_class"] = execution.get("failure_class")
+        record["execution_unresolved"] = bool(
+            execution.get("unresolved")
+            or execution.get("failure_class") == "execution_unresolved"
+        )
         record["execution_pending_evidence"] = bool(
             execution.get("pending_evidence")
         )
@@ -5164,6 +5439,21 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 ),
             )
 
+        def _verify_fresh_stop(_permit):
+            state = _state(session, ego)
+            tolerances = getattr(target, "tolerances", None)
+            stop_speed = float(
+                getattr(tolerances, "stop_speed_mps", STOP_SPEED_MPS)
+            )
+            return {
+                "stopped": bool(state["speed"] < stop_speed),
+                "speed_mps": state["speed"],
+                "x": state["x"],
+                "y": state["y"],
+                "frame": state.get("frame"),
+                "source": "fresh_carla_state_read",
+            }
+
         if provided_bridge is not None:
             bridge = provided_bridge
             bridge.set_handler(_handle_kernel_execution)
@@ -5178,6 +5468,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 request_timeout_s=180.0,
                 authorization_key=authorization_key,
                 authorization_key_id=authorization_key_id,
+                stop_verifier=_verify_fresh_stop,
             )
             bridge.start()
         if provided_host is not None:
@@ -5749,6 +6040,23 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                     f"host cleanup error: {type(error).__name__}: {error}",
                     file=sys.stderr,
                 )
+        unresolved_reason = None
+        if bridge is not None:
+            unresolved_getter = getattr(
+                bridge, "unresolved_execution_reason", None
+            )
+            if callable(unresolved_getter):
+                try:
+                    unresolved_reason = unresolved_getter()
+                except Exception as error:  # noqa: BLE001
+                    unresolved_reason = (
+                        "unresolved_state_query_failed:"
+                        f"{type(error).__name__}: {error}"
+                    )
+        if unresolved_reason is not None:
+            base["execution_unresolved"] = unresolved_reason
+            base["cleanup_skipped_unresolved"] = True
+            _write_json(out_dir / "result.json", base)
         if bridge is not None and not keep_runtime:
             try:
                 bridge.close()
@@ -5758,26 +6066,33 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                     file=sys.stderr,
                 )
         if session is not None and not keep_runtime:
-            try:
-                cleanup = cleanup_session(
-                    session.world, session.actors, session.original
-                )
-                session.actors = []
-                base["cleanup"] = {
-                    "destroy_errors": cleanup["destroy_errors"],
-                    "leftover_vln_actors": cleanup["leftover_vln_actors"],
-                }
-                base["settings"] = {
-                    "before": session.original,
-                    "after": cleanup["settings_after"],
-                    "restored": cleanup["settings_restored"],
-                }
-                _write_json(out_dir / "result.json", base)
-            except Exception as error:
+            if unresolved_reason is not None:
                 print(
-                    f"cleanup error: {type(error).__name__}: {error}",
+                    "cleanup skipped while execution unresolved: "
+                    f"{unresolved_reason}",
                     file=sys.stderr,
                 )
+            else:
+                try:
+                    cleanup = cleanup_session(
+                        session.world, session.actors, session.original
+                    )
+                    session.actors = []
+                    base["cleanup"] = {
+                        "destroy_errors": cleanup["destroy_errors"],
+                        "leftover_vln_actors": cleanup["leftover_vln_actors"],
+                    }
+                    base["settings"] = {
+                        "before": session.original,
+                        "after": cleanup["settings_after"],
+                        "restored": cleanup["settings_restored"],
+                    }
+                    _write_json(out_dir / "result.json", base)
+                except Exception as error:
+                    print(
+                        f"cleanup error: {type(error).__name__}: {error}",
+                        file=sys.stderr,
+                    )
         try:
             log_payload = {
                 "started_utc": started,

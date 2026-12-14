@@ -342,6 +342,20 @@ def _state(session, ego) -> dict:
     return entry04._state(session, ego)
 
 
+def _bridge_unresolved_reason(bridge) -> str | None:
+    if bridge is None:
+        return None
+    getter = getattr(bridge, "unresolved_execution_reason", None)
+    if not callable(getter):
+        return None
+    try:
+        return getter()
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return (
+            f"unresolved_state_query_failed:{type(error).__name__}: {error}"
+        )
+
+
 def _load_obstacles(path: Path) -> tuple[tuple[float, float], ...]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -3870,6 +3884,17 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "segment_success": False,
             }
 
+        def _verify_fresh_stop(_permit):
+            state = _state(session, ego)
+            return {
+                "stopped": bool(state["speed"] < entry04.STOP_SPEED_MPS),
+                "speed_mps": state["speed"],
+                "x": state["x"],
+                "y": state["y"],
+                "frame": state.get("frame"),
+                "source": "fresh_carla_state_read",
+            }
+
         with span("carla.execution_bridge.start") as item:
             if experiment_spec is not None:
                 authorization_key, authorization_key_id = (
@@ -3884,9 +3909,12 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     _no_stage,
                     authorization_key=authorization_key,
                     authorization_key_id=authorization_key_id,
+                    stop_verifier=_verify_fresh_stop,
                 )
             else:
-                bridge = CarlaExecutionBridge(_no_stage)
+                bridge = CarlaExecutionBridge(
+                    _no_stage, stop_verifier=_verify_fresh_stop
+                )
             bridge.start()
             item.set(endpoint=bridge.endpoint)
         host_env = {
@@ -5313,13 +5341,21 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             result["error"] = f"{type(error).__name__}: {error}"
             result["traceback"] = traceback.format_exc()
         if not entry_started:
+            unresolved_reason = _bridge_unresolved_reason(bridge)
+            if unresolved_reason is not None:
+                result["execution_unresolved"] = unresolved_reason
+                result["cleanup_skipped"] = {
+                    "reason": unresolved_reason
+                }
             try:
                 if bridge is not None:
                     bridge.close()
-            except Exception:
-                pass
+            except Exception as bridge_error:
+                result.setdefault("kernel_cleanup", {})[
+                    "execution_bridge_close_error"
+                ] = f"{type(bridge_error).__name__}: {bridge_error}"
             try:
-                if session is not None:
+                if session is not None and unresolved_reason is None:
                     cleanup = cleanup_session(
                         session.world, session.actors, session.original
                     )
@@ -5368,8 +5404,19 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         # The shared CARLA session outlives the individual stage processes.
         # Entry keeps a caller-owned ego for restaging; the orchestrator must
         # release this run's actors at the end or the next run is refused by
-        # the unchanged leftover gate.
-        if session is not None and not run_state.get("_actors_cleaned"):
+        # the unchanged leftover gate. Never destroy actors while a bridge
+        # handler is still unresolved.
+        unresolved_reason = _bridge_unresolved_reason(bridge)
+        if unresolved_reason is not None:
+            result["execution_unresolved"] = unresolved_reason
+            run_state["actor_cleanup"] = {
+                "skipped_unresolved_execution": unresolved_reason
+            }
+        if (
+            session is not None
+            and not run_state.get("_actors_cleaned")
+            and unresolved_reason is None
+        ):
             try:
                 actor_cleanup = cleanup_session(
                     session.world, session.actors, session.original

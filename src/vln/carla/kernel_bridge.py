@@ -76,6 +76,24 @@ class KernelBridgeError(Exception):
     """The bridge could not accept or complete one execution request."""
 
 
+@dataclass
+class _ExecutionLifecycle:
+    request_id: str
+    intent_id: str
+    handler_started: bool = False
+    handler_started_monotonic_ns: Optional[int] = None
+    handler_finished: bool = False
+    handler_finished_monotonic_ns: Optional[int] = None
+    handler_terminated: bool = False
+    handler_terminated_monotonic_ns: Optional[int] = None
+    handler_error: Optional[str] = None
+    stop_verified: Optional[bool] = None
+    stop_verification: Optional[dict] = None
+    host_failure: Optional[str] = None
+    host_unresolved: bool = False
+    resolved: bool = False
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -203,9 +221,14 @@ class CarlaExecutionBridge:
         request_timeout_s: float = REQUEST_TIMEOUT_S,
         authorization_key: Optional[bytes] = None,
         authorization_key_id: Optional[str] = None,
+        stop_verifier: Optional[
+            Callable[[ExecutionPermit], Mapping[str, Any]]
+        ] = None,
     ) -> None:
         if not callable(handler):
             raise TypeError("handler must be callable")
+        if stop_verifier is not None and not callable(stop_verifier):
+            raise TypeError("stop_verifier must be callable or None")
         if type(host) is not str or host.strip() == "":
             raise ValueError("host must be a non-blank str")
         if type(port) is not int or not 0 <= port <= 65535:
@@ -229,6 +252,7 @@ class CarlaExecutionBridge:
                 raise ValueError("authorization_key_id must be a non-blank str")
         self._authorization_key = authorization_key
         self._authorization_key_id = authorization_key_id
+        self._stop_verifier = stop_verifier
         self._host = host
         self._port = port
         self._request_timeout_s = float(request_timeout_s)
@@ -236,6 +260,8 @@ class CarlaExecutionBridge:
         self._permits: dict[str, ExecutionPermit] = {}
         self._transactions: list[dict] = []
         self._executing = False
+        self._execution: Optional[_ExecutionLifecycle] = None
+        self._execution_records: dict[str, _ExecutionLifecycle] = {}
         self._server: Optional[_BridgeServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -253,6 +279,11 @@ class CarlaExecutionBridge:
         if not callable(handler):
             raise TypeError("handler must be callable")
         with self._lock:
+            reason = self._unresolved_reason_locked()
+            if reason is not None:
+                raise KernelBridgeError(
+                    f"cannot change the bridge handler while {reason}"
+                )
             if self._executing:
                 raise KernelBridgeError(
                     "cannot change the bridge handler while executing"
@@ -288,6 +319,12 @@ class CarlaExecutionBridge:
         return self._token
 
     def close(self) -> None:
+        with self._lock:
+            reason = self._unresolved_reason_locked()
+        if reason is not None:
+            raise KernelBridgeError(
+                f"cannot close the bridge while {reason}"
+            )
         server = self._server
         if server is None:
             return
@@ -377,10 +414,178 @@ class CarlaExecutionBridge:
             expected_authorization=expected_authorization,
         )
         with self._lock:
+            reason = self._unresolved_reason_locked()
+            if reason is not None:
+                raise KernelBridgeError(
+                    f"cannot register a new permit while {reason}"
+                )
             if request_id in self._permits:
                 raise KernelBridgeError(f"permit already registered for {request_id!r}")
             self._permits[request_id] = permit
         return permit
+
+    def _unresolved_reason_locked(self) -> Optional[str]:
+        record = self._execution
+        if record is None:
+            return None
+        if not record.handler_terminated:
+            return (
+                f"execution unresolved: {record.request_id!r} "
+                "handler has not terminated"
+            )
+        if (
+            self._stop_verifier is not None
+            and record.stop_verified is not True
+        ):
+            return (
+                f"execution unresolved: {record.request_id!r} "
+                "stop verification not confirmed"
+            )
+        return None
+
+    def _snapshot_record_locked(
+        self, record: _ExecutionLifecycle
+    ) -> dict:
+        lifecycle_unresolved = (
+            record is self._execution
+            and self._unresolved_reason_locked() is not None
+        )
+        unresolved = bool(lifecycle_unresolved or record.host_unresolved)
+        if lifecycle_unresolved:
+            classification = "execution_unresolved"
+        elif record.host_unresolved:
+            classification = "host_failure_while_handler_active"
+        elif record.handler_terminated and (
+            self._stop_verifier is None or record.stop_verified is True
+        ):
+            classification = "terminal"
+        else:
+            classification = "unresolved"
+        stop_verification = record.stop_verification
+        if stop_verification is not None:
+            try:
+                stop_verification = json.loads(
+                    json.dumps(stop_verification)
+                )
+            except (TypeError, ValueError):
+                stop_verification = {"error": "non_json_stop_verification"}
+        return {
+            "request_id": record.request_id,
+            "intent_id": record.intent_id,
+            "handler_started": record.handler_started,
+            "handler_started_monotonic_ns": record.handler_started_monotonic_ns,
+            "handler_finished": record.handler_finished,
+            "handler_finished_monotonic_ns": record.handler_finished_monotonic_ns,
+            "handler_terminated": record.handler_terminated,
+            "handler_terminated_monotonic_ns": (
+                record.handler_terminated_monotonic_ns
+            ),
+            "handler_error": record.handler_error,
+            "stop_verified": record.stop_verified,
+            "stop_verification": stop_verification,
+            "host_failure": record.host_failure,
+            "host_unresolved": record.host_unresolved,
+            "lifecycle_unresolved": lifecycle_unresolved,
+            "unresolved": unresolved,
+            "classification": classification,
+        }
+
+    def unresolved_execution_reason(self) -> Optional[str]:
+        """Why lifecycle closure is currently blocked, or ``None``."""
+
+        with self._lock:
+            return self._unresolved_reason_locked()
+
+    @property
+    def execution_unresolved(self) -> bool:
+        return self.unresolved_execution_reason() is not None
+
+    def require_no_unresolved_execution(self, operation: str) -> None:
+        """Refuse *operation* while a handler/stop is still unresolved."""
+
+        reason = self.unresolved_execution_reason()
+        if reason is not None:
+            raise KernelBridgeError(
+                f"cannot {operation} while {reason}"
+            )
+
+    def get_execution_state(
+        self, request_id: Optional[str] = None
+    ) -> Optional[dict]:
+        with self._lock:
+            record = (
+                self._execution
+                if request_id is None
+                else self._execution_records.get(request_id)
+            )
+            if record is None:
+                return None
+            return self._snapshot_record_locked(record)
+
+    def note_host_response(
+        self,
+        request_id: str,
+        *,
+        ok: bool,
+        error: Optional[str] = None,
+    ) -> Optional[dict]:
+        """Record the Host-side outcome for a request without closing a live
+        handler.
+
+        A Host error while the handler has not terminated is classified as an
+        unresolved execution: the Host response is not proof that the handler
+        stopped touching the CARLA world.
+        """
+
+        if type(request_id) is not str or not request_id.strip():
+            return None
+        with self._lock:
+            record = self._execution_records.get(request_id)
+            if record is None:
+                return None
+            if not ok:
+                record.host_failure = error or "host_returned_error"
+                if not record.handler_terminated:
+                    record.host_unresolved = True
+                elif (
+                    self._stop_verifier is not None
+                    and record.stop_verified is not True
+                ):
+                    record.host_unresolved = True
+            return self._snapshot_record_locked(record)
+
+    def _run_stop_verification(
+        self, permit: ExecutionPermit
+    ) -> tuple[Optional[bool], Optional[dict]]:
+        if self._stop_verifier is None:
+            return None, {"configured": False, "ok": None, "stopped": None}
+        try:
+            raw = self._stop_verifier(permit)
+        except Exception as exc:  # noqa: BLE001 - fail closed
+            error = f"{type(exc).__name__}: {exc}"
+            return False, {"configured": True, "ok": False, "error": error}
+        if not isinstance(raw, Mapping):
+            return False, {
+                "configured": True,
+                "ok": False,
+                "error": "stop_verifier must return an object",
+            }
+        stopped = raw.get("stopped")
+        if type(stopped) is not bool:
+            payload = dict(raw)
+            payload.update(
+                {
+                    "configured": True,
+                    "ok": False,
+                    "error": "stop_verifier result.stopped must be a boolean",
+                }
+            )
+            return False, payload
+        payload = dict(raw)
+        payload["configured"] = True
+        payload["ok"] = True
+        payload["stopped"] = stopped
+        return stopped, payload
 
     def revoke_permit(self, request_id: str) -> None:
         with self._lock:
@@ -463,6 +668,13 @@ class CarlaExecutionBridge:
             "handler_started_monotonic_ns": None,
             "handler_finished": False,
             "handler_finished_monotonic_ns": None,
+            "handler_terminated": False,
+            "handler_terminated_monotonic_ns": None,
+            "stop_verified": None,
+            "stop_verification": None,
+            "execution_unresolved": False,
+            "execution_classification": None,
+            "host_failure": None,
             "finished_monotonic_ns": None,
             "timing_ms": None,
             "status": "rejected",
@@ -470,6 +682,7 @@ class CarlaExecutionBridge:
             "vehicle": None,
             "error": None,
         }
+        lifecycle: Optional[_ExecutionLifecycle] = None
         try:
             if len(raw) > MAX_REQUEST_BYTES:
                 raise KernelBridgeError("request exceeds the bridge size limit")
@@ -610,67 +823,118 @@ class CarlaExecutionBridge:
             base["authorized_monotonic_ns"] = authorized_ns
 
             with self._lock:
+                unresolved_reason = self._unresolved_reason_locked()
+                if unresolved_reason is not None:
+                    raise KernelBridgeError(
+                        f"previous execution unresolved: {unresolved_reason}"
+                    )
                 if self._executing:
                     raise KernelBridgeError("another execution is in progress")
                 self._executing = True
+                lifecycle = _ExecutionLifecycle(
+                    request_id=request_id, intent_id=intent_id
+                )
+                self._execution = lifecycle
+                self._execution_records[request_id] = lifecycle
+
+            base["handler_started"] = True
+            handler_started_ns = time.monotonic_ns()
+            base["handler_started_monotonic_ns"] = handler_started_ns
+            with self._lock:
+                lifecycle.handler_started = True
+                lifecycle.handler_started_monotonic_ns = handler_started_ns
+            _log(
+                "execution authorized "
+                f"request_id={request_id} intent_id={intent_id}"
+            )
+            execution_span = recorder.start_span(
+                "carla.execution",
+                session_id=None,
+                metadata={
+                    "request_id": request_id,
+                    "intent_id": intent_id,
+                    "capability_id": CAPABILITY_ID,
+                },
+            )
             try:
-                base["handler_started"] = True
-                handler_started_ns = time.monotonic_ns()
-                base["handler_started_monotonic_ns"] = handler_started_ns
-                _log(
-                    "execution authorized "
-                    f"request_id={request_id} intent_id={intent_id}"
-                )
-                execution_span = recorder.start_span(
-                    "carla.execution",
-                    session_id=None,
-                    metadata={
-                        "request_id": request_id,
-                        "intent_id": intent_id,
-                        "capability_id": CAPABILITY_ID,
-                    },
-                )
-                try:
-                    result = self._handler(permit)
-                except Exception as exc:
-                    execution_span.set(
-                        error=f"{type(exc).__name__}: {exc}"
-                    )
-                    execution_span.finish("error")
-                    raise
-                handler_finished_ns = time.monotonic_ns()
-                base["handler_finished"] = True
-                base["handler_finished_monotonic_ns"] = handler_finished_ns
-                if isinstance(result, Mapping):
-                    pre_state_raw = result.get("pre_state")
-                    post_state_raw = result.get("post_state")
-                    moved_raw = None
-                    if isinstance(pre_state_raw, Mapping) and isinstance(
-                        post_state_raw, Mapping
-                    ):
-                        try:
-                            moved_raw = math.hypot(
-                                float(post_state_raw["x"]) - float(pre_state_raw["x"]),
-                                float(post_state_raw["y"]) - float(pre_state_raw["y"]),
-                            )
-                        except (KeyError, TypeError, ValueError):
-                            moved_raw = None
-                    execution_span.set(
-                        status=result.get("status"),
-                        stopped=result.get("stopped"),
-                        stop_reason=result.get("stop_reason"),
-                        moved_m=moved_raw,
-                        wall_seconds=result.get("wall_seconds"),
-                        sim_seconds=result.get("sim_seconds"),
-                        collision_count=result.get("collision_count"),
-                        safety_stop=result.get("safety_stop"),
-                    )
-                execution_span.finish(
-                    "ok" if base["handler_finished"] else "incomplete"
-                )
-            finally:
+                result = self._handler(permit)
+            except Exception as exc:
+                error_text = f"{type(exc).__name__}: {exc}"
+                terminated_ns = time.monotonic_ns()
+                base["handler_terminated"] = True
+                base["handler_terminated_monotonic_ns"] = terminated_ns
                 with self._lock:
-                    self._executing = False
+                    lifecycle.handler_terminated = True
+                    lifecycle.handler_terminated_monotonic_ns = terminated_ns
+                    lifecycle.handler_error = error_text
+                execution_span.set(error=error_text)
+                stop_verified, stop_verification = self._run_stop_verification(
+                    permit
+                )
+                base["stop_verified"] = stop_verified
+                base["stop_verification"] = stop_verification
+                with self._lock:
+                    lifecycle.stop_verified = stop_verified
+                    lifecycle.stop_verification = stop_verification
+                execution_span.finish("error")
+                raise
+            handler_finished_ns = time.monotonic_ns()
+            base["handler_finished"] = True
+            base["handler_finished_monotonic_ns"] = handler_finished_ns
+            base["handler_terminated"] = True
+            base["handler_terminated_monotonic_ns"] = handler_finished_ns
+            with self._lock:
+                lifecycle.handler_finished = True
+                lifecycle.handler_finished_monotonic_ns = handler_finished_ns
+                lifecycle.handler_terminated = True
+                lifecycle.handler_terminated_monotonic_ns = handler_finished_ns
+            if isinstance(result, Mapping):
+                pre_state_raw = result.get("pre_state")
+                post_state_raw = result.get("post_state")
+                moved_raw = None
+                if isinstance(pre_state_raw, Mapping) and isinstance(
+                    post_state_raw, Mapping
+                ):
+                    try:
+                        moved_raw = math.hypot(
+                            float(post_state_raw["x"]) - float(pre_state_raw["x"]),
+                            float(post_state_raw["y"]) - float(pre_state_raw["y"]),
+                        )
+                    except (KeyError, TypeError, ValueError):
+                        moved_raw = None
+                execution_span.set(
+                    status=result.get("status"),
+                    stopped=result.get("stopped"),
+                    stop_reason=result.get("stop_reason"),
+                    moved_m=moved_raw,
+                    wall_seconds=result.get("wall_seconds"),
+                    sim_seconds=result.get("sim_seconds"),
+                    collision_count=result.get("collision_count"),
+                    safety_stop=result.get("safety_stop"),
+                )
+            stop_verified, stop_verification = self._run_stop_verification(
+                permit
+            )
+            base["stop_verified"] = stop_verified
+            base["stop_verification"] = stop_verification
+            with self._lock:
+                lifecycle.stop_verified = stop_verified
+                lifecycle.stop_verification = stop_verification
+            if self._stop_verifier is not None and stop_verified is not True:
+                stop_failure = str(
+                    (stop_verification or {}).get("error")
+                    or "vehicle not confirmed stopped"
+                )
+                execution_span.set(
+                    error=f"stop_verification_failed: {stop_failure}"
+                )
+                execution_span.finish("error")
+                raise KernelBridgeError(
+                    f"independent stop verification failed: {stop_failure}"
+                )
+            execution_span.finish(
+                "ok" if base["handler_finished"] else "incomplete"
+            )
 
             if not isinstance(result, Mapping):
                 raise KernelBridgeError("execution handler returned a non-object")
@@ -723,6 +987,7 @@ class CarlaExecutionBridge:
                 "stopped": stopped,
                 "stop_reason": stop_reason,
                 "moved_m": moved,
+                "stop_verified": base["stop_verified"],
             }
             for key in (
                 "target_node_id",
@@ -770,6 +1035,31 @@ class CarlaExecutionBridge:
                 "error": base["error"],
             }
         finally:
+            lifecycle_snapshot = None
+            with self._lock:
+                if lifecycle is not None:
+                    if (
+                        not lifecycle.handler_terminated
+                        and not lifecycle.handler_started
+                    ):
+                        lifecycle.handler_terminated = True
+                        lifecycle.handler_terminated_monotonic_ns = (
+                            time.monotonic_ns()
+                        )
+                    if self._execution is lifecycle:
+                        if self._unresolved_reason_locked() is None:
+                            lifecycle.resolved = True
+                            self._execution = None
+                    lifecycle_snapshot = self._snapshot_record_locked(
+                        lifecycle
+                    )
+                    self._executing = False
+            if lifecycle_snapshot is not None:
+                base["execution_unresolved"] = lifecycle_snapshot["unresolved"]
+                base["execution_classification"] = lifecycle_snapshot[
+                    "classification"
+                ]
+                base["host_failure"] = lifecycle_snapshot["host_failure"]
             finished_ns = time.monotonic_ns()
             base["finished_monotonic_ns"] = finished_ns
             timing = {"total": round((finished_ns - received_ns) / 1e6, 3)}
