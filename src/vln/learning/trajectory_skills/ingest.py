@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
 from .schema import (
+    SCHEMA_CANONICAL_EPISODE,
+    SCHEMA_CANONICAL_INDEX,
     SCHEMA_INGEST_INDEX,
     SCHEMA_TRAJECTORY_EPISODE,
     as_float,
@@ -182,9 +184,36 @@ def _direction_from_tx(
     return 1 if (dx * hx + dy * hy) / norm >= -0.2 else -1
 
 
+def _telemetry_payload(record: Mapping[str, Any]) -> Optional[dict]:
+    """Pass through the per-tick steering telemetry when it is present.
+
+    Older records do not have these keys; their normalisation is unchanged.
+    Blocks are copied verbatim (no interpolation or inferred frames).
+    """
+    blocks = {
+        "command_context": record.get("command_context"),
+        "command_interval": record.get("command_interval"),
+        "response_state": record.get("response_state"),
+        "control_state_readback": record.get("control_state_readback"),
+        "wheel_steer_raw": record.get("wheel_steer_raw"),
+    }
+    if not any(isinstance(value, Mapping) for value in blocks.values()):
+        return None
+    payload = {
+        "schema_version": (
+            record.get("telemetry_schema_version")
+            if isinstance(record.get("telemetry_schema_version"), str)
+            else None
+        )
+    }
+    for key, value in blocks.items():
+        payload[key] = dict(value) if isinstance(value, Mapping) else None
+    return payload
+
+
 def _normalize_sample(record: Mapping[str, Any]) -> dict:
     command = _command_payload(record.get("command"))
-    return {
+    sample = {
         "t": round_optional(record.get("t"), 6),
         "x": round_optional(record.get("x"), 6),
         "y": round_optional(record.get("y"), 6),
@@ -210,6 +239,10 @@ def _normalize_sample(record: Mapping[str, Any]) -> dict:
         ),
         "safety_min_hit_m": round_optional(record.get("safety_min_hit_m"), 6),
     }
+    telemetry = _telemetry_payload(record)
+    if telemetry is not None:
+        sample["telemetry"] = telemetry
+    return sample
 
 
 def _stage_trajectory(
@@ -937,3 +970,861 @@ def load_entry_samples(episode: Mapping[str, Any], output_dir: str | Path) -> tu
         return ()
     samples = payload.get("samples")
     return tuple(item for item in (samples or []) if isinstance(item, Mapping))
+
+
+# ---------------------------------------------------------------------------
+# CAP-LEARN-02-03: cross-episode canonical multi-behavior normalization
+#
+# This is an additive layer over the v1 ingest above. It reuses the same
+# archive readers and never starts CARLA, a Kernel session or a model. It turns
+# every production episode (including runs with *no* motion) into canonical
+# behavior segments, reconciling duplicate records and preserving each real
+# motion transaction, its outcome and its provenance.
+# ---------------------------------------------------------------------------
+
+CANONICAL_TRAJECTORY_SCHEMA = "vln.learning.behavior_trajectory.v1"
+
+BEHAVIOR_APPROACH = "APPROACH"
+BEHAVIOR_ALIGNMENT = "ALIGNMENT"
+BEHAVIOR_ENTRY = "ENTRY"
+BEHAVIOR_POSE_REFINEMENT = "POSE_REFINEMENT"
+BEHAVIOR_REOBSERVATION = "REOBSERVATION"
+BEHAVIOR_RECOVERY = "RECOVERY"
+BEHAVIOR_UNKNOWN = "UNKNOWN"
+BEHAVIOR_TYPES = (
+    BEHAVIOR_APPROACH,
+    BEHAVIOR_ALIGNMENT,
+    BEHAVIOR_ENTRY,
+    BEHAVIOR_POSE_REFINEMENT,
+    BEHAVIOR_REOBSERVATION,
+    BEHAVIOR_RECOVERY,
+    BEHAVIOR_UNKNOWN,
+)
+
+_STAGE_TO_BEHAVIOR = {
+    "approach": BEHAVIOR_APPROACH,
+    "alignment": BEHAVIOR_ALIGNMENT,
+    "entry": BEHAVIOR_ENTRY,
+    "refinement": BEHAVIOR_POSE_REFINEMENT,
+}
+_STAGE_TO_NODE = {
+    "approach": ("execute_approach", "vln.motion.approach"),
+    "alignment": ("align_vehicle", "vln.motion.alignment"),
+    "entry": ("enter_bay", "vln.motion.entry"),
+    "refinement": ("refine_pose", "vln.motion.refinement"),
+}
+#: Declared motion phase -> behavior. Used to cross-check the stage directory,
+#: never as the sole evidence (phase can be missing or reused).
+_PHASE_TO_BEHAVIOR = {
+    "ARC_ENTRY": BEHAVIOR_ENTRY,
+    "FINAL_STRAIGHT": BEHAVIOR_ENTRY,
+    "ENTRY": BEHAVIOR_ENTRY,
+    "ROUTE_FOLLOW": BEHAVIOR_APPROACH,
+    "REVERSE_ALIGN": BEHAVIOR_ALIGNMENT,
+    "FORWARD_TO_STAGING": BEHAVIOR_APPROACH,
+}
+_STAGE_ORDER = ("approach", "alignment", "entry", "refinement")
+_MOTION_EPS_M = 1e-3
+_REFUSAL_STOP_TOKENS = (
+    "prediction",
+    "boundary",
+    "blocked",
+    "safety",
+    "obstacle",
+    "collision",
+    "clearance",
+    "abort",
+    "refus",
+)
+
+
+@dataclass(frozen=True)
+class EpisodeArchive:
+    """A production episode root discovered without requiring an entry stage."""
+
+    episode_root: Path
+    stage_dirs: Mapping[str, Path]
+
+
+def _relative_path(path: Path, repo_root: Path) -> str:
+    resolved = Path(path).resolve()
+    root = Path(repo_root).resolve()
+    return resolved.relative_to(root).as_posix() if is_relative_to(resolved, root) else str(resolved)
+
+
+def discover_episode_roots(evidence_root: str | Path) -> list[Path]:
+    """Every production episode root under ``evidence_root``.
+
+    A production episode root is a directory that carries both a run-level
+    ``result.json`` and an ``episode.json``. This is broader than the v1
+    ``entry/result.json`` discovery: a run that refused before any motion
+    (no ``entry/`` directory) is still a real episode and must be represented,
+    not silently dropped.
+    """
+
+    root = Path(evidence_root).resolve()
+    roots: list[Path] = []
+    for episode_json in sorted(root.rglob("episode.json")):
+        parent = episode_json.parent
+        if (parent / "result.json").is_file():
+            roots.append(parent)
+    # Stable, de-duplicated order.
+    return sorted(set(roots))
+
+
+def discover_episode_archives(evidence_root: str | Path) -> list[EpisodeArchive]:
+    archives: list[EpisodeArchive] = []
+    for root in discover_episode_roots(evidence_root):
+        stage_dirs = {
+            name: root / name for name in STAGE_NAMES if (root / name).is_dir() and any((root / name).iterdir())
+        }
+        archives.append(EpisodeArchive(episode_root=root, stage_dirs=stage_dirs))
+    return archives
+
+
+def _tx_records(transaction: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    vehicle = transaction.get("vehicle")
+    if not isinstance(vehicle, Mapping):
+        return []
+    return [
+        record
+        for record in (vehicle.get("records") or [])
+        if isinstance(record, Mapping) and as_float(record.get("x")) is not None
+    ]
+
+
+def _state_frame(stage_dir: Path, names: tuple[str, ...]) -> Optional[int]:
+    for name in names:
+        path = stage_dir / name
+        if not path.is_file():
+            continue
+        payload = read_json(path, default=None)
+        if isinstance(payload, Mapping):
+            state = payload.get("state") if isinstance(payload.get("state"), Mapping) else payload
+            frame = as_int(state.get("frame"))
+            if frame is not None:
+                return frame
+    return None
+
+
+def _stage_frame_range(stage_dir: Path, stage: str) -> tuple[Optional[int], Optional[int]]:
+    start = _state_frame(stage_dir, (f"{stage}_state_initial.json", "state_initial.json"))
+    end = _state_frame(stage_dir, (f"{stage}_state_final.json", "state_final.json"))
+    return start, end
+
+
+def _control_summary(records: list[Mapping[str, Any]]) -> dict:
+    def _range(key: str, source: str) -> Optional[dict]:
+        values = [as_float(item.get(source)) for item in records]
+        values = [value for value in values if value is not None]
+        if not values:
+            return None
+        return {
+            "count": len(values),
+            "min": round(min(values), 4),
+            "max": round(max(values), 4),
+            "mean": round(sum(values) / len(values), 4),
+        }
+
+    return {
+        "throttle": _range("throttle", "throttle"),
+        "brake": _range("brake", "brake"),
+        "steer": _range("steer", "steer"),
+        "speed_mps": _range("speed", "speed"),
+    }
+
+
+def _executed(records: list[Mapping[str, Any]], moved_m: Optional[float]) -> bool:
+    if moved_m is not None and moved_m > _MOTION_EPS_M:
+        return True
+    if len(records) >= 2:
+        first, last = records[0], records[-1]
+        dx = (as_float(last.get("x")) or 0.0) - (as_float(first.get("x")) or 0.0)
+        dy = (as_float(last.get("y")) or 0.0) - (as_float(first.get("y")) or 0.0)
+        if math.hypot(dx, dy) > _MOTION_EPS_M:
+            return True
+    return False
+
+
+def _tx_outcome(
+    transaction: Mapping[str, Any], vehicle: Mapping[str, Any], executed: bool
+) -> tuple[str, Optional[str]]:
+    stop = str(vehicle.get("stop_reason") or transaction.get("stop_reason") or "").strip()
+    status = str(transaction.get("status") or vehicle.get("status") or "").strip()
+    segment_success = vehicle.get("segment_success", transaction.get("segment_success"))
+    if not executed:
+        low = stop.lower()
+        if any(token in low for token in _REFUSAL_STOP_TOKENS):
+            return "SAFE_STOP", stop or None
+        if status in ("rejected", "error", "failed"):
+            return "FAILED", stop or status
+        return "NOT_EXECUTED", stop or None
+    if stop in ("success", "goal_reached"):
+        return "SUCCEEDED", stop
+    if stop == "segment_end":
+        return "PARTIAL", stop
+    if segment_success is True:
+        return "SUCCEEDED", stop or None
+    if segment_success is False:
+        return "FAILED", stop or None
+    return "PARTIAL", stop or None
+
+
+def _canonical_fingerprint(samples: Iterable[Mapping[str, Any]]) -> Optional[str]:
+    """Content fingerprint of a behavior trajectory (geometry + phase only).
+
+    Transaction index and request id are deliberately excluded so identical
+    physical behaviour across episodes deduplicates to one stored trajectory
+    while each canonical segment keeps its own source provenance.
+    """
+
+    compact = []
+    for sample in samples:
+        if sample.get("x") is None or sample.get("y") is None:
+            continue
+        compact.append(
+            [
+                sample.get("phase"),
+                round(float(sample["x"]), 2),
+                round(float(sample["y"]), 2),
+                round(float(sample["yaw_deg"]), 1) if sample.get("yaw_deg") is not None else None,
+                round(float(sample["speed_mps"]), 2) if sample.get("speed_mps") is not None else None,
+            ]
+        )
+    if not compact:
+        return None
+    return hashlib.sha256(canonical_json(compact).encode("utf-8")).hexdigest()[:24]
+
+
+def _zero_motion_identity(behavior: str, reason: Optional[str]) -> str:
+    return hashlib.sha256(
+        canonical_json([behavior, "zero-motion", reason]).encode("utf-8")
+    ).hexdigest()[:24]
+
+
+def _behavior_from_stage(stage: str, phase: Optional[str]) -> tuple[str, bool]:
+    """Return ``(behavior, phase_consistent)`` for one claimed transaction."""
+
+    behavior = _STAGE_TO_BEHAVIOR.get(stage, BEHAVIOR_UNKNOWN)
+    if phase is None:
+        # Missing phase is not evidence against the stage; it is simply absent.
+        return behavior, True
+    declared = _PHASE_TO_BEHAVIOR.get(str(phase))
+    if declared is None:
+        return behavior, True
+    return behavior, declared == behavior
+
+
+def _graph_nodes(episode_root: Path) -> dict:
+    payload = read_json(episode_root / "episode.json", default={}) or {}
+    run_state = payload.get("graph_run_state") if isinstance(payload, Mapping) else None
+    nodes = run_state.get("nodes") if isinstance(run_state, Mapping) else None
+    return nodes if isinstance(nodes, Mapping) else {}
+
+
+def reconcile_episode_transactions(
+    archive: EpisodeArchive,
+    *,
+    repo_root: Path,
+) -> dict:
+    """Reconcile stage ledgers into unique motion transactions + record stats."""
+
+    root = archive.episode_root
+    claimed: dict[str, int] = {}
+    segments: list[dict] = []
+    scopes: list[dict] = []
+    raw_record_count = 0
+    duplicate_record_count = 0
+    duplicate_transaction_count = 0
+    seen_frames: dict[str, tuple[Optional[int], Optional[int]]] = {}
+    for stage in _STAGE_ORDER:
+        stage_dir = archive.stage_dirs.get(stage)
+        if stage_dir is None:
+            continue
+        ledger = stage_dir / "kernel_bridge_transactions.jsonl"
+        transactions = _read_transactions(ledger) if ledger.is_file() else []
+        frames = _stage_frame_range(stage_dir, stage)
+        seen_frames[stage] = frames
+        raw_records = 0
+        unique_new = 0
+        stage_position = 0
+        for transaction in transactions:
+            records = _tx_records(transaction)
+            raw_records += len(records)
+            request_id = str(transaction.get("request_id") or "").strip()
+            if request_id and request_id in claimed:
+                duplicate_record_count += len(records)
+                duplicate_transaction_count += 1
+                target = segments[claimed[request_id]]
+                target["provenance"]["duplicate_refs"].append(
+                    {
+                        "stage": stage,
+                        "request_id": request_id,
+                        "intent_id": transaction.get("intent_id"),
+                        "record_count": len(records),
+                    }
+                )
+                target["provenance"]["duplicate_record_count"] = (
+                    target["provenance"].get("duplicate_record_count", 0) + len(records)
+                )
+                continue
+            vehicle = transaction.get("vehicle") if isinstance(transaction.get("vehicle"), Mapping) else {}
+            phase_raw = vehicle.get("phase")
+            phase = str(phase_raw) if isinstance(phase_raw, str) and phase_raw.strip() else None
+            behavior, phase_consistent = _behavior_from_stage(stage, phase)
+            moved_m = as_float(vehicle.get("moved_m"))
+            executed = _executed(records, moved_m)
+            outcome, outcome_reason = _tx_outcome(transaction, vehicle, executed)
+            motion_sign = _direction_from_tx(records) if records else 0
+            samples: list[dict] = []
+            for record in records:
+                sample = _normalize_sample(record)
+                sample.update(
+                    {
+                        "phase": phase if phase is not None else "ROUTE_FOLLOW",
+                        "transaction_index": len(segments),
+                        "segment_index": as_int(vehicle.get("segment_index")),
+                        "motion_sign": motion_sign,
+                    }
+                )
+                samples.append(sample)
+            fingerprint = _canonical_fingerprint(samples)
+            node_id, skill_id = _STAGE_TO_NODE.get(stage, (None, None))
+            segments.append(
+                {
+                    "behavior_type": behavior,
+                    "declared_stage": stage,
+                    "skill_graph_id": None,
+                    "skill_node_id": node_id,
+                    "skill_id": skill_id,
+                    "request_id": request_id or None,
+                    "intent_id": transaction.get("intent_id"),
+                    "transaction_index": len(segments),
+                    "phase": phase,
+                    "segment_label": vehicle.get("segment_index"),
+                    "executed": executed,
+                    "motion_sample_count": len(samples),
+                    "moved_m": round(moved_m, 6) if moved_m is not None else None,
+                    "start_sim_time": samples[0].get("t") if samples else None,
+                    "end_sim_time": samples[-1].get("t") if samples else None,
+                    "start_frame": frames[0] if stage_position == 0 else None,
+                    "end_frame": None,
+                    "start_pose": (
+                        {"x": samples[0].get("x"), "y": samples[0].get("y"), "z": samples[0].get("z"),
+                         "yaw_deg": samples[0].get("yaw_deg")}
+                        if samples else None
+                    ),
+                    "end_pose": (
+                        {"x": samples[-1].get("x"), "y": samples[-1].get("y"), "z": samples[-1].get("z"),
+                         "yaw_deg": samples[-1].get("yaw_deg")}
+                        if samples else None
+                    ),
+                    "control_inputs": _control_summary(records),
+                    "kernel_feedback": {
+                        "status": transaction.get("status"),
+                        "reason": transaction.get("reason"),
+                        "stop_reason": transaction.get("stop_reason"),
+                        "segment_success": transaction.get("segment_success"),
+                        "pre_state": vehicle.get("pre_state"),
+                        "post_state": vehicle.get("post_state"),
+                    },
+                    "execution_outcome": outcome,
+                    "outcome_reason": outcome_reason,
+                    "trajectory_fingerprint": fingerprint,
+                    "deduplication_identity": (
+                        hashlib.sha256(
+                            canonical_json([behavior, request_id, fingerprint]).encode("utf-8")
+                        ).hexdigest()[:24]
+                        if fingerprint
+                        else _zero_motion_identity(behavior, outcome_reason)
+                    ),
+                    "source_record_refs": [
+                        _relative_path(ledger, repo_root),
+                        _relative_path(stage_dir / "result.json", repo_root)
+                        if (stage_dir / "result.json").is_file()
+                        else None,
+                    ],
+                    "observation_refs": [],
+                    "provenance": {
+                        "claimed_stage": stage,
+                        "phase_consistent": phase_consistent,
+                        "duplicate_refs": [],
+                        "duplicate_record_count": 0,
+                        "notes": [],
+                    },
+                    "_samples": samples,
+                    "_sort": (_STAGE_ORDER.index(stage), stage_position),
+                }
+            )
+            stage_position += 1
+            if request_id:
+                claimed[request_id] = len(segments) - 1
+            unique_new += 1
+        # The stage end frame (when recorded) belongs to the last segment of
+        # the stage; per-record frames are not archived, so they stay None.
+        if frames[1] is not None and segments and segments[-1]["declared_stage"] == stage:
+            segments[-1]["end_frame"] = frames[1]
+        scopes.append(
+            {
+                "stage": stage,
+                "ledger": _relative_path(ledger, repo_root) if ledger.is_file() else None,
+                "raw_records": raw_records,
+                "transactions": len(transactions),
+                "unique_transactions": unique_new,
+            }
+        )
+        raw_record_count += raw_records
+
+    unique_source_record_count = sum(segment["motion_sample_count"] for segment in segments)
+
+    return {
+        "segments": segments,
+        "scopes": scopes,
+        "frames": seen_frames,
+        "stats": {
+            "raw_record_count": raw_record_count,
+            "unique_source_record_count": unique_source_record_count,
+            "motion_transaction_count": len(segments),
+            "duplicate_record_count": duplicate_record_count,
+            "overlapping_record_count": duplicate_record_count,
+            "duplicate_transaction_count": duplicate_transaction_count,
+        },
+    }
+
+
+def _zero_motion_segments(
+    archive: EpisodeArchive,
+    *,
+    repo_root: Path,
+    frames: Mapping[str, tuple[Optional[int], Optional[int]]],
+) -> list[dict]:
+    """Alignment satisfied / reobservation / recovery that carried no motion.
+
+    Only recorded when the archive actually contains the evidence; nothing is
+    fabricated. These segments have ``motion_sample_count == 0`` and never a
+    synthesized trajectory.
+    """
+
+    root = archive.episode_root
+    nodes = _graph_nodes(root)
+    result = read_json(root / "result.json", default={}) or {}
+    extra: list[dict] = []
+
+    alignment_dir = archive.stage_dirs.get("alignment")
+    if alignment_dir is not None:
+        payload = read_json(alignment_dir / "result.json", default=None)
+        if isinstance(payload, Mapping):
+            decision = payload.get("decision")
+            status = payload.get("status")
+            kernel_executions = payload.get("kernel_executions")
+            if decision == "ALIGNMENT_COMPLETED" or status == "PASS":
+                outcome = "SUCCEEDED_SATISFIED_ZERO_MOTION"
+            elif str(status).upper() in ("FAIL", "SAFE_STOP"):
+                outcome = str(status).upper()
+            else:
+                outcome = "UNKNOWN"
+            start_frame, end_frame = frames.get("alignment", (None, None))
+            node_id, skill_id = _STAGE_TO_NODE["alignment"]
+            node = nodes.get(node_id) if isinstance(nodes, Mapping) else None
+            reason = payload.get("zero_motion_reason") or decision
+            extra.append(
+                {
+                    "behavior_type": BEHAVIOR_ALIGNMENT,
+                    "declared_stage": "alignment",
+                    "skill_graph_id": None,
+                    "skill_node_id": node_id,
+                    "skill_id": skill_id,
+                    "request_id": None,
+                    "intent_id": None,
+                    "transaction_index": None,
+                    "phase": None,
+                    "segment_label": None,
+                    "executed": False,
+                    "motion_sample_count": 0,
+                    "moved_m": 0.0 if (node and (node.get("outcome") == "OK")) else None,
+                    "start_sim_time": None,
+                    "end_sim_time": None,
+                    "start_frame": start_frame,
+                    "end_frame": end_frame,
+                    "start_pose": None,
+                    "end_pose": None,
+                    "control_inputs": None,
+                    "kernel_feedback": {
+                        "status": status,
+                        "decision": decision,
+                        "kernel_executions": kernel_executions,
+                        "node_outcome": node.get("outcome") if isinstance(node, Mapping) else None,
+                    },
+                    "execution_outcome": outcome,
+                    "outcome_reason": reason,
+                    "trajectory_fingerprint": None,
+                    "deduplication_identity": _zero_motion_identity(BEHAVIOR_ALIGNMENT, reason),
+                    "source_record_refs": [_relative_path(alignment_dir / "result.json", repo_root)],
+                    "observation_refs": [],
+                    "provenance": {
+                        "claimed_stage": "alignment",
+                        "phase_consistent": True,
+                        "duplicate_refs": [],
+                        "duplicate_record_count": 0,
+                        "notes": ["alignment satisfied with no additional motion"],
+                    },
+                    "_samples": [],
+                    "_sort": (_STAGE_ORDER.index("alignment"), 0),
+                }
+            )
+
+    # Re-observation / binding recovery (observation, never motion).
+    binding_dir = root / "target_binding"
+    recovery = read_json(binding_dir / "recovery_summary.json", default=None)
+    reobserve_node = nodes.get("reobserve_scene") if isinstance(nodes, Mapping) else None
+    recovery_attempts = 0
+    observation_refs: list[str] = []
+    binding_reason = None
+    if isinstance(recovery, Mapping):
+        recovery_attempts = len(recovery.get("attempts") or []) if isinstance(recovery.get("attempts"), list) else 0
+        if isinstance(recovery.get("attempts"), list):
+            observation_refs = [
+                _relative_path(path, repo_root)
+                for path in sorted(binding_dir.glob("*.json"))
+            ]
+        binding_reason = recovery.get("status")
+    binding_attempts = read_json(binding_dir / "binding_attempts.json", default=None)
+    normal_attempts = None
+    if isinstance(binding_attempts, Mapping):
+        rounds = binding_attempts.get("rounds")
+        if isinstance(rounds, list):
+            normal_attempts = len(rounds)
+    reobserve_done = bool(reobserve_node and reobserve_node.get("state") == "COMPLETED")
+    if recovery_attempts > 0 or reobserve_done:
+        # Outcome follows the recorded recovery status: RECOVERED means the
+        # re-observation resolved the evidence; SAFE_STOP means the binding was
+        # still refused; anything else stays UNKNOWN (never assumed success).
+        reason_text = str(binding_reason or "").upper()
+        if reason_text in ("SAFE_STOP", "REFUSED", "BLOCKED"):
+            outcome = "SAFE_STOP"
+        elif reason_text in ("RECOVERED", "SUCCEEDED", "OK"):
+            outcome = "SUCCEEDED"
+        elif reobserve_done:
+            outcome = "SUCCEEDED"
+        else:
+            outcome = "UNKNOWN"
+        extra.append(
+            {
+                "behavior_type": BEHAVIOR_REOBSERVATION,
+                "declared_stage": "target_binding",
+                "skill_graph_id": None,
+                "skill_node_id": "bind_target",
+                "skill_id": "vln.binding.scene",
+                "request_id": None,
+                "intent_id": None,
+                "transaction_index": None,
+                "phase": None,
+                "segment_label": None,
+                "executed": False,
+                "motion_sample_count": 0,
+                "moved_m": 0.0,
+                "start_sim_time": None,
+                "end_sim_time": None,
+                "start_frame": None,
+                "end_frame": None,
+                "start_pose": None,
+                "end_pose": None,
+                "control_inputs": None,
+                "kernel_feedback": {
+                    "status": binding_reason,
+                    "normal_binding_attempts": normal_attempts,
+                    "recovery_attempts": recovery_attempts,
+                    "reobserve_node_state": reobserve_node.get("state") if isinstance(reobserve_node, Mapping) else None,
+                },
+                "execution_outcome": outcome,
+                "outcome_reason": (recovery.get("status") if isinstance(recovery, Mapping) else None),
+                "trajectory_fingerprint": None,
+                "deduplication_identity": _zero_motion_identity(BEHAVIOR_REOBSERVATION, binding_reason),
+                "source_record_refs": [
+                    _relative_path(binding_dir / "recovery_summary.json", repo_root)
+                    if (binding_dir / "recovery_summary.json").is_file()
+                    else None
+                ],
+                "observation_refs": observation_refs,
+                "provenance": {
+                    "claimed_stage": "target_binding",
+                    "phase_consistent": True,
+                    "duplicate_refs": [],
+                    "duplicate_record_count": 0,
+                    "notes": ["observation/recovery behaviour; no vehicle motion"],
+                },
+                "_samples": [],
+                "_sort": (len(_STAGE_ORDER), 0),
+            }
+        )
+    return extra
+
+
+def _episode_identity(episode_root: Path, *, repo_root: Path) -> dict:
+    run_result = read_json(episode_root / "result.json", default={}) or {}
+    run_episode = read_json(episode_root / "episode.json", default={}) or {}
+    scenario_config = {}
+    config_ref = (run_result or {}).get("scenario_config")
+    loaded = _load_config(config_ref, repo_root=repo_root, episode_root=episode_root)
+    if isinstance(loaded, Mapping):
+        scenario_config = dict(loaded)
+    entry_result = read_json(episode_root / "entry" / "result.json", default={}) or {}
+    binding = entry_result.get("binding") if isinstance(entry_result.get("binding"), Mapping) else {}
+    graph_id = (run_episode or {}).get("graph_id") or (run_result or {}).get("graph_id")
+    return {
+        "scene_id": (run_episode or {}).get("scene_id") or (run_result or {}).get("scene_id"),
+        "scenario_id": (run_result or {}).get("scenario_id") or scenario_config.get("scenario_id"),
+        "task_id": (run_episode or {}).get("task_id") or (run_result or {}).get("task_id"),
+        "graph_id": graph_id,
+        "instruction": (run_result or {}).get("instruction") or scenario_config.get("instruction"),
+        "start_node": scenario_config.get("start_node"),
+        "target_id": binding.get("bay_id") or scenario_config.get("target_bay"),
+        "slot_node_id": binding.get("slot_node_id") or scenario_config.get("target_slot_node"),
+        "target_bay": scenario_config.get("target_bay"),
+    }
+
+
+def _runner_terminal_state(episode_root: Path) -> Optional[str]:
+    # The runner-level experiment episode lives one level above production/.
+    sibling = episode_root.parent / "experiment_episode.json"
+    payload = read_json(sibling, default=None)
+    if isinstance(payload, Mapping):
+        value = payload.get("terminal_state")
+        return str(value) if isinstance(value, str) else None
+    return None
+
+
+def normalize_episode(
+    archive: EpisodeArchive,
+    *,
+    repo_root: str | Path | None = None,
+) -> tuple[dict, dict[str, tuple[dict, ...]]]:
+    """Build one canonical episode record and its behavior trajectory samples."""
+
+    repo = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[4]
+    root = archive.episode_root
+    reconciled = reconcile_episode_transactions(archive, repo_root=repo)
+    motion_segments = list(reconciled["segments"])
+    extra = _zero_motion_segments(archive, repo_root=repo, frames=reconciled["frames"])
+    # A zero-motion ALIGNMENT segment is only added when no real alignment
+    # motion transaction exists in the ledger.
+    motion_behaviors = {segment["behavior_type"] for segment in motion_segments}
+    extra = [
+        segment
+        for segment in extra
+        if not (segment["behavior_type"] == BEHAVIOR_ALIGNMENT and BEHAVIOR_ALIGNMENT in motion_behaviors)
+    ]
+    segments = motion_segments + extra
+    segments.sort(key=lambda item: item["_sort"])
+
+    identity = _episode_identity(root, repo_root=repo)
+    nodes = _graph_nodes(root)
+    trajectories: dict[str, tuple[dict, ...]] = {}
+    behavior_rows: list[dict] = []
+    for index, segment in enumerate(segments):
+        samples = segment.pop("_samples", [])
+        segment.pop("_sort", None)
+        segment["segment_index"] = index
+        segment["skill_graph_id"] = identity.get("graph_id")
+        node = nodes.get(segment.get("skill_node_id")) if isinstance(nodes, Mapping) else None
+        if isinstance(node, Mapping):
+            segment["provenance"]["node_state"] = node.get("state")
+            segment["provenance"]["node_outcome"] = node.get("outcome")
+            if isinstance(node.get("failure_reason"), str):
+                segment["provenance"]["node_failure_reason"] = node.get("failure_reason")
+        segment["source_record_refs"] = [ref for ref in segment["source_record_refs"] if ref]
+        segment["observation_refs"] = [ref for ref in segment["observation_refs"] if ref]
+        fingerprint = segment.get("trajectory_fingerprint")
+        if samples and fingerprint:
+            segment["trajectory_ref"] = f"trajectories/behaviors/{segment['behavior_type']}/{fingerprint}.json"
+            trajectories[fingerprint] = tuple(samples)
+        else:
+            segment["trajectory_ref"] = None
+        behavior_rows.append(segment)
+
+    entry_result = read_json(root / "entry" / "result.json", default={}) or {}
+    alignment_result = read_json(root / "alignment" / "result.json", default={}) or {}
+    approach_result = read_json(root / "approach" / "result.json", default={}) or {}
+    run_result = read_json(root / "result.json", default={}) or {}
+    run_episode = read_json(root / "episode.json", default={}) or {}
+    completion = run_episode.get("completion_gate") if isinstance(run_episode.get("completion_gate"), Mapping) else {}
+
+    stats = dict(reconciled["stats"])
+    stats["normalized_segment_count"] = len(segments)
+    behavior_counts: dict[str, int] = {}
+    for segment in segments:
+        behavior_counts[segment["behavior_type"]] = behavior_counts.get(segment["behavior_type"], 0) + 1
+
+    episode_relative = _relative_path(root, repo)
+    episode_id = slug(episode_relative, limit=64) + "-" + hashlib.sha256(
+        episode_relative.encode("utf-8")
+    ).hexdigest()[:8]
+
+    limitations: list[str] = []
+    if not any(segment["motion_sample_count"] for segment in segments):
+        limitations.append("no_motion_records")
+    if any(
+        segment["motion_sample_count"] and segment["start_frame"] is None and segment["end_frame"] is None
+        for segment in segments
+    ):
+        limitations.append("carla_frame_missing_per_segment")
+    if any(segment["behavior_type"] == BEHAVIOR_UNKNOWN for segment in segments):
+        limitations.append("unclassified_behavior_segment")
+    if not entry_result.get("status"):
+        limitations.append("entry_stage_missing")
+
+    record = {
+        "schema": SCHEMA_CANONICAL_EPISODE,
+        "episode_id": episode_id,
+        "ingested_at_utc": utc_now(),
+        "identity": identity,
+        "source": {
+            "episode_root": episode_relative,
+            "result": _relative_path(root / "result.json", repo),
+            "episode": _relative_path(root / "episode.json", repo),
+            "stage_dirs": {name: _relative_path(path, repo) for name, path in archive.stage_dirs.items()},
+        },
+        "reconciliation": {
+            "scopes": reconciled["scopes"],
+            "raw_record_count": stats["raw_record_count"],
+            "unique_source_record_count": stats["unique_source_record_count"],
+            "motion_transaction_count": stats["motion_transaction_count"],
+            "normalized_segment_count": stats["normalized_segment_count"],
+            "duplicate_record_count": stats["duplicate_record_count"],
+            "overlapping_record_count": stats["overlapping_record_count"],
+            "duplicate_transaction_count": stats["duplicate_transaction_count"],
+            "behavior_segment_counts": behavior_counts,
+            "note": (
+                "raw_record_count sums every stage ledger; a request_id that "
+                "appears in more than one ledger is one motion transaction and "
+                "its repeated records are counted as overlapping/duplicate."
+            ),
+        },
+        "outcomes": {
+            "episode": {
+                "run_status": run_result.get("status"),
+                "task_outcome": run_episode.get("task_outcome") or (run_result.get("run_state") or {}).get("status"),
+                "parking_completed": run_result.get("parking_completed"),
+                "runner_terminal_state": _runner_terminal_state(root),
+                "completion_gate_decision": completion.get("decision") if isinstance(completion, Mapping) else None,
+            },
+            "approach": {
+                "status": approach_result.get("status"),
+                "stop_reason": (approach_result.get("stop") or {}).get("reason")
+                if isinstance(approach_result.get("stop"), Mapping)
+                else None,
+            },
+            "alignment": {
+                "status": alignment_result.get("status"),
+                "decision": alignment_result.get("decision"),
+                "kernel_executions": alignment_result.get("kernel_executions"),
+            },
+            "entry": {
+                "status": entry_result.get("status"),
+                "decision": entry_result.get("decision"),
+                "entry_completed": entry_result.get("entry_completed"),
+            },
+        },
+        "behaviors": behavior_rows,
+        "limitations": limitations,
+    }
+    return record, trajectories
+
+
+def ingest_canonical(
+    evidence_root: str | Path,
+    output_dir: str | Path,
+    *,
+    repo_root: str | Path | None = None,
+) -> dict:
+    """Normalize every production episode under ``evidence_root`` to behaviors.
+
+    Writes ``episodes/<episode_id>.json`` (canonical record),
+    ``trajectories/behaviors/<behavior>/<fingerprint>.json`` (content-addressed,
+    de-duplicated samples) and ``index.json`` (canonical index). Nothing here
+    concatenates across transactions or invents missing evidence.
+    """
+
+    evidence_root = Path(evidence_root).resolve()
+    output_dir = Path(output_dir).resolve()
+    repo = Path(repo_root).resolve() if repo_root is not None else Path(__file__).resolve().parents[4]
+    archives = discover_episode_archives(evidence_root)
+
+    index_rows: list[dict] = []
+    unique_fingerprints: dict[str, int] = {}
+    behavior_totals: dict[str, int] = {}
+    total_raw = 0
+    total_unique = 0
+    total_transactions = 0
+    total_duplicate_records = 0
+    total_segments = 0
+    for archive in archives:
+        record, trajectories = normalize_episode(archive, repo_root=repo)
+        write_json_atomic(output_dir / "episodes" / f"{record['episode_id']}.json", record)
+        for fingerprint, samples in trajectories.items():
+            behavior = None
+            for segment in record["behaviors"]:
+                if segment.get("trajectory_fingerprint") == fingerprint:
+                    behavior = segment["behavior_type"]
+                    break
+            behavior = behavior or "UNKNOWN"
+            target = output_dir / "trajectories" / "behaviors" / behavior / f"{fingerprint}.json"
+            if not target.exists():
+                write_json_atomic(
+                    target,
+                    {
+                        "schema": CANONICAL_TRAJECTORY_SCHEMA,
+                        "behavior_type": behavior,
+                        "fingerprint": fingerprint,
+                        "sample_count": len(samples),
+                        "samples": list(samples),
+                    },
+                )
+            unique_fingerprints[fingerprint] = unique_fingerprints.get(fingerprint, 0) + 1
+        reconciliation = record["reconciliation"]
+        total_raw += reconciliation["raw_record_count"]
+        total_unique += reconciliation["unique_source_record_count"]
+        total_transactions += reconciliation["motion_transaction_count"]
+        total_duplicate_records += reconciliation["duplicate_record_count"]
+        total_segments += reconciliation["normalized_segment_count"]
+        for behavior, count in reconciliation["behavior_segment_counts"].items():
+            behavior_totals[behavior] = behavior_totals.get(behavior, 0) + count
+        index_rows.append(
+            {
+                "episode_id": record["episode_id"],
+                "source_dir": record["source"]["episode_root"],
+                "scene_id": record["identity"]["scene_id"],
+                "target_identity": record["identity"]["target_id"],
+                "graph_id": record["identity"]["graph_id"],
+                "episode_outcome": record["outcomes"]["episode"]["runner_terminal_state"]
+                or record["outcomes"]["episode"]["run_status"],
+                "parking_completed": record["outcomes"]["episode"]["parking_completed"],
+                "raw_record_count": reconciliation["raw_record_count"],
+                "unique_source_record_count": reconciliation["unique_source_record_count"],
+                "motion_transaction_count": reconciliation["motion_transaction_count"],
+                "normalized_segment_count": reconciliation["normalized_segment_count"],
+                "duplicate_record_count": reconciliation["duplicate_record_count"],
+                "behavior_segment_counts": reconciliation["behavior_segment_counts"],
+                "episode_ref": f"episodes/{record['episode_id']}.json",
+                "limitations": record["limitations"],
+            }
+        )
+    duplicate_segments = sum(count - 1 for count in unique_fingerprints.values())
+    index = {
+        "schema": SCHEMA_CANONICAL_INDEX,
+        "created_at_utc": utc_now(),
+        "evidence_root": str(evidence_root),
+        "repo_root": str(repo),
+        "episode_count": len(index_rows),
+        "behavior_segment_count": total_segments,
+        "motion_transaction_count": total_transactions,
+        "raw_record_count": total_raw,
+        "unique_source_record_count": total_unique,
+        "duplicate_record_count": total_duplicate_records,
+        "behavior_totals": behavior_totals,
+        "unique_behavior_fingerprints": len(unique_fingerprints),
+        "duplicate_behavior_segments": duplicate_segments,
+        "episodes": index_rows,
+    }
+    write_json_atomic(output_dir / "index.json", index)
+    return index

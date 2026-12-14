@@ -7,6 +7,7 @@ linked; no artifact is modified.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 from pathlib import Path
@@ -31,6 +32,7 @@ from vln.learning.trajectory_skills.retrieval import (
     retrieve,
 )
 from vln.learning.trajectory_skills.schema import canonical_json
+from vln.learning.trajectory_skills.validation import validate_candidate
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = REPO_ROOT / "docs" / "evidence"
@@ -424,3 +426,197 @@ def test_retrieval_on_third_geometry_with_read_only_live_staging(learned_run: di
     assert composition["status"] == "PLANNING_GRAPH_VALIDATED"
     assert composition["graph_valid"] is True
     assert composition["motion_authorized"] is False
+
+
+# ----------------------------------------------------------------------
+# CAP-LEARN-02-01 F-01: bounded, failure-safe expression evaluation
+# ----------------------------------------------------------------------
+
+
+def test_expression_valid_results_are_unchanged() -> None:
+    variables = {"x": 2.0, "y": 3.5}
+    assert evaluate_expression("clip(x * 2, 0, 3)", {"x": 5.0}) == 3.0
+    assert evaluate_expression("x + y * 2", variables) == pytest.approx(9.0)
+    assert evaluate_expression("sqrt(9)", {}) == pytest.approx(3.0)
+    assert evaluate_expression("10 ** 2", {}) == pytest.approx(100.0)
+    assert evaluate_condition("x >= 2 and y < 4", variables) is True
+    assert evaluate_condition("wrap180(180 + x)", {"x": 1.0}) is True
+
+
+def test_expression_rejects_zero_division() -> None:
+    for expression in ("1 / 0", "1.0 / z", "1 % 0", "1 % z"):
+        with pytest.raises(ExpressionError):
+            evaluate_expression(expression, {"z": 0.0})
+
+
+def test_expression_rejects_invalid_sqrt() -> None:
+    for expression in ("sqrt(-1)", "sqrt(-x)"):
+        with pytest.raises(ExpressionError):
+            evaluate_expression(expression, {"x": 4.0})
+
+
+def test_expression_rejects_numeric_overflow() -> None:
+    for expression in ("1e308 * 1e308", "1e308 + 1e308"):
+        with pytest.raises(ExpressionError):
+            evaluate_expression(expression, {})
+
+
+def test_expression_rejects_oversized_integer() -> None:
+    with pytest.raises(ExpressionError):
+        evaluate_expression("9" * 400, {})
+
+
+def test_expression_rejects_dangerous_power() -> None:
+    for expression in ("2 ** 100000", "2 ** -100000", "x ** 100000"):
+        with pytest.raises(ExpressionError):
+            evaluate_expression(expression, {"x": 2.0})
+
+
+def test_expression_rejects_deep_expression() -> None:
+    expression = "-" * 100 + "1"
+    with pytest.raises(ExpressionError):
+        evaluate_expression(expression, {})
+
+
+def test_expression_rejects_oversized_ast() -> None:
+    expression = "max(" + ",".join(["1"] * 300) + ")"
+    with pytest.raises(ExpressionError):
+        evaluate_expression(expression, {})
+
+
+def test_expression_rejects_non_finite_values() -> None:
+    with pytest.raises(ExpressionError):
+        evaluate_expression("1e400", {})
+    with pytest.raises(ExpressionError):
+        evaluate_expression("x + 1", {"x": float("nan")})
+    with pytest.raises(ExpressionError):
+        evaluate_expression("x + 1", {"x": float("inf")})
+    with pytest.raises(ExpressionError):
+        evaluate_expression("sqrt(x)", {"x": float("inf")})
+
+
+def test_expression_rejects_unsupported_nodes() -> None:
+    for expression in (
+        "[1, 2]",
+        "x[0]",
+        '{"a": 1}',
+        "(lambda: 1)()",
+        "x.__class__",
+        "__import__('os')",
+    ):
+        with pytest.raises(ExpressionError):
+            evaluate_expression(expression, {"x": 1.0})
+
+
+# ----------------------------------------------------------------------
+# CAP-LEARN-02-01 F-02: collision evidence must fail closed
+# ----------------------------------------------------------------------
+
+
+def _held_out_validation(
+    learned_run: dict, mutate_outcome
+) -> tuple[dict, list[dict]]:
+    output = learned_run["output"]
+    candidate = json.loads((output / "candidate.json").read_text())
+    analyses = json.loads((output / "analysis.json").read_text())["analyses"]
+    held_out = copy.deepcopy(
+        filter_analyses(analyses, scene="bay11", valid_only=False)
+    )
+    for analysis in held_out:
+        mutate_outcome(analysis)
+    report = validate_candidate(
+        candidate,
+        held_out,
+        discovery_fingerprints=[],
+        discovery_scene_groups=[],
+    )
+    return report, held_out
+
+
+def _codes(report: dict) -> dict[str, str]:
+    statuses: dict[str, str] = {}
+    for row in report["clusters"]:
+        for check in row["checks"]:
+            statuses[check["code"]] = check["status"]
+    return statuses
+
+
+def test_collision_evidence_complete_clear_is_accepted(learned_run: dict) -> None:
+    report, _ = _held_out_validation(learned_run, lambda analysis: None)
+    codes = _codes(report)
+    assert codes["COLLISION_EVIDENCE_VERIFIABLE"] == "PASS"
+    assert codes["NO_COLLISION_RECORDED"] == "PASS"
+    assert codes["ENTRY_OUTCOME_POSITIVE"] == "PASS"
+    assert report["ok"] is True
+    assert report["status_recommendation"] == "ACCEPTED"
+    assert report["evidence_status"]["collision"] == "COMPLETE"
+    assert all(
+        row["collision_evidence"]["status"] == "COMPLETE_NO_COLLISION"
+        for row in report["clusters"]
+    )
+
+
+def test_collision_evidence_recorded_collision_fails(learned_run: dict) -> None:
+    def inject(analysis: dict) -> None:
+        analysis["outcome"]["collision_event_count"] = 1
+
+    report, _ = _held_out_validation(learned_run, inject)
+    codes = _codes(report)
+    assert codes["COLLISION_EVIDENCE_VERIFIABLE"] == "PASS"
+    assert codes["NO_COLLISION_RECORDED"] == "FAIL"
+    assert codes["ENTRY_OUTCOME_POSITIVE"] == "FAIL"
+    assert report["ok"] is False
+    assert report["status_recommendation"] == "GENERATED"
+    assert all(
+        row["collision_evidence"]["status"] == "COMPLETE_COLLISION"
+        for row in report["clusters"]
+    )
+
+
+def test_collision_evidence_missing_is_pending(learned_run: dict) -> None:
+    def drop(analysis: dict) -> None:
+        analysis["outcome"].pop("collision_event_count", None)
+
+    report, _ = _held_out_validation(learned_run, drop)
+    codes = _codes(report)
+    assert codes["COLLISION_EVIDENCE_VERIFIABLE"] == "PENDING"
+    assert codes["NO_COLLISION_RECORDED"] == "PENDING"
+    assert codes["ENTRY_OUTCOME_POSITIVE"] == "PENDING"
+    assert report["ok"] is False
+    assert report["status_recommendation"] == "PENDING_EVIDENCE"
+    assert report["evidence_status"]["collision"] == "PENDING"
+    assert all(
+        row["collision_evidence"]["status"] == "MISSING" for row in report["clusters"]
+    )
+
+
+@pytest.mark.parametrize("raw", [None, "unknown", -1, True, 1.5])
+def test_collision_evidence_unverifiable_is_pending(learned_run: dict, raw) -> None:
+    def corrupt(analysis: dict) -> None:
+        analysis["outcome"]["collision_event_count"] = raw
+
+    report, _ = _held_out_validation(learned_run, corrupt)
+    codes = _codes(report)
+    assert codes["COLLISION_EVIDENCE_VERIFIABLE"] == "PENDING"
+    assert codes["NO_COLLISION_RECORDED"] == "PENDING"
+    assert codes["ENTRY_OUTCOME_POSITIVE"] == "PENDING"
+    assert report["ok"] is False
+    assert report["status_recommendation"] == "PENDING_EVIDENCE"
+    expected = "MISSING" if raw is None else "UNVERIFIABLE"
+    assert all(
+        row["collision_evidence"]["status"] == expected for row in report["clusters"]
+    )
+
+
+def test_missing_collision_evidence_cannot_be_read_as_zero(learned_run: dict) -> None:
+    def drop(analysis: dict) -> None:
+        analysis["outcome"].pop("collision_event_count", None)
+
+    report, held_out = _held_out_validation(learned_run, drop)
+    assert all(
+        "collision_event_count" not in analysis["outcome"] for analysis in held_out
+    )
+    for row in report["clusters"]:
+        assert row["collision_evidence"]["count"] is None
+        assert row["ok"] is False
+    assert report["status_recommendation"] != "ACCEPTED"

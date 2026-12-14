@@ -18,9 +18,23 @@ from typing import Any, Iterable, Mapping, Optional
 
 SCHEMA_TRAJECTORY_EPISODE = "vln.learning.trajectory_episode.v1"
 SCHEMA_INGEST_INDEX = "vln.learning.trajectory_index.v1"
+#: CAP-LEARN-02-03: multi-behavior canonical episode. Additive over the v1
+#: single-entry-trajectory record; the v1 schema above is unchanged.
+SCHEMA_CANONICAL_EPISODE = "vln.learning.canonical_trajectory_episode.v1"
+SCHEMA_CANONICAL_INDEX = "vln.learning.canonical_trajectory_index.v1"
 SCHEMA_ANALYSIS = "vln.learning.trajectory_analysis.v1"
 SCHEMA_PATTERN = "vln.learning.behavior_pattern.v1"
 SCHEMA_CANDIDATE = "vln.learning.skill_candidate.v1"
+#: CAP-LEARN-02-04-01: multi-behavior feature/discovery/candidate handoff.
+SCHEMA_BEHAVIOR_DISCOVERY = "vln.learning.multi_behavior_discovery.v1"
+SCHEMA_BEHAVIOR_SKILL_CANDIDATES = "vln.learning.behavior_skill_candidates.v1"
+#: CAP-LEARN-02-04-02-01: discovery candidate -> Skill Contract candidate.
+SCHEMA_CONTRACT_CANDIDATE = "vln.learning.skill_contract_candidate.v1"
+SCHEMA_CANDIDATE_GENERATION_REPORT = "vln.learning.skill_candidate_generation_report.v1"
+SCHEMA_CANDIDATE_VALIDATION = "vln.learning.skill_contract_candidate_validation.v1"
+SCHEMA_CANDIDATE_VALIDATION_REPORT = (
+    "vln.learning.skill_contract_candidate_validation_report.v1"
+)
 SCHEMA_VALIDATION = "vln.learning.skill_validation.v1"
 SCHEMA_LIBRARY = "vln.learning.skill_library.v1"
 SCHEMA_RETRIEVAL = "vln.learning.skill_retrieval.v1"
@@ -37,6 +51,14 @@ SKILL_STATES = (
 
 DISCOVERY_ALGORITHM = "vln.learn04.trajectory-behavior-discovery"
 DISCOVERY_ALGORITHM_VERSION = "1.0.0"
+#: CAP-LEARN-02-04-01 algorithm identity, separate from the single-behaviour
+#: LEARN-04 discovery so both artifacts remain distinguishable.
+CALC_DISCOVERY_ALGORITHM = "vln.learn02_04.canonical-behavior-discovery"
+CALC_DISCOVERY_VERSION = "1.0.0"
+CONTRACT_GENERATION_ALGORITHM = "vln.learn02_04_02.discovery-to-contract"
+CONTRACT_GENERATION_VERSION = "1.0.0"
+CONTRACT_VALIDATION_ALGORITHM = "vln.learn02_04_02_02.candidate-validation"
+CONTRACT_VALIDATION_VERSION = "1.0.0"
 
 
 def utc_now() -> str:

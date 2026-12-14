@@ -24,6 +24,18 @@ from .schema import SCHEMA_VALIDATION, sha256_payload, utc_now
 
 MIN_VALIDATION_CLUSTERS = 2
 
+#: Collision-evidence outcomes. Only a well-formed record may be read as
+#: "no collision happened"; an absent or malformed record is never silently
+#: treated as zero collisions.
+COLLISION_EVIDENCE_CLEAR = "COMPLETE_NO_COLLISION"
+COLLISION_EVIDENCE_COLLISION = "COMPLETE_COLLISION"
+COLLISION_EVIDENCE_MISSING = "MISSING"
+COLLISION_EVIDENCE_UNVERIFIABLE = "UNVERIFIABLE"
+_VERIFIABLE_COLLISION_EVIDENCE = {
+    COLLISION_EVIDENCE_CLEAR,
+    COLLISION_EVIDENCE_COLLISION,
+}
+
 #: Tolerances describe how far a held-out execution may depart from the
 #: profile before the behaviour is considered a different pattern. They are
 #: comparison tolerances, not motion-safety gates.
@@ -71,6 +83,43 @@ def _check(code: str, passed: Optional[bool], detail: str, **extra: Any) -> dict
         "status": "PASS" if passed is True else ("PENDING" if passed is None else "FAIL"),
         "detail": detail,
         **extra,
+    }
+
+
+def _collision_evidence(outcome: Any) -> dict:
+    """Classify the archived collision record without inventing a verdict.
+
+    ``None`` from the archive means the collision list was absent or not a
+    list. That is missing evidence, not proof of zero collisions. A record
+    whose count is not a non-negative integer is unverifiable and likewise
+    cannot support a positive validation result.
+    """
+
+    if not isinstance(outcome, Mapping) or "collision_event_count" not in outcome:
+        return {
+            "status": COLLISION_EVIDENCE_MISSING,
+            "count": None,
+            "detail": "archived outcome has no collision_event_count field",
+        }
+    raw = outcome.get("collision_event_count")
+    if raw is None:
+        return {
+            "status": COLLISION_EVIDENCE_MISSING,
+            "count": None,
+            "detail": "archived collision record is absent",
+        }
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return {
+            "status": COLLISION_EVIDENCE_UNVERIFIABLE,
+            "count": None,
+            "detail": f"collision_event_count is not a non-negative integer: {raw!r}",
+        }
+    return {
+        "status": (
+            COLLISION_EVIDENCE_CLEAR if raw == 0 else COLLISION_EVIDENCE_COLLISION
+        ),
+        "count": raw,
+        "detail": f"archived collision record reports {raw} collision event(s)",
     }
 
 
@@ -343,14 +392,52 @@ def _cluster_checks(
             observed=heading_error,
         )
     )
+    evidence = _collision_evidence(outcome)
+    evidence_verifiable = evidence["status"] in _VERIFIABLE_COLLISION_EVIDENCE
+    checks.append(
+        _check(
+            "COLLISION_EVIDENCE_VERIFIABLE",
+            True if evidence_verifiable else None,
+            "collision evidence is present and well formed"
+            if evidence_verifiable
+            else evidence["detail"],
+            evidence_status=evidence["status"],
+            collision_event_count=evidence["count"],
+        )
+    )
+    checks.append(
+        _check(
+            "NO_COLLISION_RECORDED",
+            None if not evidence_verifiable else evidence["count"] == 0,
+            "no collision event is recorded"
+            if evidence["status"] == COLLISION_EVIDENCE_CLEAR
+            else evidence["detail"],
+            evidence_status=evidence["status"],
+            collision_event_count=evidence["count"],
+        )
+    )
+    entry_completed = outcome.get("entry_completed")
+    if entry_completed is not True:
+        entry_passed: Optional[bool] = False
+    elif not evidence_verifiable:
+        entry_passed = None
+    else:
+        entry_passed = evidence["count"] == 0
     checks.append(
         _check(
             "ENTRY_OUTCOME_POSITIVE",
-            bool(outcome.get("entry_completed")) and outcome.get("collision_event_count") in (0, None),
-            "held-out entry completed without a recorded collision",
+            entry_passed,
+            "held-out entry completed with verified clear collision evidence"
+            if entry_passed is True
+            else "held-out entry completion is not established"
+            if entry_completed is not True
+            else "held-out entry outcome cannot be certified from the archived evidence"
+            if entry_passed is None
+            else "held-out entry recorded a collision event",
             entry_status=outcome.get("entry_status"),
             entry_decision=outcome.get("entry_decision"),
-            collision_event_count=outcome.get("collision_event_count"),
+            collision_evidence_status=evidence["status"],
+            collision_event_count=evidence["count"],
         )
     )
     return {
@@ -376,6 +463,7 @@ def _cluster_checks(
             "final_heading_error_deg": heading_error,
         },
         "checks": checks,
+        "collision_evidence": evidence,
         "ok": all(check["status"] == "PASS" for check in checks),
     }
 
@@ -406,6 +494,16 @@ def validate_candidate(
         all(check["status"] == "PASS" for check in all_checks)
         and len(clusters) >= min_clusters
     )
+    pending_evidence = any(check["status"] == "PENDING" for check in all_checks)
+    failed = any(check["status"] == "FAIL" for check in all_checks)
+    if ok:
+        status_recommendation = "ACCEPTED"
+    elif failed:
+        status_recommendation = "GENERATED"
+    elif pending_evidence:
+        status_recommendation = "PENDING_EVIDENCE"
+    else:
+        status_recommendation = "GENERATED"
     blockers = [
         "no authorized real-motion execution of the learned profile",
         "no held-out real execution with a different target geometry envelope",
@@ -420,7 +518,18 @@ def validate_candidate(
         "version": candidate.get("version"),
         "validation_scope": "offline replay comparison against archived trajectories",
         "ok": ok,
-        "status_recommendation": "ACCEPTED" if ok else "GENERATED",
+        "status_recommendation": status_recommendation,
+        "evidence_status": {
+            "collision": (
+                "PENDING"
+                if any(
+                    check["code"] == "COLLISION_EVIDENCE_VERIFIABLE"
+                    and check["status"] == "PENDING"
+                    for check in all_checks
+                )
+                else "COMPLETE"
+            )
+        },
         "production_ready": False,
         "production_blockers": blockers,
         "held_out": {

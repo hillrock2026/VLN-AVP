@@ -1,0 +1,32 @@
+{
+  "scenario_id": "ab03_07_w4_bay11",
+  "description": "AB-03-07-02-01 controlled generalization scene: the vehicle starts at the validated w4 spawn and the target is the bay11 slot, with bay03 kept occupied by the production parked vehicle so bay11 is the unique vacant candidate. Spawn and yaw are copied from configs/cap12_03_02_start03_w4_spatial.json (also reused by ab02_02_04_w4_bay11_joint). The expected navigable approach is the route a real W4-to-bay11 run actually drove (docs/evidence/vln-carla-demo-10a/bay11_from_w4_no_obstacle). This is a live-planning scenario, not an AB-02 joint-planning replay.",
+  "start_node": "w4",
+  "start_previous_node": "w3",
+  "start_yaw_deg": -35.0,
+  "spawn": {
+    "x": -7.6,
+    "y": -7.6,
+    "z": 6.7,
+    "yaw_deg": -35.0
+  },
+  "target_bay": "bay11",
+  "target_slot_node": "bay11_slot",
+  "parked_obstacle_bay": "bay03",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w4",
+    "w5",
+    "w6",
+    "w7",
+    "bay11_turn",
+    "bay11_slot"
+  ],
+  "success_conditions": [
+    "PARKING_COMPLETED",
+    "FinalParkingVerifier all checks true",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}
