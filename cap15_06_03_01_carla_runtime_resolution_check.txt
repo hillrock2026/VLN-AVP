@@ -1,0 +1,63 @@
+=== Production sys.path injection ===
+    35	
+    36	import argparse
+    37	import hashlib
+    38	import json
+    39	from dataclasses import replace
+    40	import math
+    41	import os
+    42	import sys
+    43	import time
+    44	import traceback
+    45	from datetime import datetime, timezone
+    46	from pathlib import Path
+    47	
+    48	REPO_ROOT = Path(__file__).resolve().parents[1]
+    49	for _path in (str(REPO_ROOT / "src"), str(REPO_ROOT / "scripts")):
+    50	    if _path not in sys.path:
+    51	        sys.path.insert(0, _path)
+    52	
+    53	import carla  # noqa: E402
+    54	
+    55	import carla_cap07b03_align as align03  # noqa: E402
+    56	import carla_parking_nav as nav01b  # noqa: E402
+    57	import carla_cap07b04_entry as entry04  # noqa: E402
+    58	import carla_cap07b05_refine as refine05  # noqa: E402
+    59	import carla_cap07b06_final_verify as final06  # noqa: E402
+    60	import carla_cap08c01_session_parking as session01  # noqa: E402
+=== Relevant environment ===
+=== Installed CARLA module ===
+python: 3.10.12 (main, Aug 15 2025, 14:32:43) [GCC 11.4.0]
+carla_file: /home/gaosong/workspace/.venv-carla010/lib/python3.10/site-packages/carla.cpython-310-x86_64-linux-gnu.so
+carla_version: NOT_EXPOSED
+pkg_resources: ModuleNotFoundError No module named 'pkg_resources'
+carla_distributions: None
+server_version: 0.10.0
+client_version: 0.10.0
+=== CARLA-related installed files ===
+/home/gaosong/workspace/.venv-carla010/lib/python3.10/site-packages/carla.cpython-310-x86_64-linux-gnu.so
+/home/gaosong/workspace/.venv-carla010/lib/python3.10/site-packages/carla-0.10.0.dist-info
+=== Script environment handling ===
+  1708	        )
+  1709	        result["planner_bridge"] = {
+  1710	            "endpoint": bridge_state["endpoint"],
+  1711	            "ready": bridge_state["ready"],
+  1712	            "command_without_token": bridge_state["command_without_token"],
+  1713	        }
+  1714	        old_env = {
+  1715	            key: os.environ.get(key)
+  1716	            for key in (
+  1717	                "VLN_TAICHU_PLANNER_BRIDGE",
+  1718	                "VLN_TAICHU_PLANNER_TOKEN",
+  1719	                "VLN_TAICHU_PLANNER_TIMEOUT_MS",
+  1720	                "PYTHONPATH",
+  1721	            )
+  1722	        }
+  1723	        os.environ.update(live.bridge_runner._planner_env(bridge_state))
+  1724	
+  1725	        session = nav01b.Session(
+  1726	            args.host, args.port, str(output), map_name="UndergroundCarPark"
+  1727	        )
+  1728	        leftovers = leftover_actors(session.world)
+  1729	        if leftovers:
+  1730	            raise RuntimeError(

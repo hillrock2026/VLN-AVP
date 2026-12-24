@@ -24,6 +24,7 @@ from vln.carla.scene_approach_planning import CLASS_FEASIBLE, SceneApproachPlan
 from vln.carla.target_entry_geometry import GEOMETRY_STATUS_PRODUCTION
 
 from .candidate_contract import CandidateContract
+from .entry_candidate_binding import EntryCandidateBinding
 
 __all__ = [
     "JointCandidateEvidence",
@@ -221,6 +222,9 @@ class PlanningEvidence:
     #: verdict is infeasible/pending (``joint`` is then None so the composer
     #: cannot claim readiness).
     candidate_source: Optional[JointCandidateEvidence] = None
+    #: CAP-45 production EntryCandidate -> SkillGraph binding (geometry,
+    #: steering, terminal tolerances, stop conditions and provenance).
+    entry_candidate_binding: Optional[EntryCandidateBinding] = None
 
     def __post_init__(self) -> None:
         if self.approach is not None and not isinstance(self.approach, PlanVerdict):
@@ -242,6 +246,12 @@ class PlanningEvidence:
         ):
             raise TypeError(
                 "candidate_source must be a JointCandidateEvidence or None"
+            )
+        if self.entry_candidate_binding is not None and not isinstance(
+            self.entry_candidate_binding, EntryCandidateBinding
+        ):
+            raise TypeError(
+                "entry_candidate_binding must be an EntryCandidateBinding or None"
             )
         for key, verdict in self.connectors.items():
             if type(key) is not str or not key.strip():
@@ -275,6 +285,11 @@ class PlanningEvidence:
                 None
                 if self.candidate_source is None
                 else self.candidate_source.to_dict()
+            ),
+            "entry_candidate_binding": (
+                None
+                if self.entry_candidate_binding is None
+                else self.entry_candidate_binding.to_metadata()
             ),
         }
 

@@ -74,6 +74,8 @@
 #include <agent_kernel/agent/runtime/runtime_invocation_request.hpp>
 #include <agent_kernel/agent/runtime/runtime_observation.hpp>
 #include <agent_kernel/agent/runtime/runtime_submission_result.hpp>
+#include <agent_kernel/authorization/authorization_proof.hpp>
+#include <agent_kernel/authorization/authorization_signer.hpp>
 #include <agent_kernel/context/context.hpp>
 #include <agent_kernel/context/context_identity.hpp>
 #include <agent_kernel/context/context_objects.hpp>
@@ -89,6 +91,7 @@
 
 #include <agent_kernel/planner/planner.hpp>
 
+#include "agent_intent_version.hpp"
 #include "autoware_adapter.h"
 #include "taichu_planning_engine.hpp"
 
@@ -116,6 +119,10 @@ constexpr const char* kErrCapabilityNotFound = "capability-not-found";
 constexpr const char* kErrCapabilityInvocationFailed =
     "capability-invocation-failed";
 constexpr const char* kErrInternalError = "internal-error";
+constexpr const char* kErrAuthorizationUnavailable =
+    "authorization-unavailable";
+constexpr const char* kErrAuthorizationConfigInvalid =
+    "authorization-config-invalid";
 
 constexpr const char* kHostKind = "kernel";
 constexpr const char* kTestCapabilityId = "test.echo";
@@ -130,7 +137,6 @@ constexpr const char* kEchoPrefix = "[kernel-echo]:";
 constexpr const char* kParkingCapabilityId = "parking.move";
 constexpr const char* kParkingProviderId = "vln.parking.stub";
 constexpr const char* kParkingCarlaProviderId = "vln.parking.carla";
-constexpr const char* kAgentIntentContractVersion = "1";
 constexpr const char* kParkingOutputVersion = "1";
 constexpr const char* kParkingCarlaOutputVersion = "2";
 constexpr const char* kParkingStatusStubCompleted = "stub_completed";
@@ -153,6 +159,17 @@ constexpr int kMaxBridgeTimeoutMs = 600000;
 constexpr std::size_t kMaxBridgeResponseBytes = 1024u * 1024u;
 constexpr const char* kCarlaExecutionMode = "carla";
 constexpr const char* kCarlaStatusCompleted = "completed";
+
+// ---- Kernel authorization signer configuration (CAP-16-02-03-02A-03C-02) --
+// The signer is host-owned: the key and key_id come from the same environment
+// configuration mechanism as the bridge settings. No key is hardcoded, logged
+// or generated. An absent/invalid configuration never falls back to a test
+// key; experimental (AgentIntent v2) requests are rejected instead.
+constexpr const char* kAuthorizationKeyEnv = "VLN_KERNEL_AUTHORIZATION_KEY";
+constexpr const char* kAuthorizationKeyIdEnv =
+    "VLN_KERNEL_AUTHORIZATION_KEY_ID";
+constexpr std::size_t kMinAuthorizationKeyBytes = 32;
+constexpr std::size_t kMaxAuthorizationKeyIdCodePoints = 128;
 
 // ---- Persistent Session / Context control plane --------------------------
 constexpr const char* kSessionCreateCapabilityId = "session.create";
@@ -265,28 +282,10 @@ bool IsNonBlank(const std::string& text) noexcept {
 // The stub exists so the VLN-AVP chain can be exercised end to end without a
 // real vehicle. Every rejection path throws, which the Executor turns into a
 // deterministic invocation failure (no synthetic success is ever produced).
-bool HasExactKeys(const ordered_json& obj,
-                  std::initializer_list<const char*> keys) {
-    if (!obj.is_object() || obj.size() != keys.size()) {
-        return false;
-    }
-    for (const char* key : keys) {
-        if (obj.find(key) == obj.end()) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// S8: JSON number and finite. nlohmann reports bool/null/string as non-numbers,
-// so `true`, `null` and `"1"` are rejected without an explicit type list.
-bool IsFiniteJsonNumber(const ordered_json& value) {
-    if (value.is_number_float()) {
-        return std::isfinite(value.get<double>());
-    }
-    return value.is_number_integer();
-}
-
+//
+// CAP-16-02-03-02A-03C-02: AgentIntent v2 adds the experimental_authorization
+// envelope. The shared versioned recognizer owns the structural rules; v1
+// field validation remains exactly the original defensive subset.
 ordered_json ParseParkingIntent(const std::string& payload) {
     ordered_json intent;
     try {  // S1: payload is legal JSON
@@ -299,46 +298,16 @@ ordered_json ParseParkingIntent(const std::string& payload) {
     if (!intent.is_object()) {
         throw std::runtime_error("parking.move: payload must be an object");
     }
-    // S3: exact top-level key set (fail-closed)
-    if (!HasExactKeys(intent, {"contract_version", "intent_id", "action",
-                               "target"})) {
-        throw std::runtime_error(
-            "parking.move: unexpected top-level field set");
+
+    std::string error;
+    vln::host::AgentIntentEnvelope envelope;
+    if (!vln::host::ParseAgentIntentEnvelope(kParkingCapabilityId, payload,
+                                             envelope, error)) {
+        throw std::runtime_error(error);
     }
-    // S4: contract_version is the string "1"
-    if (!intent.at("contract_version").is_string() ||
-        intent.at("contract_version").get<std::string>() !=
-            kAgentIntentContractVersion) {
-        throw std::runtime_error(
-            "parking.move: unsupported contract_version");
-    }
-    // S5: action is "parking.move"
-    if (!intent.at("action").is_string() ||
-        intent.at("action").get<std::string>() != kParkingCapabilityId) {
-        throw std::runtime_error("parking.move: unsupported action");
-    }
-    // S6: intent_id is a non-blank string (length authority stays in Python)
-    const ordered_json& intent_id_node = intent.at("intent_id");
-    if (!intent_id_node.is_string()) {
-        throw std::runtime_error("parking.move: intent_id must be a string");
-    }
-    const std::string intent_id = intent_id_node.get<std::string>();
-    if (!IsNonBlank(intent_id)) {
-        throw std::runtime_error("parking.move: intent_id must be non-blank");
-    }
-    // S7: target is an object with exactly {x, y, heading}
-    const ordered_json& target = intent.at("target");
-    if (!HasExactKeys(target, {"x", "y", "heading"})) {
-        throw std::runtime_error(
-            "parking.move: unexpected target field set");
-    }
-    // S8: x, y, heading are finite JSON numbers
-    for (const char* key : {"x", "y", "heading"}) {
-        if (!IsFiniteJsonNumber(target.at(key))) {
-            throw std::runtime_error(
-                std::string("parking.move: ") + key +
-                " must be a finite number");
-        }
+    // S3-S8: exact field sets, action, intent_id and finite target values.
+    if (!vln::host::ValidateIntentFields(intent, envelope.version, error)) {
+        throw std::runtime_error(error);
     }
     return intent;
 }
@@ -440,6 +409,104 @@ CarlaBridgeLoad LoadCarlaBridgeConfig() {
     return load;
 }
 
+// ---- Kernel authorization configuration ----------------------------------
+struct AuthorizationConfig {
+    std::string key_id;
+    std::string key;
+};
+
+struct AuthorizationConfigLoad {
+    bool configured = false;
+    bool valid = false;
+    AuthorizationConfig config;
+    std::string error;
+};
+
+int HexNibble(char c) noexcept {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+// The configured value may be raw bytes or hexadecimal with a ``hex:``
+// prefix. The decoded key is returned in memory only; it is never logged.
+bool DecodeAuthorizationKey(const std::string& text, std::string& key,
+                            std::string& error) {
+    constexpr const char* kHexPrefix = "hex:";
+    if (text.rfind(kHexPrefix, 0) == 0) {
+        const std::string digits = text.substr(std::strlen(kHexPrefix));
+        if (digits.size() % 2 != 0) {
+            error = "authorization key hex encoding has odd length";
+            return false;
+        }
+        key.clear();
+        key.reserve(digits.size() / 2);
+        for (std::size_t i = 0; i < digits.size(); i += 2) {
+            const int high = HexNibble(digits[i]);
+            const int low = HexNibble(digits[i + 1]);
+            if (high < 0 || low < 0) {
+                error = "authorization key is not valid hexadecimal";
+                key.clear();
+                return false;
+            }
+            key.push_back(static_cast<char>((high << 4) | low));
+        }
+    } else {
+        key = text;
+    }
+    if (key.size() < kMinAuthorizationKeyBytes) {
+        error = "authorization key must be at least 32 bytes";
+        key.clear();
+        return false;
+    }
+    return true;
+}
+
+AuthorizationConfigLoad LoadAuthorizationConfig() {
+    AuthorizationConfigLoad load;
+    const char* key_text = std::getenv(kAuthorizationKeyEnv);
+    const char* key_id_text = std::getenv(kAuthorizationKeyIdEnv);
+    const bool key_present = key_text != nullptr && *key_text != '\0';
+    const bool key_id_present = key_id_text != nullptr && *key_id_text != '\0';
+    if (!key_present && !key_id_present) {
+        return load;
+    }
+    load.configured = true;
+    if (!key_present || !key_id_present) {
+        load.error = std::string(kAuthorizationKeyEnv) + " and " +
+                     kAuthorizationKeyIdEnv +
+                     " must be set together";
+        return load;
+    }
+    const std::string key_id(key_id_text);
+    if (!IsNonBlank(key_id)) {
+        load.error = std::string(kAuthorizationKeyIdEnv) +
+                     " must be a non-blank key id";
+        return load;
+    }
+    if (CountCodePoints(key_id) > kMaxAuthorizationKeyIdCodePoints) {
+        load.error = std::string(kAuthorizationKeyIdEnv) +
+                     " exceeds 128 characters";
+        return load;
+    }
+    std::string key;
+    std::string error;
+    if (!DecodeAuthorizationKey(key_text, key, error)) {
+        load.error = error;
+        return load;
+    }
+    load.config = AuthorizationConfig{key_id, std::move(key)};
+    load.valid = true;
+    return load;
+}
+
 #if !defined(_WIN32)
 int ConnectBridge(const CarlaBridgeConfig& config) {
     addrinfo hints{};
@@ -532,13 +599,20 @@ std::string ReadBridgeLine(int fd) {
 }
 #endif
 
-ordered_json CallCarlaBridge(const CarlaBridgeConfig& config,
-                             const std::string& request_id,
-                             const ordered_json& intent) {
+ordered_json CallCarlaBridge(
+    const CarlaBridgeConfig& config, const std::string& request_id,
+    const ordered_json& intent, const std::string& raw_payload,
+    const std::string& session_id,
+    const std::optional<long long>& expected_context_revision,
+    const std::optional<ak::agent::RuntimeAuthorizationProof>& authorization) {
 #if defined(_WIN32)
     (void)config;
     (void)request_id;
     (void)intent;
+    (void)raw_payload;
+    (void)session_id;
+    (void)expected_context_revision;
+    (void)authorization;
     throw std::runtime_error(
         "carla bridge: not supported by this Windows host build");
 #else
@@ -548,7 +622,28 @@ ordered_json CallCarlaBridge(const CarlaBridgeConfig& config,
     request["intent_id"] = intent.at("intent_id");
     request["capability_id"] = kParkingCapabilityId;
     request["token"] = config.token;
+    // ``payload`` is the parsed object the existing bridge consumes.
+    // ``raw_payload`` is the exact UTF-8 payload string the Kernel signed;
+    // downstream authorization work verifies it without re-serialization.
     request["payload"] = intent;
+    request["raw_payload"] = raw_payload;
+    // Experimental authorization binds the persistent Session identity and the
+    // expected Context revision. v1 requests may carry null/empty values.
+    request["session_id"] = session_id.empty() ? ordered_json(nullptr)
+                                               : ordered_json(session_id);
+    request["expected_context_revision"] =
+        expected_context_revision.has_value()
+            ? ordered_json(*expected_context_revision)
+            : ordered_json(nullptr);
+    // Forward the exact Kernel-produced proof for an experimental request.
+    // v1 requests have no proof and omit the field.
+    if (authorization.has_value() && !authorization->Empty()) {
+        request["authorization"] = ordered_json{
+            {"algorithm", authorization->algorithm},
+            {"key_id", authorization->key_id},
+            {"digest", authorization->digest},
+            {"signature", authorization->signature}};
+    }
 
     const int fd = ConnectBridge(config);
     std::string line;
@@ -573,15 +668,21 @@ ordered_json CallCarlaBridge(const CarlaBridgeConfig& config,
 
 bool FiniteState(const ordered_json& state) {
     return state.is_object() && state.contains("x") && state.contains("y") &&
-           state.contains("speed") && IsFiniteJsonNumber(state.at("x")) &&
-           IsFiniteJsonNumber(state.at("y")) &&
-           IsFiniteJsonNumber(state.at("speed"));
+           state.contains("speed") &&
+           vln::host::IsFiniteJsonNumber(state.at("x")) &&
+           vln::host::IsFiniteJsonNumber(state.at("y")) &&
+           vln::host::IsFiniteJsonNumber(state.at("speed"));
 }
 
-std::string RunParkingMoveCarla(const CarlaBridgeConfig& config,
-                                const std::string& request_id,
-                                const ordered_json& intent) {
-    const ordered_json reply = CallCarlaBridge(config, request_id, intent);
+std::string RunParkingMoveCarla(
+    const CarlaBridgeConfig& config, const std::string& request_id,
+    const ordered_json& intent, const std::string& raw_payload,
+    const std::string& session_id,
+    const std::optional<long long>& expected_context_revision,
+    const std::optional<ak::agent::RuntimeAuthorizationProof>& authorization) {
+    const ordered_json reply = CallCarlaBridge(
+        config, request_id, intent, raw_payload, session_id,
+        expected_context_revision, authorization);
 
     if (!reply.is_object()) {
         throw std::runtime_error("carla bridge: response must be an object");
@@ -670,14 +771,19 @@ std::string RunParkingMoveCarla(const CarlaBridgeConfig& config,
     return output.dump();
 }
 
-std::string RunParkingMove(const std::string& payload,
-                           const std::string& request_id,
-                           const std::optional<CarlaBridgeConfig>& bridge) {
+std::string RunParkingMove(
+    const std::string& payload, const std::string& request_id,
+    const std::optional<CarlaBridgeConfig>& bridge,
+    const std::string& session_id,
+    const std::optional<long long>& expected_context_revision,
+    const std::optional<ak::agent::RuntimeAuthorizationProof>& authorization) {
     const ordered_json intent = ParseParkingIntent(payload);
     if (!bridge.has_value()) {
         return RunParkingMoveStub(intent);
     }
-    return RunParkingMoveCarla(*bridge, request_id, intent);
+    return RunParkingMoveCarla(*bridge, request_id, intent, payload,
+                               session_id, expected_context_revision,
+                               authorization);
 }
 
 // ---- Response construction ----------------------------------------------
@@ -703,6 +809,35 @@ ordered_json ErrorResponse(const std::optional<std::string>& request_id,
     ordered_json response = BuildResponse(request_id);
     response["error"] = ordered_json{{"code", code}, {"message", message}};
     return response;
+}
+
+// The Kernel adapter binds the proof it produced for the current synchronous
+// Run. The capability invoker reads it exactly as produced; an absent/empty
+// binding means the request is v1 (or unsigned) and no proof is available.
+std::optional<ak::agent::RuntimeAuthorizationProof>
+CurrentAuthorizationProof() {
+    const auto* proof = ak::authorization::CurrentInvocationAuthorization();
+    if (proof == nullptr || proof->Empty()) {
+        return std::nullopt;
+    }
+    return *proof;
+}
+
+// Proof propagation: the host never invents a proof. It only copies the
+// RuntimeSubmissionResult.authorization value produced by the signer-aware
+// Kernel adapter. The proof is not an ExecutionPermit.
+void AddAuthorizationProof(
+    ordered_json& response,
+    const ak::agent::RuntimeAuthorizationProof& proof) {
+    if (proof.Empty()) {
+        return;
+    }
+    ordered_json authorization;
+    authorization["algorithm"] = proof.algorithm;
+    authorization["key_id"] = proof.key_id;
+    authorization["digest"] = proof.digest;
+    authorization["signature"] = proof.signature;
+    response["authorization"] = std::move(authorization);
 }
 
 void WriteResponse(const ordered_json& response) {
@@ -754,6 +889,9 @@ struct ValidatedRequest {
     std::string request_id;
     std::string capability_id;
     std::string payload;
+    // True only for a structurally valid AgentIntent v2 request. The raw
+    // payload string above remains the sole signing input.
+    bool authorization_required = false;
     // Optional persistent-session extension fields. Empty session_id keeps the
     // original one-shot path unchanged.
     std::string session_id;
@@ -975,6 +1113,14 @@ std::uint64_t g_context_object_counter = 0;
 std::unique_ptr<vln::taichu::TaichuPlanningEngine> g_planner_engine;
 std::unique_ptr<ak::planner::Planner> g_planner;
 std::uint64_t g_planner_request_counter = 0;
+
+// Host-owned Kernel authorization signer. The shared_ptr keeps the signer
+// alive for as long as any issued authority handle or adapter holds it; it
+// is bound to the Host process lifetime.
+std::shared_ptr<const ak::authorization::AuthorizationSigner>
+    g_authorization_signer;
+bool g_authorization_configured = false;
+std::string g_authorization_error;
 
 const char* KernelStateName(ak::KernelObjectState state) noexcept {
     switch (state) {
@@ -1954,9 +2100,13 @@ ordered_json ExecutePersistentViaKernel(
         kParkingCapabilityId,
         bridge.has_value() ? kParkingCarlaProviderId : kParkingProviderId,
         [request_id = request.request_id,
+         session_id = request.session_id,
+         expected_context_revision = request.expected_context_revision,
          bridge](const std::string& payload) -> std::string {
             try {
-                return RunParkingMove(payload, request_id, bridge);
+                return RunParkingMove(payload, request_id, bridge, session_id,
+                                      expected_context_revision,
+                                      CurrentAuthorizationProof());
             } catch (const std::exception& exc) {
                 Log("parking.move execution failed request_id=" + request_id +
                     ": " + exc.what());
@@ -1977,12 +2127,22 @@ ordered_json ExecutePersistentViaKernel(
             }
         });
 
-    ak::runtime_integration::RuntimeExecutionAuthorityHandle authority =
-        ak::runtime_integration::IssueRuntimeExecutionAuthority(
+    // Experimental (v2) requests MUST use the signer-aware factory; v1 keeps
+    // the original issuance path unchanged. The host rejects a v2 request
+    // before reaching this point when no signer is configured, so the branch
+    // never silently falls back to an unsigned adapter.
+    ak::runtime_integration::RuntimeExecutionAuthorityHandle authority;
+    if (request.authorization_required) {
+        authority = ak::runtime_integration::IssueRuntimeExecutionAuthority(
+            *runtime, *session->session, true, g_authorization_signer);
+    } else {
+        authority = ak::runtime_integration::IssueRuntimeExecutionAuthority(
             *runtime, *session->session, true);
+    }
     const ak::agent::RuntimeRequestId request_id(request.request_id);
     const ak::agent::RuntimeInvocationRequest invocation{
-        request_id, request.capability_id, request.payload};
+        request_id, request.capability_id, request.payload,
+        request.authorization_required};
     const ak::agent::RuntimeSubmissionResult submission =
         authority.Port().Submit(invocation);
     const ak::agent::RuntimeObservation observation =
@@ -2044,6 +2204,10 @@ ordered_json ExecutePersistentViaKernel(
         response["error"] =
             ordered_json{{"code", error_code}, {"message", failure}};
     }
+    // The signed proof is preserved for completed, failed and workflow
+    // creation failure submissions alike; the adapter returns it whenever
+    // signing happened.
+    AddAuthorizationProof(response, submission.authorization);
 
     ordered_json output_json;
     bool output_parsed = false;
@@ -2202,9 +2366,13 @@ ordered_json ExecuteViaKernel(
         kParkingCapabilityId,
         bridge.has_value() ? kParkingCarlaProviderId : kParkingProviderId,
         [request_id = request.request_id,
+         session_id = request.session_id,
+         expected_context_revision = request.expected_context_revision,
          bridge](const std::string& payload) -> std::string {
             try {
-                return RunParkingMove(payload, request_id, bridge);
+                return RunParkingMove(payload, request_id, bridge, session_id,
+                                      expected_context_revision,
+                                      CurrentAuthorizationProof());
             } catch (const std::exception& exc) {
                 Log("parking.move execution failed request_id=" + request_id +
                     ": " + exc.what());
@@ -2230,13 +2398,21 @@ ordered_json ExecuteViaKernel(
         });
 
     // The sanctioned authorization path: the handle owns a
-    // RuntimePublicApiAdapter bound to this Runtime.
-    ak::runtime_integration::RuntimeExecutionAuthorityHandle authority =
-        ak::runtime_integration::IssueRuntimeExecutionAuthority(*runtime);
+    // RuntimePublicApiAdapter bound to this Runtime. Experimental (v2)
+    // requests use the signer-aware factory; v1 is unchanged.
+    ak::runtime_integration::RuntimeExecutionAuthorityHandle authority;
+    if (request.authorization_required) {
+        authority = ak::runtime_integration::IssueRuntimeExecutionAuthority(
+            *runtime, g_authorization_signer);
+    } else {
+        authority =
+            ak::runtime_integration::IssueRuntimeExecutionAuthority(*runtime);
+    }
 
     const ak::agent::RuntimeRequestId request_id(request.request_id);
     const ak::agent::RuntimeInvocationRequest invocation{
-        request_id, request.capability_id, request.payload};
+        request_id, request.capability_id, request.payload,
+        request.authorization_required};
 
     const ak::agent::RuntimeSubmissionResult submission =
         authority.Port().Submit(invocation);
@@ -2290,6 +2466,7 @@ ordered_json ExecuteViaKernel(
         }
         response["error"] = ordered_json{{"code", code}, {"message", message}};
     }
+    AddAuthorizationProof(response, submission.authorization);
     return response;
 }
 
@@ -2332,6 +2509,34 @@ ordered_json HandleRequestLine(
         return HandleSessionContextUpdate(request);
     }
 
+    // AgentIntent version recognition happens before any Session/Runtime is
+    // created. A structurally invalid v2 payload is rejected here; a valid v2
+    // payload additionally requires a configured signer, so it can never fall
+    // back to the unsigned v1 path.
+    vln::host::AgentIntentEnvelope envelope;
+    std::string intent_error;
+    if (!vln::host::ParseAgentIntentEnvelope(request.capability_id,
+                                             request.payload, envelope,
+                                             intent_error)) {
+        return ErrorResponse(request.request_id, kErrInvalidField,
+                             intent_error);
+    }
+    if (envelope.authorization_required) {
+        if (g_authorization_signer == nullptr) {
+            if (g_authorization_configured) {
+                return ErrorResponse(
+                    request.request_id, kErrAuthorizationConfigInvalid,
+                    "experimental authorization rejected: " +
+                        g_authorization_error);
+            }
+            return ErrorResponse(
+                request.request_id, kErrAuthorizationUnavailable,
+                "experimental authorization rejected: no Kernel authorization "
+                "signer is configured");
+        }
+        request.authorization_required = true;
+    }
+
     return ExecuteViaKernel(request, bridge);
 }
 
@@ -2361,6 +2566,36 @@ int main() {
     } else {
         Log("no CARLA execution bridge configured; parking.move uses the "
             "simulation stub");
+    }
+
+    // Kernel authorization signer (host-owned configuration). An absent or
+    // invalid configuration does NOT stop the v1 host; it only disables
+    // experimental (v2) requests, which then fail closed.
+    const AuthorizationConfigLoad authorization_load = LoadAuthorizationConfig();
+    if (authorization_load.valid) {
+        try {
+            g_authorization_signer =
+                std::make_shared<ak::authorization::HmacSha256Signer>(
+                    authorization_load.config.key_id,
+                    authorization_load.config.key);
+            g_authorization_configured = true;
+            Log("Kernel authorization signer configured");
+        } catch (const std::exception& error) {
+            g_authorization_configured = true;
+            g_authorization_error = error.what();
+            Log("warning: Kernel authorization signer construction failed: " +
+                g_authorization_error +
+                "; experimental authorization requests will be rejected");
+        }
+    } else if (authorization_load.configured) {
+        g_authorization_configured = true;
+        g_authorization_error = authorization_load.error;
+        Log("warning: invalid Kernel authorization configuration: " +
+            g_authorization_error +
+            "; experimental authorization requests will be rejected");
+    } else {
+        Log("no Kernel authorization signer configured; experimental "
+            "authorization requests will be rejected");
     }
 
     const vln::taichu::PlannerBridgeLoad planner_load =

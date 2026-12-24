@@ -55,9 +55,11 @@ __all__ = [
     "KIND_TRAFFIC_INFRASTRUCTURE",
     "KIND_SENSOR",
     "KIND_CONTROLLER",
+    "KIND_SPECTATOR",
     "KIND_UNKNOWN",
     "DYNAMIC_OBSTACLE_KINDS",
     "STATIC_OBSTACLE_KINDS",
+    "NON_OBSTACLE_ACTOR_KINDS",
     "OCCUPANCY_UNKNOWN",
     "OCCUPANCY_UNAVAILABLE",
     "SNAPSHOT_ROTATION_ORDER",
@@ -78,6 +80,7 @@ __all__ = [
     "classify_actor_kind",
     "find_ego_actor",
     "ground_footprint_polygon",
+    "collect_live_actor_records",
     "collect_scene_snapshot",
     "scene_snapshot_from_metadata",
     "load_scene_snapshot",
@@ -126,6 +129,7 @@ KIND_STATIC_PROP = "STATIC_PROP"
 KIND_TRAFFIC_INFRASTRUCTURE = "TRAFFIC_INFRASTRUCTURE"
 KIND_SENSOR = "SENSOR"
 KIND_CONTROLLER = "CONTROLLER"
+KIND_SPECTATOR = "SPECTATOR"
 KIND_UNKNOWN = "UNKNOWN"
 _KINDS = frozenset(
     {
@@ -135,6 +139,7 @@ _KINDS = frozenset(
         KIND_TRAFFIC_INFRASTRUCTURE,
         KIND_SENSOR,
         KIND_CONTROLLER,
+        KIND_SPECTATOR,
         KIND_UNKNOWN,
     }
 )
@@ -145,8 +150,11 @@ _KINDS = frozenset(
 DYNAMIC_OBSTACLE_KINDS = frozenset({KIND_VEHICLE, KIND_PEDESTRIAN, KIND_UNKNOWN})
 #: Kinds that are fixed scene furniture.
 STATIC_OBSTACLE_KINDS = frozenset({KIND_STATIC_PROP, KIND_TRAFFIC_INFRASTRUCTURE})
-#: Actors that are part of the vehicle stack, not obstacles.
-_NON_OBSTACLE_KINDS = frozenset({KIND_SENSOR, KIND_CONTROLLER})
+#: Actors that are part of the vehicle stack or simulator client, not obstacles.
+_NON_OBSTACLE_KINDS = frozenset(
+    {KIND_SENSOR, KIND_CONTROLLER, KIND_SPECTATOR}
+)
+NON_OBSTACLE_ACTOR_KINDS = _NON_OBSTACLE_KINDS
 
 OCCUPANCY_UNKNOWN = "UNKNOWN"
 OCCUPANCY_UNAVAILABLE = "UNAVAILABLE"
@@ -245,6 +253,8 @@ def classify_actor_kind(type_id: object) -> str:
         return KIND_SENSOR
     if text.startswith("controller."):
         return KIND_CONTROLLER
+    if text == "spectator" or text.startswith("spectator."):
+        return KIND_SPECTATOR
     if text.startswith("traffic."):
         return KIND_TRAFFIC_INFRASTRUCTURE
     if text.startswith("static."):
@@ -2011,6 +2021,67 @@ def _as_waypoints(value: object) -> tuple[object, ...]:
     return (value,)
 
 
+def collect_live_actor_records(
+    world: object,
+    *,
+    captured_at_utc: str,
+    frame: Optional[int] = None,
+) -> tuple[ActorRecord, ...]:
+    """Collect every live actor as a read-only :class:`ActorRecord`.
+
+    Reuses the same actor collector as :func:`collect_scene_snapshot` so
+    geometry, velocity, angular velocity, footprint and source frame stay
+    aligned with the snapshot schema. No spawn, tick or mutation occurs.
+    """
+
+    timestamp = captured_at_utc or _utc_now()
+    frame_value = _frame_of(world) if frame is None else int(frame)
+    placeholder_ego = EgoState(
+        available=False,
+        actor_id=None,
+        role_name="",
+        type_id="",
+        world_location=None,
+        world_rotation=None,
+        linear_velocity=None,
+        angular_velocity=None,
+        acceleration=None,
+        speed_mps=None,
+        bounding_box=None,
+        bounding_box_status=SECTION_UNKNOWN,
+        ground_footprint=(),
+        length_m=None,
+        width_m=None,
+        height_m=None,
+        waypoint=None,
+        lane_samples=(),
+        frame=frame_value,
+        captured_at_utc=timestamp,
+        source="not collected: live actor geometry helper",
+        errors=(),
+    )
+    raw = list(world.get_actors())
+    records: list[ActorRecord] = []
+    for index, actor in enumerate(raw):
+        records.append(
+            _collect_actor(
+                actor,
+                ego=placeholder_ego,
+                captured_at_utc=timestamp,
+                frame=frame_value,
+                record_index=index,
+            )
+        )
+    records.sort(
+        key=lambda item: (
+            item.actor_id is None,
+            item.actor_id if item.actor_id is not None else 0,
+            item.record_index,
+        )
+    )
+    return tuple(records)
+
+
 def collect_scene_snapshot(
     world: object,
     carla_module: object,
@@ -2086,7 +2157,10 @@ def collect_scene_snapshot(
             record_index=record_index,
         )
         actor_records.append(record)
-        if record.status != SECTION_COMPLETE:
+        if (
+            record.status != SECTION_COMPLETE
+            and record.kind not in _NON_OBSTACLE_KINDS
+        ):
             actors_status = SECTION_PARTIAL
             errors.append(
                 f"actor {record.identity_key} geometry UNKNOWN: "
@@ -2158,7 +2232,11 @@ def collect_scene_snapshot(
 
     # Geometry evidence: what raw geometry this capture actually produced.
     geometry_errors = list(env_api_errors) + list(env_item_failures)
-    if any(item.status != SECTION_COMPLETE for item in actor_records):
+    if any(
+        item.status != SECTION_COMPLETE
+        and item.kind not in _NON_OBSTACLE_KINDS
+        for item in actor_records
+    ):
         geometry_errors.append("one or more actor boxes are UNKNOWN")
     geometry = GeometryEvidence(
         available=actors_status != SECTION_UNAVAILABLE or static_status != SECTION_UNAVAILABLE,

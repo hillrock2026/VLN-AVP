@@ -68,6 +68,7 @@ __all__ = [
     "SceneGraphResult",
     "SceneTargetBundle",
     "attach_stage_executors",
+    "attach_simulation_stage_executors",
     "build_production_registry",
     "compose_scene_graph",
     "derive_scene_target_bundle",
@@ -487,6 +488,7 @@ def _live_contracts() -> tuple[SkillContract, ...]:
                 _port("alignment_result_path", "string"),
                 _port("alignment_authorization_path", "string"),
                 _port("binding_path", "string"),
+                _port("entry_candidate_binding", "object", required=False),
             ),
             outputs=(
                 _port("motion_result", "object"),
@@ -671,6 +673,66 @@ def attach_stage_executors(
                 terminal_role=contract.terminal_role,
                 kernel_capability=contract.kernel_capability,
                 metadata=dict(contract.metadata),
+            ),
+            replace=True,
+        )
+        attached.append(skill_id)
+    return tuple(sorted(attached))
+
+
+def attach_simulation_stage_executors(
+    registry: SkillRegistry,
+    executors: Mapping[str, Callable[[Mapping[str, Any]], Mapping[str, Any]]],
+) -> tuple[str, ...]:
+    """Attach real session executors for an explicit simulation development run.
+
+    This mirrors :func:`attach_stage_executors` but accepts an explicit
+    :class:`~vln.simulation_motion.SimulationMotionDelegate` for motion skills.
+    A plain callable, a Kernel delegate or any other object is still refused,
+    so simulation motion can only enter through the explicit simulation
+    boundary.
+    """
+
+    from vln.simulation_motion import SimulationMotionDelegate
+
+    attached: list[str] = []
+    for skill_id, executor in executors.items():
+        contract = registry.get(skill_id)
+        if contract.execution_mode == SkillMode.MOTION and not isinstance(
+            executor, SimulationMotionDelegate
+        ):
+            raise TypeError(
+                f"simulation motion skill {skill_id!r} may only be executed by "
+                "an explicit SimulationMotionDelegate"
+            )
+        if not callable(executor):
+            raise TypeError(f"executor for {skill_id!r} must be callable")
+        registry.register(
+            SkillContract(
+                skill_id=contract.skill_id,
+                name=contract.name,
+                version=contract.version,
+                description=contract.description,
+                input_schema=contract.input_schema,
+                output_schema=contract.output_schema,
+                preconditions=contract.preconditions,
+                postconditions=contract.postconditions,
+                failure_states=contract.failure_states,
+                required_capabilities=contract.required_capabilities,
+                execution_mode=contract.execution_mode,
+                implementation_reference=contract.implementation_reference,
+                implementation=executor,
+                status=SkillStatus.DELEGATED,
+                existing_stage=contract.existing_stage,
+                terminal_role=contract.terminal_role,
+                kernel_capability=getattr(
+                    executor, "kernel_capability", contract.kernel_capability
+                ),
+                metadata={
+                    **dict(contract.metadata),
+                    "simulation_development": True,
+                    "production_evidence_allowed": False,
+                },
             ),
             replace=True,
         )

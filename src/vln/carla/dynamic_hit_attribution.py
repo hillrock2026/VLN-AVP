@@ -31,9 +31,11 @@ unattributed or invalid hit keeps the cell ``UNKNOWN``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional, Sequence
 
 __all__ = [
@@ -47,11 +49,29 @@ __all__ = [
     "ATTRIBUTION_NO_BODY_HIT",
     "ATTRIBUTION_STATIC_BODY_HIT",
     "CLASSIFICATIONS",
+    "PROVENANCE_VALID",
+    "PROVENANCE_INVALID",
+    "STATE_NO_ACTOR_OVERLAP",
+    "STATE_AABB_OVERLAP_CONFIRMED",
+    "STATE_AABB_OVERLAP_NO_SEMANTIC_BODY_HIT",
+    "STATE_SEMANTIC_EGO",
+    "STATE_SEMANTIC_NON_EGO",
+    "STATE_SEMANTIC_STATIC_BODY",
+    "STATE_MIXED_IDENTITY",
+    "STATE_UNATTRIBUTED_HIT",
+    "STATE_INVALID_PROBE",
+    "STATE_NO_USABLE_IDENTITY_EVIDENCE",
+    "IDENTITY_EVIDENCE_STATES",
+    "identity_evidence_state",
     "ActorBox",
     "ProbeHit",
     "ProbeRigEvidence",
+    "ProbeFrameProvenance",
     "DynamicIdentityEvidence",
     "CellDynamicAttribution",
+    "DynamicIdentityEvidenceSerializationError",
+    "canonical_json_bytes",
+    "verify_identity_evidence_digest",
     "classify_cell_dynamic_attribution",
     "SemanticLidarIdentityProbe",
 ]
@@ -83,7 +103,95 @@ HIT_VALID_ACTOR = "VALID_ACTOR"
 HIT_ENVIRONMENT = "ENVIRONMENT"
 HIT_INVALID = "INVALID"
 
+#: Capture-frame provenance status of one identity-probe evidence object.
+PROVENANCE_VALID = "VALID"
+PROVENANCE_INVALID = "INVALID"
+
+#: Structured actor-to-cell evidence states. AABB overlap and semantic ray-hit
+#: attribution are deliberately separate states and never conflated.
+STATE_NO_ACTOR_OVERLAP = "NO_ACTOR_OVERLAP"
+STATE_AABB_OVERLAP_CONFIRMED = "ACTOR_AABB_OVERLAP_CONFIRMED"
+STATE_AABB_OVERLAP_NO_SEMANTIC_BODY_HIT = (
+    "ACTOR_AABB_OVERLAP_CONFIRMED_NO_SEMANTIC_BODY_HIT"
+)
+STATE_SEMANTIC_EGO = "SEMANTIC_HIT_ATTRIBUTED_TO_EGO"
+STATE_SEMANTIC_NON_EGO = "SEMANTIC_HIT_ATTRIBUTED_TO_NON_EGO"
+STATE_SEMANTIC_STATIC_BODY = "SEMANTIC_STATIC_BODY_HIT_PRESENT"
+STATE_MIXED_IDENTITY = "MIXED_IDENTITY_EVIDENCE"
+STATE_UNATTRIBUTED_HIT = "UNATTRIBUTED_HIT"
+STATE_INVALID_PROBE = "INVALID_PROBE"
+STATE_NO_USABLE_IDENTITY_EVIDENCE = "NO_USABLE_IDENTITY_EVIDENCE"
+
+IDENTITY_EVIDENCE_STATES = (
+    STATE_NO_ACTOR_OVERLAP,
+    STATE_AABB_OVERLAP_CONFIRMED,
+    STATE_AABB_OVERLAP_NO_SEMANTIC_BODY_HIT,
+    STATE_SEMANTIC_EGO,
+    STATE_SEMANTIC_NON_EGO,
+    STATE_SEMANTIC_STATIC_BODY,
+    STATE_MIXED_IDENTITY,
+    STATE_UNATTRIBUTED_HIT,
+    STATE_INVALID_PROBE,
+    STATE_NO_USABLE_IDENTITY_EVIDENCE,
+)
+
+
+def identity_evidence_state(
+    classification: Optional[str],
+    *,
+    overlap_confirmed: bool,
+    probe_present: bool,
+) -> str:
+    """Map one cell's dynamic classification to the explicit evidence state."""
+
+    if not overlap_confirmed:
+        if classification in (None, ATTRIBUTION_NO_OVERLAP):
+            return STATE_NO_ACTOR_OVERLAP
+        return STATE_NO_ACTOR_OVERLAP
+    if not probe_present or classification is None:
+        return STATE_NO_USABLE_IDENTITY_EVIDENCE
+    if classification == ATTRIBUTION_EGO_CONFIRMED:
+        return STATE_SEMANTIC_EGO
+    if classification == ATTRIBUTION_NON_EGO_CONFIRMED:
+        return STATE_SEMANTIC_NON_EGO
+    if classification == ATTRIBUTION_MIXED:
+        return STATE_MIXED_IDENTITY
+    if classification == ATTRIBUTION_UNATTRIBUTED:
+        return STATE_UNATTRIBUTED_HIT
+    if classification == ATTRIBUTION_INVALID:
+        return STATE_INVALID_PROBE
+    if classification == ATTRIBUTION_STATIC_BODY_HIT:
+        return STATE_SEMANTIC_STATIC_BODY
+    if classification == ATTRIBUTION_NO_BODY_HIT:
+        return STATE_AABB_OVERLAP_NO_SEMANTIC_BODY_HIT
+    if classification == ATTRIBUTION_NO_OVERLAP:
+        return STATE_NO_ACTOR_OVERLAP
+    return STATE_NO_USABLE_IDENTITY_EVIDENCE
+
 _EPS = 1e-9
+
+
+class DynamicIdentityEvidenceSerializationError(ValueError):
+    """Raised when probe evidence cannot be serialized deterministically."""
+
+
+def canonical_json_bytes(payload: Any) -> bytes:
+    """Deterministic JSON encoding used for evidence digests."""
+
+    try:
+        text = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as exc:
+        raise DynamicIdentityEvidenceSerializationError(
+            f"dynamic identity evidence serialization failed: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+    return text.encode("utf-8")
 
 #: Default downward fans. 91 channels over +/-80 deg relative to straight down,
 #: 600k points/s at 10 Hz and two ticks covers a full azimuth circle. One fan is
@@ -198,6 +306,8 @@ class ProbeHit:
     actor_id: Optional[str]
     validity: str
     cos_inc_angle: float
+    frame: Optional[int] = None
+    rig_id: Optional[str] = None
 
     def __post_init__(self) -> None:
         if len(self.world_xyz) != 3 or not all(
@@ -206,6 +316,8 @@ class ProbeHit:
             raise ValueError("world_xyz must be three finite numbers")
         if self.validity not in (HIT_VALID_ACTOR, HIT_ENVIRONMENT, HIT_INVALID):
             raise ValueError(f"unknown hit validity {self.validity!r}")
+        if self.frame is not None and type(self.frame) is not int:
+            raise ValueError("hit frame must be an int or None")
 
     def to_metadata(self) -> dict:
         return {
@@ -214,7 +326,10 @@ class ProbeHit:
             "object_tag": int(self.object_tag),
             "actor_id": self.actor_id,
             "validity": self.validity,
+            "classification": self.validity,
             "cos_inc_angle": round(float(self.cos_inc_angle), 6),
+            "frame": self.frame,
+            "rig_id": self.rig_id,
         }
 
 
@@ -231,18 +346,95 @@ class ProbeRigEvidence:
     reasons: tuple[str, ...]
     mode: str = "vertical_fan"
     config: Mapping[str, Any] = field(default_factory=dict)
+    rig_id: str = ""
 
     def to_metadata(self) -> dict:
         return {
+            "rig_id": self.rig_id,
             "actor_id": self.actor_id,
             "origin_world_m": _round_xyz(self.origin_world),
             "frames": list(self.frames),
+            "frame_before": self.frames[0] if self.frames else None,
+            "frame_after": self.frames[-1] if self.frames else None,
             "detection_count": self.detection_count,
             "actor_returns": self.actor_returns,
             "valid": self.valid,
             "reasons": list(self.reasons),
             "mode": self.mode,
             "config": {key: value for key, value in self.config.items()},
+        }
+
+
+@dataclass(frozen=True)
+class ProbeFrameProvenance:
+    """Temporal association between one probe pass and one occupancy capture.
+
+    The semantic-lidar probe ticks the simulator across
+    ``probe_frame_before..probe_frame_after``. The occupancy capture is
+    read-only and must run inside one stable frame window. The evidence is
+    only usable for that capture when:
+
+    * the probe frame range is valid and non-regressing;
+    * the capture window is stable (``capture_frame_before ==
+      capture_frame_after``);
+    * the probe ended at the capture frame (``probe_frame_after ==
+      capture_frame_before`` when ``max_gap_frames == 0``);
+    * every hit and every valid rig carries a frame inside the probe range.
+
+    Anything else is ``INVALID`` and keeps dynamic-overlap cells UNKNOWN.
+    """
+
+    probe_frame_before: int
+    probe_frame_after: int
+    capture_frame_before: Optional[int]
+    capture_frame_after: Optional[int]
+    capture_timestamp_utc: Optional[str]
+    max_gap_frames: int
+    status: str
+    reasons: tuple[str, ...] = ()
+    hit_count: int = 0
+    hit_missing_frame_count: int = 0
+    hit_out_of_range_count: int = 0
+    rig_count: int = 0
+    rig_missing_frame_count: int = 0
+    rig_out_of_range_count: int = 0
+
+    def __post_init__(self) -> None:
+        if self.status not in (PROVENANCE_VALID, PROVENANCE_INVALID):
+            raise ValueError(f"unknown provenance status {self.status!r}")
+
+    @property
+    def valid(self) -> bool:
+        return self.status == PROVENANCE_VALID
+
+    def to_metadata(self) -> dict:
+        return {
+            "schema": "vln.carla.probe_frame_provenance.v1",
+            "status": self.status,
+            "valid": self.valid,
+            "temporal_rule": (
+                "probe_frame_after == capture_frame_before == "
+                "capture_frame_after; every hit and valid rig frame inside "
+                "[probe_frame_before, probe_frame_after]"
+            ),
+            "probe_frame_before": self.probe_frame_before,
+            "probe_frame_after": self.probe_frame_after,
+            "capture_frame_before": self.capture_frame_before,
+            "capture_frame_after": self.capture_frame_after,
+            "capture_timestamp_utc": self.capture_timestamp_utc,
+            "max_gap_frames": self.max_gap_frames,
+            "frame_gap": (
+                None
+                if self.capture_frame_before is None
+                else self.capture_frame_before - self.probe_frame_after
+            ),
+            "hit_count": self.hit_count,
+            "hit_missing_frame_count": self.hit_missing_frame_count,
+            "hit_out_of_range_count": self.hit_out_of_range_count,
+            "rig_count": self.rig_count,
+            "rig_missing_frame_count": self.rig_missing_frame_count,
+            "rig_out_of_range_count": self.rig_out_of_range_count,
+            "reasons": list(self.reasons),
         }
 
 
@@ -262,6 +454,14 @@ class CellDynamicAttribution:
     sample_count: int
     rig_valid: bool
     reasons: tuple[str, ...] = ()
+    #: Indices into ``DynamicIdentityEvidence.hits`` that fall in this cell.
+    hit_indices: tuple[int, ...] = ()
+    ego_hit_indices: tuple[int, ...] = ()
+    non_ego_hit_indices: Mapping[str, tuple[int, ...]] = field(
+        default_factory=dict
+    )
+    unattributed_hit_indices: tuple[int, ...] = ()
+    invalid_hit_indices: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         if self.classification not in CLASSIFICATIONS:
@@ -298,6 +498,14 @@ class CellDynamicAttribution:
             "sample_count": self.sample_count,
             "rig_valid": self.rig_valid,
             "reasons": list(self.reasons),
+            "hit_indices": list(self.hit_indices),
+            "ego_hit_indices": list(self.ego_hit_indices),
+            "non_ego_hit_indices": {
+                str(key): list(value)
+                for key, value in self.non_ego_hit_indices.items()
+            },
+            "unattributed_hit_indices": list(self.unattributed_hit_indices),
+            "invalid_hit_indices": list(self.invalid_hit_indices),
         }
 
 
@@ -417,6 +625,7 @@ class DynamicIdentityEvidence:
     actor_boxes: Mapping[str, ActorBox]
     valid: bool
     reasons: tuple[str, ...] = ()
+    frame_provenance: Optional[ProbeFrameProvenance] = None
 
     def __post_init__(self) -> None:
         if not self.scene_id:
@@ -425,6 +634,10 @@ class DynamicIdentityEvidence:
             raise ValueError("ego_actor_id must be an int")
         if not self.captured_at_utc:
             raise ValueError("captured_at_utc must be non-blank")
+        if type(self.frame_before) is not int or type(self.frame_after) is not int:
+            raise ValueError("probe frames must be ints")
+        if self.frame_before < 0 or self.frame_after < self.frame_before:
+            raise ValueError("probe frame range must be ordered and non-negative")
 
     def rigs_for(self, actor_id: str) -> tuple[ProbeRigEvidence, ...]:
         return tuple(
@@ -433,6 +646,113 @@ class DynamicIdentityEvidence:
 
     def box_for(self, actor_id: str) -> Optional[ActorBox]:
         return self.actor_boxes.get(str(actor_id))
+
+    def evidence_digest(self) -> str:
+        """SHA-256 of the canonical full evidence (including every hit)."""
+
+        return str(self.to_metadata(include_hits=True)["evidence_digest"])
+
+    def bind_capture_frame(
+        self,
+        *,
+        capture_frame_before: int,
+        capture_frame_after: int,
+        capture_timestamp_utc: Optional[str] = None,
+        max_gap_frames: int = 0,
+    ) -> "DynamicIdentityEvidence":
+        """Bind this probe pass to one occupancy capture's frame window.
+
+        Fail closed: any missing/invalid frame, unstable capture window, frame
+        gap, or hit/rig frame outside the probe frame range marks the returned
+        evidence invalid. ``same_geometry`` alone never establishes freshness.
+        """
+
+        reasons: list[str] = []
+        if type(max_gap_frames) is not int or max_gap_frames < 0:
+            raise ValueError("max_gap_frames must be a non-negative int")
+        if type(capture_frame_before) is not int or type(capture_frame_after) is not int:
+            reasons.append("CAPTURE_FRAME_MISSING")
+        else:
+            if capture_frame_before < 0 or capture_frame_after < 0:
+                reasons.append("CAPTURE_FRAME_INVALID")
+            if capture_frame_before != capture_frame_after:
+                reasons.append(
+                    "CAPTURE_FRAME_WINDOW_UNSTABLE:"
+                    f"{capture_frame_before}->{capture_frame_after}"
+                )
+            if self.frame_after > capture_frame_before:
+                reasons.append(
+                    "PROBE_AFTER_CAPTURE_FRAME:"
+                    f"probe_after={self.frame_after}:"
+                    f"capture_before={capture_frame_before}"
+                )
+            elif capture_frame_before - self.frame_after > max_gap_frames:
+                reasons.append(
+                    "PROBE_CAPTURE_FRAME_GAP:"
+                    f"{capture_frame_before - self.frame_after}"
+                )
+        hit_missing = 0
+        hit_out_of_range = 0
+        for hit in self.hits:
+            if hit.frame is None:
+                hit_missing += 1
+            elif not (self.frame_before <= hit.frame <= self.frame_after):
+                hit_out_of_range += 1
+        if hit_missing:
+            reasons.append(f"HIT_FRAME_MISSING:{hit_missing}")
+        if hit_out_of_range:
+            reasons.append(f"HIT_FRAME_OUT_OF_PROBE_RANGE:{hit_out_of_range}")
+        rig_missing = 0
+        rig_out_of_range = 0
+        for rig in self.rigs:
+            frame_list = tuple(int(value) for value in rig.frames)
+            if rig.valid and not frame_list:
+                rig_missing += 1
+            if any(
+                not (self.frame_before <= value <= self.frame_after)
+                for value in frame_list
+            ):
+                rig_out_of_range += 1
+        if rig_missing:
+            reasons.append(f"RIG_FRAME_MISSING:{rig_missing}")
+        if rig_out_of_range:
+            reasons.append(f"RIG_FRAME_OUT_OF_PROBE_RANGE:{rig_out_of_range}")
+        status = PROVENANCE_INVALID if reasons else PROVENANCE_VALID
+        provenance = ProbeFrameProvenance(
+            probe_frame_before=self.frame_before,
+            probe_frame_after=self.frame_after,
+            capture_frame_before=(
+                capture_frame_before
+                if type(capture_frame_before) is int
+                else None
+            ),
+            capture_frame_after=(
+                capture_frame_after
+                if type(capture_frame_after) is int
+                else None
+            ),
+            capture_timestamp_utc=capture_timestamp_utc,
+            max_gap_frames=max_gap_frames,
+            status=status,
+            reasons=tuple(reasons),
+            hit_count=len(self.hits),
+            hit_missing_frame_count=hit_missing,
+            hit_out_of_range_count=hit_out_of_range,
+            rig_count=len(self.rigs),
+            rig_missing_frame_count=rig_missing,
+            rig_out_of_range_count=rig_out_of_range,
+        )
+        merged_reasons = tuple(self.reasons) + (
+            tuple(f"FRAME_PROVENANCE:{reason}" for reason in reasons)
+            if reasons
+            else ()
+        )
+        return replace(
+            self,
+            frame_provenance=provenance,
+            valid=bool(self.valid and provenance.valid),
+            reasons=merged_reasons,
+        )
 
     def classify_cell(
         self,
@@ -450,6 +770,41 @@ class DynamicIdentityEvidence:
         reasons: list[str] = []
         if not rig_valid:
             reasons.append("PROBE_GLOBAL_INVALID")
+        frame_range_ok = True
+        if self.frame_provenance is not None:
+            provenance = self.frame_provenance
+            if not provenance.valid:
+                frame_range_ok = False
+                reasons.append(
+                    "PROBE_FRAME_PROVENANCE_INVALID:"
+                    + ("|".join(provenance.reasons) or provenance.status)
+                )
+            elif (
+                provenance.probe_frame_before != self.frame_before
+                or provenance.probe_frame_after != self.frame_after
+            ):
+                frame_range_ok = False
+                reasons.append("PROBE_FRAME_PROVENANCE_RANGE_MISMATCH")
+            else:
+                missing = sum(1 for hit in self.hits if hit.frame is None)
+                out_of_range = sum(
+                    1
+                    for hit in self.hits
+                    if hit.frame is not None
+                    and not (
+                        self.frame_before <= hit.frame <= self.frame_after
+                    )
+                )
+                if missing:
+                    frame_range_ok = False
+                    reasons.append(f"HIT_FRAME_MISSING:{missing}")
+                if out_of_range:
+                    frame_range_ok = False
+                    reasons.append(
+                        f"HIT_FRAME_OUT_OF_PROBE_RANGE:{out_of_range}"
+                    )
+            if not frame_range_ok:
+                rig_valid = False
         for actor_id in overlaps:
             actor_rigs = self.rigs_for(actor_id)
             if not actor_rigs:
@@ -466,9 +821,19 @@ class DynamicIdentityEvidence:
                 continue
             if live_actor_boxes is not None:
                 live = live_actor_boxes.get(actor_id)
-                if live is None or not box.same_geometry(live):
+                if live is None:
                     rig_valid = False
-                    reasons.append(f"ACTOR_GEOMETRY_CHANGED:{actor_id}")
+                    reasons.append(f"ACTOR_GEOMETRY_MISSING:{actor_id}")
+                else:
+                    if str(live.actor_id) != str(box.actor_id):
+                        rig_valid = False
+                        reasons.append(f"ACTOR_IDENTITY_MISMATCH:{actor_id}")
+                    if str(live.type_id) != str(box.type_id):
+                        rig_valid = False
+                        reasons.append(f"ACTOR_TYPE_MISMATCH:{actor_id}")
+                    if not box.same_geometry(live):
+                        rig_valid = False
+                        reasons.append(f"ACTOR_GEOMETRY_CHANGED:{actor_id}")
         half = 0.5 * resolution_m
         ego_id = str(self.ego_actor_id)
         ego_hits = 0
@@ -477,15 +842,22 @@ class DynamicIdentityEvidence:
         invalid = 0
         unattributed = 0
         samples = 0
-        for hit in self.hits:
+        hit_indices: list[int] = []
+        ego_hit_indices: list[int] = []
+        non_ego_hit_indices: dict[str, list[int]] = {}
+        unattributed_hit_indices: list[int] = []
+        invalid_hit_indices: list[int] = []
+        for hit_index, hit in enumerate(self.hits):
             hx, hy, hz = hit.world_xyz
             if abs(hx - x) > half + _EPS or abs(hy - y) > half + _EPS:
                 continue
             samples += 1
+            hit_indices.append(hit_index)
             in_band = body_lower_m + _EPS < hz <= body_top_m + _EPS
             if hit.validity == HIT_INVALID:
                 if in_band:
                     invalid += 1
+                    invalid_hit_indices.append(hit_index)
                 continue
             if not in_band:
                 continue
@@ -493,10 +865,39 @@ class DynamicIdentityEvidence:
                 static_body += 1
             elif hit.actor_id == ego_id:
                 ego_hits += 1
+                ego_hit_indices.append(hit_index)
             elif hit.actor_id is not None:
-                non_ego_hits[hit.actor_id] = non_ego_hits.get(hit.actor_id, 0) + 1
+                hit_box = self.actor_boxes.get(str(hit.actor_id))
+                live_box = (
+                    None
+                    if live_actor_boxes is None
+                    else live_actor_boxes.get(str(hit.actor_id))
+                )
+                identity_ok = hit_box is not None and (
+                    live_actor_boxes is None
+                    or (
+                        live_box is not None
+                        and str(live_box.type_id) == str(hit_box.type_id)
+                        and live_box.same_geometry(hit_box)
+                    )
+                )
+                if not identity_ok:
+                    invalid += 1
+                    invalid_hit_indices.append(hit_index)
+                    rig_valid = False
+                    reasons.append(
+                        f"HIT_ACTOR_IDENTITY_UNRESOLVED:{hit.actor_id}"
+                    )
+                    continue
+                non_ego_hits[str(hit.actor_id)] = (
+                    non_ego_hits.get(str(hit.actor_id), 0) + 1
+                )
+                non_ego_hit_indices.setdefault(str(hit.actor_id), []).append(
+                    hit_index
+                )
             else:
                 unattributed += 1
+                unattributed_hit_indices.append(hit_index)
         result = classify_cell_dynamic_attribution(
             overlap_actor_ids=overlaps,
             ego_actor_id=self.ego_actor_id,
@@ -509,24 +910,87 @@ class DynamicIdentityEvidence:
             rig_valid=rig_valid,
             probe_available=True,
         )
+        result = replace(
+            result,
+            hit_indices=tuple(hit_indices),
+            ego_hit_indices=tuple(ego_hit_indices),
+            non_ego_hit_indices={
+                key: tuple(value) for key, value in non_ego_hit_indices.items()
+            },
+            unattributed_hit_indices=tuple(unattributed_hit_indices),
+            invalid_hit_indices=tuple(invalid_hit_indices),
+        )
         if not reasons:
             return result
-        return CellDynamicAttribution(
-            classification=result.classification
-            if result.classification != ATTRIBUTION_NO_OVERLAP
-            else ATTRIBUTION_INVALID,
-            overlap_actor_ids=result.overlap_actor_ids,
-            ego_overlap=result.ego_overlap,
-            non_ego_overlap_ids=result.non_ego_overlap_ids,
-            ego_hit_count=result.ego_hit_count,
-            non_ego_hit_counts=result.non_ego_hit_counts,
-            static_body_hit_count=result.static_body_hit_count,
-            unattributed_hit_count=result.unattributed_hit_count,
-            invalid_hit_count=result.invalid_hit_count,
-            sample_count=result.sample_count,
+        return replace(
+            result,
+            classification=(
+                result.classification
+                if result.classification != ATTRIBUTION_NO_OVERLAP
+                else ATTRIBUTION_INVALID
+            ),
             rig_valid=False,
             reasons=tuple(reasons) + result.reasons,
         )
+
+    def hit_summary(self) -> dict:
+        valid_actor_hits = sum(
+            1 for hit in self.hits if hit.validity == HIT_VALID_ACTOR
+        )
+        environment_hits = sum(
+            1 for hit in self.hits if hit.validity == HIT_ENVIRONMENT
+        )
+        invalid_hits = sum(
+            1 for hit in self.hits if hit.validity == HIT_INVALID
+        )
+        unattributed_hits = sum(
+            1
+            for hit in self.hits
+            if hit.validity == HIT_VALID_ACTOR and hit.actor_id is None
+        )
+        attributed_actor_hits = sum(
+            1
+            for hit in self.hits
+            if hit.validity == HIT_VALID_ACTOR and hit.actor_id is not None
+        )
+        return {
+            "hit_count": len(self.hits),
+            "valid_actor_hit_count": valid_actor_hits,
+            "attributed_actor_hit_count": attributed_actor_hits,
+            "environment_hit_count": environment_hits,
+            "invalid_hit_count": invalid_hits,
+            "unattributed_hit_count": unattributed_hits,
+            "hit_validity_counts": {
+                HIT_VALID_ACTOR: valid_actor_hits,
+                HIT_ENVIRONMENT: environment_hits,
+                HIT_INVALID: invalid_hits,
+            },
+            "hit_actor_counts": _hit_actor_counts(self.hits),
+            "hit_frame_min": (
+                None
+                if not self.hits
+                else min(
+                    hit.frame for hit in self.hits if hit.frame is not None
+                )
+                if any(hit.frame is not None for hit in self.hits)
+                else None
+            ),
+            "hit_frame_max": (
+                None
+                if not self.hits
+                else max(
+                    hit.frame for hit in self.hits if hit.frame is not None
+                )
+                if any(hit.frame is not None for hit in self.hits)
+                else None
+            ),
+            "hits_missing_frame_count": sum(
+                1 for hit in self.hits if hit.frame is None
+            ),
+            "hit_rig_ids": sorted(
+                {hit.rig_id for hit in self.hits if hit.rig_id}
+            ),
+        }
 
     def to_metadata(self, *, include_hits: bool = False) -> dict:
         payload = {
@@ -534,10 +998,17 @@ class DynamicIdentityEvidence:
             "scene_id": self.scene_id,
             "ego_actor_id": self.ego_actor_id,
             "captured_at_utc": self.captured_at_utc,
+            "probe_frame_before": self.frame_before,
+            "probe_frame_after": self.frame_after,
             "frame_before": self.frame_before,
             "frame_after": self.frame_after,
             "valid": self.valid,
             "reasons": list(self.reasons),
+            "frame_provenance": (
+                None
+                if self.frame_provenance is None
+                else self.frame_provenance.to_metadata()
+            ),
             "rigs": [rig.to_metadata() for rig in self.rigs],
             "actor_boxes": {
                 key: value.to_metadata() for key, value in self.actor_boxes.items()
@@ -548,10 +1019,50 @@ class DynamicIdentityEvidence:
                 for validity in (HIT_VALID_ACTOR, HIT_ENVIRONMENT, HIT_INVALID)
             },
             "hit_actor_counts": _hit_actor_counts(self.hits),
+            "hit_summary": self.hit_summary(),
+            "hit_evidence_provenance": {
+                "origin": "sensor.lidar.ray_cast_semantic object_idx",
+                "per_hit_fields": [
+                    "world_xyz_m",
+                    "object_idx",
+                    "object_tag",
+                    "actor_id",
+                    "validity",
+                    "cos_inc_angle",
+                    "frame",
+                    "rig_id",
+                ],
+                "raw_hits_included_in_this_payload": bool(include_hits),
+                "evidence_digest_note": (
+                    "digest is SHA-256 over canonical JSON of "
+                    "to_metadata(include_hits=True)"
+                ),
+            },
         }
         if include_hits:
             payload["hits"] = [hit.to_metadata() for hit in self.hits]
+            payload["evidence_digest"] = hashlib.sha256(
+                canonical_json_bytes(payload)
+            ).hexdigest()
         return payload
+
+
+def verify_identity_evidence_digest(payload: Mapping[str, Any]) -> tuple[bool, str]:
+    """Recompute the digest of a serialized full-evidence document."""
+
+    if not isinstance(payload, Mapping):
+        return False, "not_a_mapping"
+    recorded = payload.get("evidence_digest")
+    if not isinstance(recorded, str) or not recorded:
+        return False, "missing_evidence_digest"
+    body = {key: value for key, value in payload.items() if key != "evidence_digest"}
+    try:
+        recomputed = hashlib.sha256(canonical_json_bytes(body)).hexdigest()
+    except DynamicIdentityEvidenceSerializationError as exc:
+        return False, f"digest_recompute_failed:{exc}"
+    if recomputed != recorded:
+        return False, "evidence_digest_mismatch"
+    return True, "evidence_digest_verified"
 
 
 def _hit_actor_counts(hits: Sequence[ProbeHit]) -> dict[str, int]:
@@ -623,7 +1134,9 @@ class SemanticLidarIdentityProbe:
         boxes: dict[str, ActorBox] = {}
         for box in actor_boxes:
             boxes[box.actor_id] = box
-            for origin_xy in self._segment_origins(box):
+            for segment_index, origin_xy in enumerate(
+                self._segment_origins(box)
+            ):
                 transform = self._vertical_transform(box, origin_xy)
                 rig, rig_hits, reasons = self._measure_rig(
                     box,
@@ -631,11 +1144,19 @@ class SemanticLidarIdentityProbe:
                     mode="vertical_fan",
                     precheck=self._vertical_origin_check,
                     fan_config=self._config,
+                    rig_id=(
+                        f"{box.actor_id}:vertical:{segment_index}"
+                    ),
                 )
                 rigs.append(rig)
                 hits.extend(rig_hits)
                 global_reasons.extend(reasons)
-            for origin_xyz, yaw_deg, side, height in self._lateral_rig_specs(box):
+            for lateral_index, (
+                origin_xyz,
+                yaw_deg,
+                side,
+                height,
+            ) in enumerate(self._lateral_rig_specs(box)):
                 transform = self._carla.Transform(
                     self._carla.Location(*origin_xyz),
                     self._carla.Rotation(pitch=0.0, yaw=yaw_deg, roll=0.0),
@@ -646,6 +1167,10 @@ class SemanticLidarIdentityProbe:
                     mode=f"lateral_fan:{side}:z{height:.3f}",
                     precheck=self._lateral_origin_check,
                     fan_config=self._lateral_config,
+                    rig_id=(
+                        f"{box.actor_id}:lateral:{side}:"
+                        f"z{height:.3f}:{lateral_index}"
+                    ),
                     extra_config={
                         "side": side,
                         "height_m": round(height, 6),
@@ -752,6 +1277,7 @@ class SemanticLidarIdentityProbe:
         mode: str,
         precheck: Any,
         fan_config: Mapping[str, Any],
+        rig_id: str,
         extra_config: Optional[Mapping[str, Any]] = None,
     ) -> tuple[ProbeRigEvidence, list[ProbeHit], list[str]]:
         world = self._world
@@ -795,6 +1321,7 @@ class SemanticLidarIdentityProbe:
                     reasons=tuple(reasons),
                     mode=mode,
                     config=rig_config,
+                    rig_id=rig_id,
                 ),
                 [],
                 reasons,
@@ -870,17 +1397,25 @@ class SemanticLidarIdentityProbe:
             reasons.append("INCOMPLETE_MEASUREMENT_SET")
         if any(frames[index] <= frames[index - 1] for index in range(1, len(frames))):
             reasons.append("FRAME_DID_NOT_ADVANCE")
-        detections: list[Any] = []
-        for measurement in measurements:
+        detections: list[tuple[Any, Optional[int]]] = []
+        for measurement_index, measurement in enumerate(measurements):
+            measurement_frame = (
+                frames[measurement_index]
+                if measurement_index < len(frames)
+                else None
+            )
             try:
-                detections.extend(list(measurement))
+                detections.extend(
+                    (detection, measurement_frame)
+                    for detection in list(measurement)
+                )
             except Exception as exc:  # pragma: no cover
                 reasons.append(f"MEASUREMENT_PARSE_ERROR:{type(exc).__name__}")
         if not detections:
             reasons.append("NO_DETECTIONS")
         probe_hits: list[ProbeHit] = []
         actor_returns = 0
-        for detection in detections:
+        for detection, measurement_frame in detections:
             point = getattr(detection, "point", None)
             if point is None:
                 soft_reasons.append("DETECTION_WITHOUT_POINT")
@@ -913,6 +1448,8 @@ class SemanticLidarIdentityProbe:
                     actor_id=actor_id,
                     validity=validity,
                     cos_inc_angle=cos_inc if math.isfinite(cos_inc) else 0.0,
+                    frame=measurement_frame,
+                    rig_id=rig_id,
                 )
             )
         if actor_returns <= 0:
@@ -942,6 +1479,7 @@ class SemanticLidarIdentityProbe:
             reasons=tuple(reasons) + tuple(soft_reasons),
             mode=mode,
             config=rig_config,
+            rig_id=rig_id,
         )
         return rig, probe_hits, reasons
 

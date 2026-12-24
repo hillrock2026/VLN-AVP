@@ -161,14 +161,26 @@ def test_missing_explicit_experiment_host_is_rejected(tmp_path) -> None:
         )
 
 
-def test_missing_authorization_configuration_is_rejected(tmp_path) -> None:
+def test_missing_authorization_configuration_uses_local_signer(tmp_path) -> None:
+    host = _signer_host(tmp_path)
+    selection = integration.select_experiment_host(
+        _spec(), explicit_host=str(host), env={}
+    )
+    assert selection.authorization_configured is True
+    assert selection.authorization_key_id.startswith("vln-local-")
+    assert selection.signer_capability_verified is True
+
+
+def test_invalid_authorization_configuration_is_rejected(tmp_path) -> None:
     host = _signer_host(tmp_path)
     with pytest.raises(
         integration.ExperimentIntegrationError,
-        match="EXPERIMENT_AUTHORIZATION_CONFIG_REQUIRED",
+        match="EXPERIMENT_AUTHORIZATION_CONFIG_INVALID",
     ):
         integration.select_experiment_host(
-            _spec(), explicit_host=str(host), env={}
+            _spec(),
+            explicit_host=str(host),
+            env={"VLN_KERNEL_AUTHORIZATION_KEY": "k" * 32},
         )
 
 
@@ -479,17 +491,20 @@ def test_live_session_owner_rejects_an_unsigned_experiment_host(
             )
 
 
-def test_live_session_owner_requires_authorization_configuration(
+def test_live_session_owner_rejects_invalid_authorization_configuration(
     tmp_path, monkeypatch
 ) -> None:
-    monkeypatch.delenv("VLN_KERNEL_AUTHORIZATION_KEY", raising=False)
+    monkeypatch.setenv(
+        "VLN_KERNEL_AUTHORIZATION_KEY",
+        _TEST_ENV["VLN_KERNEL_AUTHORIZATION_KEY"],
+    )
     monkeypatch.delenv("VLN_KERNEL_AUTHORIZATION_KEY_ID", raising=False)
     host = _signer_host(tmp_path)
     with A02._load_script(
-        "cap16_0306_live_no_keys",
+        "cap16_0306_live_invalid_keys",
         SCRIPTS / "carla_cap08c02_live_parking.py",
     ) as live:
-        with pytest.raises(SystemExit, match="CONFIG_REQUIRED"):
+        with pytest.raises(SystemExit, match="CONFIG_INVALID"):
             live.main(
                 [
                     "--experiment-spec",

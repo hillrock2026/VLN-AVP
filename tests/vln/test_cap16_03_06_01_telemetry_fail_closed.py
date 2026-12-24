@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from vln.carla import steering_telemetry
+from vln.carla.parking_verdict import PARKING_FOOTPRINT
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "scripts"
@@ -633,6 +634,7 @@ def _run_alignment(align03, experiment, *, ego=None):
             boundary_clearance_m=0.05,
             obstacle_clearance_m=0.20,
         ),
+        footprint=PARKING_FOOTPRINT,
         bay_id="bay03",
     )
     plan = SimpleNamespace(

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from contextlib import contextmanager
 import json
 import math
 import os
@@ -42,7 +43,8 @@ import traceback
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from types import SimpleNamespace
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -56,6 +58,28 @@ import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla import steering_telemetry  # noqa: E402
 from vln.carla import steering_response_analysis  # noqa: E402
+from vln.carla import steering_calibration as steering_cal  # noqa: E402
+from vln.carla import calibration_start_pose as cal_start  # noqa: E402
+from vln.carla.operator_abort import read_operator_abort  # noqa: E402
+from vln.carla import reposition_safety  # noqa: E402
+from vln.carla.forward_staging_discovery import (  # noqa: E402
+    discover_forward_staging_pose,
+)
+from vln.carla.evidence_budget import (  # noqa: E402
+    build_evidence_budget_snapshot,
+)
+from vln.carla.evidence_deadline import (  # noqa: E402
+    EvidenceDeadlineExpired,
+    build_evidence_deadline,
+    evidence_deadline_scope,
+)
+from vln.carla.deterministic_cache import deterministic_cache_scope  # noqa: E402
+from vln.carla.performance_instrumentation import (  # noqa: E402
+    PerformanceRecorder,
+    fingerprint_payload,
+    performance_scope,
+    traced_operation,
+)
 from vln.carla.experiment_driver import (  # noqa: E402
     DriverExperiment,
     ExperimentDriverError,
@@ -89,8 +113,12 @@ from vln.carla.alignment_control import (  # noqa: E402
     alignment_round_improved,
 )
 from vln.carla.alignment_route import (  # noqa: E402
+    AlignmentPlan,
     AlignmentRouteStatus,
+    plan_alignment_restage_round,
     plan_alignment_round,
+    plan_endpoint_admission_violations,
+    terminal_pose_violations,
     validate_alignment_poses,
 )
 from vln.carla.target_profiles import require_target_profile  # noqa: E402
@@ -99,12 +127,19 @@ from vln.carla.kernel_bridge import (  # noqa: E402
     CarlaExecutionBridge,
     KernelBridgeError,
 )
+from vln.simulation_motion import (  # noqa: E402
+    SIMULATION_MOTION_CAPABILITY,
+    build_stage_motion_request,
+    is_simulation_motion_client,
+)
 from vln.carla.authorization import (  # noqa: E402
-    load_authorization_config_from_env,
-    optional_authorization_config_from_env,
+    AuthorizationConfigError,
+    authorization_config_environment,
+    resolve_local_authorization_config,
 )
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
 from vln.carla.route_control import (  # noqa: E402
+    MAX_GROUND_Z,
     MAX_STEER_EFF,
     STEER_COMMAND_LIMIT,
     WHEELBASE,
@@ -118,15 +153,18 @@ from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.nav import VehiclePose  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
 from vln.parking.alignment import (  # noqa: E402
+    AlignmentAuthorization,
     AlignmentBudget,
     AlignmentPhase,
     AlignmentStability,
     AlignmentStage,
+    alignment_authorization_from_metadata,
     alignment_refusal_authorization,
     authorize_alignment,
     consume_alignment_authorization,
     measure_alignment,
     measure_stability,
+    measurement_terminal_violations,
     revoke_alignment_authorization,
     verify_alignment,
 )
@@ -137,12 +175,17 @@ from vln.parking.autonomous import (  # noqa: E402
 )
 from vln.parking.entry import EntryBudget, EntryTolerances  # noqa: E402
 from vln.parking.entry_recovery import (  # noqa: E402
+    EntryStartFeasibility,
     evaluate_entry_start_feasibility,
     plan_forward_phase,
     plan_restage,
     plan_reverse_phase,
 )
 from vln.parking.restage_lifecycle import (  # noqa: E402
+    POST_RESTAGE_FEASIBILITY_DEFINITIVE_INFEASIBLE,
+    POST_RESTAGE_FEASIBILITY_DEFERRED,
+    POST_RESTAGE_FEASIBILITY_FEASIBLE,
+    classify_post_restage_entry_feasibility,
     finalize_restage_recovery,
     run_restage_phase_loop,
     validate_phase_execution,
@@ -167,6 +210,7 @@ from vln.carla.entry_reachability import (  # noqa: E402
 from vln.carla.entry_maneuvers import (  # noqa: E402
     ENTRY_STAGING_SEARCH_SCHEMA,
     find_executable_entry_staging_pose,
+    staging_search_budget_preflight,
 )
 from vln.carla.entry_scene import ENTRY_ROUTE_SELECTORS  # noqa: E402
 from vln.carla.reposition_control import (  # noqa: E402
@@ -182,6 +226,12 @@ from vln.carla.reposition_maneuvers import (  # noqa: E402
     plan_reposition,
     staging_pose_preference,
 )
+from vln.carla.production_reposition import (  # noqa: E402
+    check_production_start_speed,
+    plan_production_reposition,
+    production_reposition_target,
+)
+from vln.carla import joint_terminal_planning as joint_terminal  # noqa: E402
 from vln.carla.joint_staging_feasibility import (  # noqa: E402
     evaluate_joint_candidate,
     nominal_from_staging_candidate,
@@ -202,6 +252,7 @@ TASK_ID = "cap07b-03"
 SKILL_ID = "vln.parking.alignment"
 SESSION_ID: str | None = None
 CONTEXT_REVISION: int | None = None
+_FORWARD_EVIDENCE_OVERRIDE = None
 PARKING_CONTEXT: dict | None = None
 EGO_ROLE = "vln_cap07b03_ego"
 COLLISION_ROLE = "vln_cap07b03_collision"
@@ -233,7 +284,7 @@ STOP_SPEED_MPS = 0.05
 # blocked inside session.tick() / ego.get_transform() / apply_control().
 REPOSITION_WALL_CLOCK_LIMIT_S = 300.0
 DEFAULT_KERNEL_HOST = (
-    "/home/gaosong/workspace/Agentic_Program/m1-vln-carla-02-build/kernel_host"
+    "/home/gaosong/workspace/Agentic_Program/cap18-03-08-43-r3a-build/kernel_host"
 )
 
 
@@ -329,6 +380,89 @@ def _bridge_execution_state(bridge, request_id: str | None) -> dict | None:
         return None
 
 
+def _ego_collision_geometry(ego) -> dict | None:
+    """Live actor bounding-box geometry for probe origin placement.
+
+    Returns ``None`` when the CARLA actor geometry is unreadable; the dynamic
+    safety check then fails closed with UNKNOWN before any ray is cast.
+    """
+
+    try:
+        bounding = ego.bounding_box
+        location = bounding.location
+        rotation = bounding.rotation
+        extent = bounding.extent
+        return {
+            "location": {
+                "x": float(location.x),
+                "y": float(location.y),
+                "z": float(location.z),
+            },
+            "rotation_deg": {
+                "pitch": float(rotation.pitch),
+                "yaw": float(rotation.yaw),
+                "roll": float(rotation.roll),
+            },
+            "extent": {
+                "x": float(extent.x),
+                "y": float(extent.y),
+                "z": float(extent.z),
+            },
+        }
+    except Exception:  # noqa: BLE001 - unavailable geometry fails closed
+        return None
+
+
+def _execution_record_pose_number(value: Any, name: str) -> float:
+    if type(value) not in (int, float) or not math.isfinite(float(value)):
+        raise ValueError(f"{name}_must_be_finite_number")
+    return float(value)
+
+
+def _execution_record_trace_pose(
+    record: Mapping[str, Any],
+) -> tuple[float, float, float]:
+    """Schema-aware (x, y, yaw_rad) extraction for per-tick records.
+
+    Normal records carry flat ``x/y/yaw_deg``. ``dynamic_safety_stop`` records
+    carry the pose nested under ``pose``. Malformed records raise ValueError so
+    the caller fails closed instead of inventing a zero pose.
+    """
+
+    if not isinstance(record, Mapping):
+        raise ValueError("execution_record_malformed:not_mapping")
+    if record.get("record_kind") == "dynamic_safety_stop":
+        pose = record.get("pose")
+        if not isinstance(pose, Mapping):
+            raise ValueError(
+                "execution_record_malformed:dynamic_safety_stop_pose_missing"
+            )
+        try:
+            x = _execution_record_pose_number(pose.get("x"), "pose.x")
+            y = _execution_record_pose_number(pose.get("y"), "pose.y")
+            yaw_deg = pose.get("yaw_deg")
+            if yaw_deg is not None:
+                yaw_rad = math.radians(
+                    _execution_record_pose_number(yaw_deg, "pose.yaw_deg")
+                )
+            else:
+                yaw_rad = _execution_record_pose_number(
+                    pose.get("yaw_rad"), "pose.yaw_rad"
+                )
+        except ValueError as error:
+            raise ValueError(
+                "execution_record_malformed:dynamic_safety_stop_pose:"
+                f"{error}"
+            ) from error
+        return (x, y, yaw_rad)
+    x = _execution_record_pose_number(record.get("x"), "record.x")
+    y = _execution_record_pose_number(record.get("y"), "record.y")
+    yaw_deg = _execution_record_pose_number(
+        record.get("yaw_deg"), "record.yaw_deg"
+    )
+    return (x, y, math.radians(yaw_deg))
+
+
 def _state(session, ego) -> dict:
     transform = ego.get_transform()
     velocity = ego.get_velocity()
@@ -364,7 +498,7 @@ def _permit_transaction_provenance(
     if direction is None:
         phase = context.get("phase")
         direction = getattr(phase, "direction", None)
-    return steering_telemetry.build_transaction_provenance(
+    provenance = steering_telemetry.build_transaction_provenance(
         request_id=getattr(permit, "request_id", None),
         intent_id=getattr(permit, "intent_id", None),
         session_id=(
@@ -380,9 +514,26 @@ def _permit_transaction_provenance(
         direction=direction,
         run_id=run_id,
         source=(
-            "ExecutionPermit (Kernel-authorized parking.move) + live ego actor"
+            "SimulationMotionDelegate (explicit simulation-development "
+            "motion boundary, no Kernel authorization) + live ego actor"
+            if getattr(permit, "simulation_motion", False)
+            else "ExecutionPermit (Kernel-authorized parking.move) + live ego actor"
         ),
     )
+    if getattr(permit, "simulation_motion", False):
+        provenance.update(
+            {
+                "capability_id": SIMULATION_MOTION_CAPABILITY,
+                "authorization_path": "simulation_development_explicit_motion_boundary",
+                "runtime_mode": "simulation_development",
+                "run_mode": "simulation_development",
+                "evidence_scope": "simulation_development",
+                "simulation_development": True,
+                "simulation_motion": True,
+                "production_evidence_allowed": False,
+            }
+        )
+    return provenance
 
 
 def _hold_and_sample(session, ego, ticks: int = 5) -> tuple[list[dict], dict]:
@@ -471,7 +622,16 @@ def _load_entry_precondition(
     return entry, verification
 
 
-def _preflight(session, ego, target, plan) -> dict:
+def _preflight(
+    session,
+    ego,
+    target,
+    plan,
+    *,
+    budget: AlignmentBudget,
+) -> dict:
+    if not isinstance(budget, AlignmentBudget):
+        raise TypeError("budget must be an AlignmentBudget")
     points = list(plan.points)
     cumulative = nav01b.cumulative_lengths(points)
     details: dict = {}
@@ -503,6 +663,10 @@ def _preflight(session, ego, target, plan) -> dict:
     if blocked:
         reasons.append("safety_ray_or_floor_blocked")
     reasons.extend(violations)
+    admission_violations = plan_endpoint_admission_violations(
+        target, plan, budget=budget
+    )
+    reasons.extend(admission_violations)
     if not current_measurement.inside_allowed_region:
         reasons.append("current_pose_outside_region")
     if (
@@ -514,6 +678,16 @@ def _preflight(session, ego, target, plan) -> dict:
     return {
         "ok": not reasons,
         "reasons": reasons,
+        "terminal_violations": list(
+            terminal_pose_violations(
+                target,
+                float(plan.end_pose[0]),
+                float(plan.end_pose[1]),
+                float(plan.end_pose[2]),
+            )
+        ),
+        "plan_admission_violations": list(admission_violations),
+        "budget": budget.to_metadata(),
         "blocked": bool(blocked),
         "min_hit_m": None if min_hit is None else round(min_hit, 4),
         "ground_z": ground,
@@ -523,6 +697,48 @@ def _preflight(session, ego, target, plan) -> dict:
         "current_measurement": current_measurement.to_metadata(),
         "route": plan.to_metadata(),
     }
+
+
+def _calibration_speed_hold_command(
+    command,
+    *,
+    speed_mps: float,
+    speed_cap_mps: float,
+):
+    """Hold the calibration speed near its existing cap without bang-bang dips.
+
+    The production alignment law brakes hard whenever speed reaches the cap,
+    which at 0.12 m/s oscillates down to ~0.04 m/s and leaves most ticks below
+    the analyzer's existing 0.10 m/s MOVING threshold.  This keeps the same
+    throttle/brake bounds and cap while coasting inside a +/-0.015 m/s band.
+    """
+
+    if getattr(command, "done", False) or getattr(command, "reverse", False):
+        return command
+    cap = float(speed_cap_mps)
+    if not math.isfinite(cap) or cap <= 0.0:
+        return command
+    speed = float(speed_mps)
+    low = max(0.0, cap - 0.005)
+    high = cap + 0.015
+    if low <= speed <= high:
+        return _with_throttle_brake(command, 0.0, 0.0)
+    if speed > high:
+        brake = min(
+            ALIGNMENT_SPEED_BRAKE,
+            max(0.05, 2.0 * (speed - cap)),
+        )
+        return _with_throttle_brake(command, 0.0, brake)
+    return command
+
+
+def _with_throttle_brake(command, throttle: float, brake: float):
+    try:
+        return replace(command, throttle=float(throttle), brake=float(brake))
+    except TypeError:
+        data = dict(getattr(command, "__dict__", {}))
+        data.update(throttle=float(throttle), brake=float(brake))
+        return SimpleNamespace(**data)
 
 
 def _experiment_from_permit(permit):
@@ -549,6 +765,7 @@ def _drive_alignment_phase(
     experiment=None,
     association_context: dict | None = None,
     telemetry_context: Mapping[str, Any] | None = None,
+    operator_abort: Callable[[], bool] | None = None,
 ) -> dict:
     """Run one already-authorized bounded phase; always brake before return."""
 
@@ -588,6 +805,37 @@ def _drive_alignment_phase(
         for step in range(max_steps):
             current = _state(session, ego)
             x, y, yaw = current["x"], current["y"], current["yaw_rad"]
+            if operator_abort is not None and _operator_abort_requested(
+                operator_abort
+            ):
+                if experiment is not None:
+                    experiment.request_abort()
+                stop_reason = (
+                    "experiment_operator_abort"
+                    if experiment is not None
+                    else "operator_abort"
+                )
+                safety_stop = True
+                records.append(
+                    {
+                        "step": step,
+                        "record_kind": "operator_abort",
+                        "phase": plan.phase,
+                        "round_index": getattr(plan, "round_index", None),
+                        "x": current["x"],
+                        "y": current["y"],
+                        "yaw_deg": current["yaw_deg"],
+                        "yaw_rad": current["yaw_rad"],
+                        "speed": current["speed"],
+                        "frame": current.get("frame"),
+                        "travelled_m": round(travelled, 4),
+                        "trigger_utc": datetime.now(timezone.utc).isoformat(),
+                        "operator_abort_read": read_operator_abort(
+                            operator_abort
+                        ),
+                    }
+                )
+                break
             measurement = measure_alignment(
                 target,
                 x=x,
@@ -665,6 +913,17 @@ def _drive_alignment_phase(
             if command.done:
                 stop_reason = command.done_reason
                 break
+            if (
+                experiment_decision is not None
+                and isinstance(getattr(plan, "checks", None), Mapping)
+                and plan.checks.get("source")
+                == "steering_calibration_dynamic_qualification"
+            ):
+                command = _calibration_speed_hold_command(
+                    command,
+                    speed_mps=float(current["speed"]),
+                    speed_cap_mps=float(effective_cap),
+                )
             applied_steer = float(command.steer)
             if experiment_decision is not None:
                 applied_steer = float(experiment_decision.steer_override)
@@ -681,6 +940,169 @@ def _drive_alignment_phase(
                 brake=float(command.brake),
                 reverse=bool(command.reverse),
             )
+            dynamic_phase = SimpleNamespace(
+                phase_index=int(getattr(plan, "round_index", 0) or 0),
+                direction=(
+                    "REVERSE"
+                    if bool(getattr(plan, "reverse", False))
+                    else "FORWARD"
+                ),
+            )
+            dynamic_command = command
+            if applied_steer != float(command.steer):
+                dynamic_command = SimpleNamespace(
+                    steer=applied_steer,
+                    reverse=bool(command.reverse),
+                )
+            dynamic_action_distance_m = None
+            if experiment_decision is not None:
+                dynamic_action_distance_m = getattr(
+                    experiment_decision,
+                    "step_remaining_distance_m",
+                    None,
+                )
+            try:
+                dynamic_safety = (
+                    reposition_safety.check_reposition_dynamic_safety(
+                        session=session,
+                        target=target,
+                        phase=dynamic_phase,
+                        current_state=current,
+                        command=dynamic_command,
+                        carla_module=carla,
+                        stop_distance_m=float(
+                            nav01e.PARKING_STOP_DISTANCE_M
+                        ),
+                        obstacle_clearance_m=float(
+                            target.tolerances.obstacle_clearance_m
+                        ),
+                        floor_probe_z=float(nav01e.FLOOR_PROBE_Z),
+                        max_ground_z=float(MAX_GROUND_Z),
+                        ego_geometry=_ego_collision_geometry(ego),
+                        action_distance_m=dynamic_action_distance_m,
+                    )
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                dynamic_safety = reposition_safety.DynamicSafetyResult(
+                    status=reposition_safety.SAFETY_ERROR,
+                    reason_code="dynamic_safety_check_exception",
+                    reasons=(
+                        "dynamic_safety_check_exception:"
+                        f"{type(error).__name__}:{error}",
+                    ),
+                    metadata={
+                        "phase": plan.phase,
+                        "round_index": getattr(plan, "round_index", None),
+                        "reverse": bool(getattr(plan, "reverse", False)),
+                    },
+                )
+            if not dynamic_safety.ok:
+                safety_stop = True
+                stop_reason = (
+                    f"dynamic_safety_{dynamic_safety.status.lower()}:"
+                    f"{dynamic_safety.reason_code}"
+                )
+                records.append(
+                    {
+                        "step": step,
+                        "record_kind": "dynamic_safety_stop",
+                        "phase": plan.phase,
+                        "round_index": getattr(plan, "round_index", None),
+                        "reverse": bool(getattr(plan, "reverse", False)),
+                        "pose": {
+                            "x": current.get("x"),
+                            "y": current.get("y"),
+                            "z": current.get("z"),
+                            "yaw_deg": current.get("yaw_deg"),
+                            "yaw_rad": current.get("yaw_rad"),
+                            "speed_mps": current.get("speed"),
+                            "frame": current.get("frame"),
+                        },
+                        "travelled_m": round(travelled, 4),
+                        "trigger_utc": datetime.now(
+                            timezone.utc
+                        ).isoformat(),
+                        "command_not_applied": command.to_metadata(),
+                        "dynamic_safety": dynamic_safety.to_metadata(),
+                    }
+                )
+                break
+            dynamic_safety_summary = {
+                "status": dynamic_safety.status,
+                "reason_code": dynamic_safety.reason_code,
+                "reasons": list(dynamic_safety.reasons),
+                "completed_ray_count": dynamic_safety.metadata.get(
+                    "completed_ray_count"
+                ),
+                "expected_ray_count": dynamic_safety.metadata.get(
+                    "expected_ray_count"
+                ),
+                "completed_ground_count": dynamic_safety.metadata.get(
+                    "completed_ground_count"
+                ),
+                "expected_ground_count": dynamic_safety.metadata.get(
+                    "expected_ground_count"
+                ),
+                "valid_hit_count": dynamic_safety.metadata.get(
+                    "valid_hit_count"
+                ),
+                "min_hit_m": dynamic_safety.metadata.get("min_hit_m"),
+                "min_footprint_clearance_m": dynamic_safety.metadata.get(
+                    "min_footprint_clearance_m"
+                ),
+                "probe_timeout_s": dynamic_safety.metadata.get(
+                    "probe_timeout_s"
+                ),
+                "ground_probe_mode": dynamic_safety.metadata.get(
+                    "ground_probe_mode"
+                ),
+                "action_distance_m": dynamic_safety.metadata.get(
+                    "action_distance_m"
+                ),
+                "stopping_extension_m": dynamic_safety.metadata.get(
+                    "stopping_extension_m"
+                ),
+                "action_reachable_distance_m": dynamic_safety.metadata.get(
+                    "action_reachable_distance_m"
+                ),
+                "effective_ground_offsets_m": dynamic_safety.metadata.get(
+                    "effective_ground_offsets_m"
+                ),
+                "ground_probe_diagnostics": dynamic_safety.metadata.get(
+                    "ground_probe_diagnostics"
+                ),
+            }
+            if operator_abort is not None and _operator_abort_requested(
+                operator_abort
+            ):
+                if experiment is not None:
+                    experiment.request_abort()
+                stop_reason = (
+                    "experiment_operator_abort"
+                    if experiment is not None
+                    else "operator_abort"
+                )
+                safety_stop = True
+                records.append(
+                    {
+                        "step": step,
+                        "record_kind": "operator_abort",
+                        "phase": plan.phase,
+                        "round_index": getattr(plan, "round_index", None),
+                        "x": current["x"],
+                        "y": current["y"],
+                        "yaw_deg": current["yaw_deg"],
+                        "yaw_rad": current["yaw_rad"],
+                        "speed": current["speed"],
+                        "frame": current.get("frame"),
+                        "travelled_m": round(travelled, 4),
+                        "trigger_utc": datetime.now(timezone.utc).isoformat(),
+                        "operator_abort_read": read_operator_abort(
+                            operator_abort
+                        ),
+                    }
+                )
+                break
             command_submission_ns = time.monotonic_ns()
             ego.apply_control(control)
             session.tick()
@@ -720,6 +1142,7 @@ def _drive_alignment_phase(
                 ),
                 "boundary_clearance_m": measurement.boundary_clearance_m,
                 "travelled_m": round(travelled, 4),
+                "dynamic_safety": dynamic_safety_summary,
             }
             record.update(
                 steering_telemetry.safe_step_telemetry(
@@ -832,11 +1255,21 @@ def _drive_alignment_phase(
         return result
 
     ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
+    control_travelled = travelled
+    braking_distance = 0.0
+    brake_previous = _state(session, ego)
     for _ in range(100):
         session.tick()
-        if _state(session, ego)["speed"] < 0.03:
+        brake_current = _state(session, ego)
+        braking_distance += math.hypot(
+            brake_current["x"] - brake_previous["x"],
+            brake_current["y"] - brake_previous["y"],
+        )
+        brake_previous = brake_current
+        if brake_current["speed"] < 0.03:
             break
-    post = _state(session, ego)
+    post = brake_previous
+    travelled += braking_distance
     moved = math.hypot(post["x"] - pre["x"], post["y"] - pre["y"])
     stopped = post["speed"] < 0.03
     result = {
@@ -854,6 +1287,8 @@ def _drive_alignment_phase(
         "stopped": stopped,
         "moved_m": round(moved, 4),
         "travelled_m": round(travelled, 4),
+        "control_travelled_m": round(control_travelled, 4),
+        "braking_distance_m": round(braking_distance, 4),
         "wall_seconds": round(time.monotonic() - started, 3),
         "sim_seconds": round(post["sim_time"] - started_sim, 3),
         "collision_count": len(collision_events) - baseline_collisions,
@@ -896,6 +1331,7 @@ def make_alignment_handler(*, session, ego, out_dir):
             telemetry_context=_permit_transaction_provenance(
                 permit, run_id=out_dir.name, stage="alignment"
             ),
+            operator_abort=context.get("operator_abort"),
         )
         return steering_telemetry.record_configuration(
             result,
@@ -926,9 +1362,54 @@ def _run_round_via_kernel(
     round_index,
     baseline_collisions,
     collision_events,
+    budget: AlignmentBudget,
     experiment: DriverExperiment | None = None,
+    operator_abort=None,
 ) -> dict:
     global CONTEXT_REVISION
+    if not isinstance(budget, AlignmentBudget):
+        raise TypeError("budget must be an AlignmentBudget")
+    if operator_abort is not None and _operator_abort_requested(operator_abort):
+        return {
+            "ok": False,
+            "error": "operator_abort",
+            "kernel": {
+                "called": False,
+                "reason": "operator_abort",
+                "operator_abort_read": read_operator_abort(operator_abort),
+            },
+            "execution": None,
+        }
+    planned_admission_violations = plan_endpoint_admission_violations(
+        target, plan, budget=budget
+    )
+    if planned_admission_violations:
+        return {
+            "ok": False,
+            "error": (
+                "intermediate_phase_contract_infeasible: "
+                if getattr(plan, "intermediate", False)
+                else "terminal_pose_infeasible: "
+            )
+            + "; ".join(planned_admission_violations),
+            "kernel": {
+                "called": False,
+                "plan_phase": plan.phase,
+                "budget": budget.to_metadata(),
+                "terminal_violations": list(
+                    terminal_pose_violations(
+                        target,
+                        float(plan.end_pose[0]),
+                        float(plan.end_pose[1]),
+                        float(plan.end_pose[2]),
+                    )
+                ),
+                "plan_admission_violations": list(
+                    planned_admission_violations
+                ),
+            },
+            "execution": None,
+        }
     pre = _state(session, ego)
     intent_id = f"{TASK_ID}-r{round_index:02d}-{pre['frame']}"
     intent = AgentIntent(
@@ -947,6 +1428,7 @@ def _run_round_via_kernel(
         "baseline_collisions": baseline_collisions,
         "collision_events": collision_events,
         "pre_state": pre,
+        "operator_abort": operator_abort,
     }
     experimental_authorization = None
     if experiment is not None:
@@ -971,8 +1453,9 @@ def _run_round_via_kernel(
             "context_revision": materials.expectation.context_revision,
         }
     else:
-        request = build_request(
+        request = build_stage_motion_request(
             intent,
+            host_client=host_client,
             request_id=request_id,
             session_id=SESSION_ID,
             expected_context_revision=CONTEXT_REVISION,
@@ -993,8 +1476,14 @@ def _run_round_via_kernel(
             context=base_context,
         )
         authorization_path = (
-            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
-            "Runtime::Run -> registered parking.move invoker"
+            "simulation_development explicit motion boundary "
+            "(SimulationMotionDelegate; no Kernel authorization, no permit, "
+            "no HMAC)"
+            if is_simulation_motion_client(host_client)
+            else (
+                "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
+                "Runtime::Run -> registered parking.move invoker"
+            )
         )
     kernel_record = {
         "called": True,
@@ -1006,7 +1495,8 @@ def _run_round_via_kernel(
         "authorization": authorization_path,
         "experimental_authorization": experimental_authorization,
         "plan_phase": plan.phase,
-        "single_use_permit": True,
+        "single_use_permit": not is_simulation_motion_client(host_client),
+        "simulation_development": is_simulation_motion_client(host_client),
     }
     started = time.monotonic()
     try:
@@ -1142,6 +1632,7 @@ def _execute_restage_phase(
     host_client,
     bridge,
     experiment: DriverExperiment | None = None,
+    operator_abort=None,
 ) -> dict:
     before = measure_alignment(
         target,
@@ -1153,7 +1644,7 @@ def _execute_restage_phase(
         stability=AlignmentStability(0, current_state["speed"], 0.0, False),
     )
     plan = phase.to_alignment_plan(round_index=round_index, before=before)
-    preflight = _preflight(session, ego, phase_target, plan)
+    preflight = _preflight(session, ego, phase_target, plan, budget=budget)
     if not preflight["ok"]:
         return {
             "ok": False,
@@ -1173,7 +1664,9 @@ def _execute_restage_phase(
         round_index=round_index,
         baseline_collisions=len(collision_events),
         collision_events=collision_events,
+        budget=budget,
         experiment=experiment,
+        operator_abort=operator_abort,
     )
     if not kernel.get("ok"):
         return {
@@ -1232,13 +1725,7 @@ def _execute_restage_phase(
         }
     measurement, state, samples = _measure(session, ego, target)
     for record in execution.get("records") or []:
-        all_trace_poses.append(
-            (
-                float(record["x"]),
-                float(record["y"]),
-                math.radians(float(record["yaw_deg"])),
-            )
-        )
+        all_trace_poses.append(_execution_record_trace_pose(record))
     all_trace_poses.append((state["x"], state["y"], state["yaw_rad"]))
     return {
         "ok": True,
@@ -1325,15 +1812,57 @@ def _fresh_steering_evidence(
     session,
     ego,
     bridge,
+    calibration_experiment_ids: Sequence[str] | None = None,
+    calibration_only: bool = False,
 ):
-    """Build the same fresh closed-loop evidence the Entry stage consumes."""
+    """Build the same fresh closed-loop evidence the Entry stage consumes.
 
+    The analyzer and the closed-loop contract are unchanged.  The live
+    transaction set (when a bridge is attached) is filtered only for
+    experiment-tagged records whose provenance is incomplete or mismatched;
+    ordinary samples are never altered.  When ``calibration_only`` is true the
+    identical positive calibration-population selection is applied on both the
+    bridge transaction path and the file fallback path.
+    """
+
+    if (
+        _FORWARD_EVIDENCE_OVERRIDE is not None
+        and calibration_experiment_ids is None
+        and not calibration_only
+    ):
+        evidence, meta = _FORWARD_EVIDENCE_OVERRIDE
+        return evidence, dict(meta)
     try:
         run_root = Path(out_dir).parent
         snapshot = _write_live_transaction_snapshot(
             bridge,
             Path(out_dir),
         )
+        transactions = None
+        if bridge is not None:
+            try:
+                transactions = list(bridge.transactions)
+            except Exception:  # noqa: BLE001 - fall through to file inputs
+                transactions = None
+        if transactions:
+            evidence, meta = steering_cal.evidence_from_transactions(
+                transactions,
+                vehicle_id=ego.type_id,
+                map_name=session.world.get_map().name,
+                source_episode_id=str(run_root.name),
+                source_telemetry_ref=str(run_root),
+                session_id=SESSION_ID,
+                calibration_experiment_ids=calibration_experiment_ids,
+                calibration_only=bool(calibration_only),
+                now_utc=datetime.now(timezone.utc),
+                source_files=(
+                    [] if snapshot is None else [str(snapshot)]
+                ),
+            )
+            meta["inputs"] = [] if snapshot is None else [str(snapshot)]
+            if evidence is not None:
+                meta["source"] = "fresh_live_transactions"
+            return evidence, meta
         if snapshot is not None:
             inputs = [snapshot]
         else:
@@ -1345,9 +1874,43 @@ def _fresh_steering_evidence(
                 inputs = [approach_tx]
             else:
                 inputs = [run_root]
+        now = datetime.now(timezone.utc)
+        if calibration_only:
+            loaded = steering_response_analysis.load_transactions(inputs)
+            evidence, meta = steering_cal.evidence_from_transactions(
+                loaded["transactions"],
+                vehicle_id=ego.type_id,
+                map_name=session.world.get_map().name,
+                source_episode_id=str(run_root.name),
+                source_telemetry_ref=str(run_root),
+                session_id=SESSION_ID,
+                calibration_experiment_ids=calibration_experiment_ids,
+                calibration_only=True,
+                now_utc=now,
+                source_files=loaded["files"],
+            )
+            meta["inputs"] = [str(item) for item in inputs]
+            if evidence is not None:
+                meta["source"] = "fresh_live_transactions"
+            return evidence, meta
         report = steering_response_analysis.analyze_paths(inputs)
+        filtered_report, provenance_audit = (
+            steering_cal.sanitize_report_for_evidence(
+                report,
+                session_id=SESSION_ID,
+                allowed_experiment_ids=calibration_experiment_ids,
+            )
+        )
+        accounting = steering_cal.account_evidence_report(
+            filtered_report,
+            max_phase_age_s=(
+                DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
+            ),
+            now_utc=now,
+            calibration_experiment_ids=calibration_experiment_ids,
+        )
         evidence = closed_loop_evidence_from_analysis(
-            report,
+            filtered_report,
             vehicle_id=ego.type_id,
             map_name=session.world.get_map().name,
             source_episode_id=str(run_root.name),
@@ -1356,7 +1919,7 @@ def _fresh_steering_evidence(
             max_phase_age_s=(
                 DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
             ),
-            now_utc=datetime.now(timezone.utc),
+            now_utc=now,
         )
         return evidence, {
             "source": "fresh_live_transactions",
@@ -1367,6 +1930,10 @@ def _fresh_steering_evidence(
             "support_envelope_deg": evidence.support_envelope_deg,
             "response_ratio_low": evidence.response_ratio_low,
             "phase_qualification": evidence.phase_qualification,
+            "sample_accounting": accounting,
+            "provenance_audit": provenance_audit,
+            "ordinary_samples_used": accounting["ordinary_samples"]["samples"],
+            "experiment_samples_used": accounting["experiment_samples"]["samples"],
             "inputs": [str(item) for item in inputs],
         }
     except Exception as error:  # noqa: BLE001 - fail closed to unavailable
@@ -1374,6 +1941,1657 @@ def _fresh_steering_evidence(
             "source": "unavailable",
             "error": f"{type(error).__name__}: {error}",
         }
+
+
+def _calibration_scene_probe(session, ego):
+    """Reuse the production safety ray/floor preflight for local free space."""
+
+    def _probe(points):
+        point_list = [(float(x), float(y)) for x, y in points]
+        if len(point_list) < 2:
+            return {"ok": False, "reasons": ["probe_path_too_short"]}
+        cumulative = nav01b.cumulative_lengths(point_list)
+        details: dict = {}
+        blocked, min_hit, ground = nav01b.safety_check(
+            session,
+            ego,
+            point_list,
+            cumulative,
+            0.0,
+            floor_probe_z=nav01e.FLOOR_PROBE_Z,
+            ray_z_offset=nav01e.SAFETY_RAY_Z_OFFSET,
+            reverse=False,
+            stop_distance_m=nav01e.PARKING_STOP_DISTANCE_M,
+            min_probe_distance_m=7.0,
+            details_out=details,
+        )
+        return {
+            "ok": not bool(blocked),
+            "blocked": bool(blocked),
+            "min_hit_m": None if min_hit is None else round(float(min_hit), 4),
+            "ground_z": ground,
+            "details": details,
+            "probe_source": "production_safety_check",
+        }
+
+    return _probe
+
+
+def _authorization_deadline_remaining_s(authorization, now=None) -> float | None:
+    if authorization is None:
+        return None
+    raw = getattr(authorization, "expires_at", None)
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        expires = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    now_dt = datetime.now(timezone.utc) if now is None else now
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    return (expires.astimezone(timezone.utc) - now_dt.astimezone(timezone.utc)).total_seconds()
+
+
+def _operator_abort_requested(operator_abort) -> bool:
+    """Fail-closed cancellation predicate using the single public reader."""
+
+    if operator_abort is None:
+        return False
+    state = read_operator_abort(operator_abort)
+    if not state.get("available"):
+        return True
+    return bool(state.get("abort_requested"))
+
+
+def _validate_operator_abort_channel(operator_abort) -> dict:
+    """Validate the unified zero-argument-callable abort channel."""
+
+    return read_operator_abort(operator_abort)
+
+
+def _calibration_target_steering_demand(
+    *,
+    session,
+    ego,
+    target,
+    evidence,
+) -> tuple[Any, Any, dict]:
+    """Measure the actual production Entry steering demand at the live pose.
+
+    Missing route demand or an unreadable pose fails closed (None values).
+    """
+
+    if evidence is None:
+        return None, None, {
+            "ok": False,
+            "required_steer_deg": None,
+            "required_command": None,
+            "reasons": ["calibration_evidence_unavailable"],
+        }
+    try:
+        state = _state(session, ego)
+        pose = (
+            float(state["x"]),
+            float(state["y"]),
+            float(state["yaw_rad"]),
+        )
+        feasibility = evaluate_entry_start_feasibility(
+            target=target,
+            pose=pose,
+            task_id=TASK_ID,
+            closed_loop_evidence=evidence,
+            evidence_expectation=_entry_expectation(session, ego),
+            require_fresh_evidence=True,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return None, None, {
+            "ok": False,
+            "required_steer_deg": None,
+            "required_command": None,
+            "reasons": ["calibration_target_steering_demand_unavailable"],
+            "error": f"{type(error).__name__}: {error}",
+        }
+    required_steer = getattr(feasibility, "required_steer_deg", None)
+    required_command = getattr(feasibility, "required_command", None)
+    info = {
+        "ok": required_steer is not None and required_command is not None,
+        "required_steer_deg": required_steer,
+        "required_command": required_command,
+        "feasibility_ok": bool(getattr(feasibility, "ok", False)),
+        "feasibility_state": getattr(feasibility, "feasibility_state", None),
+        "selected_candidate_id": getattr(
+            feasibility, "selected_candidate_id", None
+        ),
+        "route_length_m": getattr(feasibility, "route_length_m", None),
+        "reasons": list(getattr(feasibility, "reasons", ()) or ()),
+        "pose": {
+            "x": state["x"],
+            "y": state["y"],
+            "yaw_rad": state["yaw_rad"],
+        },
+    }
+    return required_steer, required_command, info
+
+
+def _calibration_terminal_conditions(
+    *,
+    acquisition,
+    post_state,
+    post_measurement,
+    post_verification,
+    post_error,
+    calibration_executed,
+    target,
+) -> tuple[dict, list[str]]:
+    """Independently verify every CALIBRATION_COMPLETE prerequisite."""
+
+    acquisition = acquisition if isinstance(acquisition, Mapping) else {}
+    acq_record = acquisition.get("record")
+    acq_record = acq_record if isinstance(acq_record, Mapping) else {}
+    qualification = acq_record.get("calibration_qualification")
+    qualification = (
+        qualification if isinstance(qualification, Mapping) else {}
+    )
+    execution = acq_record.get("execution")
+    execution = execution if isinstance(execution, Mapping) else {}
+    tolerances = getattr(target, "tolerances", None)
+    stop_speed = float(getattr(tolerances, "stop_speed_mps", 0.05))
+    post_stop_ok = False
+    if (
+        post_error is None
+        and post_state is not None
+        and post_measurement is not None
+    ):
+        try:
+            speed = post_state["speed"]
+        except (KeyError, TypeError):
+            speed = None
+        stability = getattr(post_measurement, "stability", None)
+        post_stop_ok = bool(
+            type(speed) in (int, float)
+            and not isinstance(speed, bool)
+            and math.isfinite(float(speed))
+            and 0.0 <= float(speed) < stop_speed
+            and stability is not None
+            and getattr(stability, "stable", None) is True
+        )
+    execution_stop_ok = bool(
+        acq_record.get("vehicle_stop_verified") is True
+        and execution.get("stop_verified") is True
+        and execution.get("vehicle_stopped") is True
+    )
+    conditions = {
+        "calibration_executed": bool(calibration_executed),
+        "calibration_execution_ok": bool(
+            acq_record.get("execution_ok") is True
+            or (execution.get("ok") is True and acq_record.get("execution_ok") is not False)
+        ),
+        "evidence_qualification_ok": bool(
+            qualification.get("ok") is True
+        ),
+        "provenance_ok": bool(qualification.get("provenance_ok") is True),
+        "target_demand_covered": bool(
+            qualification.get("target_demand_covered") is True
+        ),
+        "post_calibration_state_refresh_ok": bool(
+            post_error is None
+            and post_state is not None
+            and post_measurement is not None
+        ),
+        "vehicle_stop_verified": bool(
+            execution_stop_ok and post_stop_ok
+        ),
+        "entry_executed": False,
+        "parking_completed": False,
+        "alignment_completed": False,
+    }
+    reasons: list[str] = []
+    if not conditions["calibration_executed"]:
+        reasons.append("calibration_not_executed")
+    if not conditions["calibration_execution_ok"]:
+        reasons.append("calibration_execution_not_verified")
+    if not conditions["evidence_qualification_ok"]:
+        reasons.append("calibration_evidence_qualification_failed")
+        for reason in qualification.get("reasons") or ():
+            reasons.append(str(reason))
+    if not conditions["provenance_ok"]:
+        reasons.append("calibration_provenance_failed")
+    if not conditions["target_demand_covered"]:
+        reasons.append("calibration_target_demand_not_covered")
+    if not conditions["post_calibration_state_refresh_ok"]:
+        reasons.append(
+            "post_calibration_state_refresh_failed:"
+            + str(post_error or "state_unavailable")
+        )
+    if not conditions["vehicle_stop_verified"]:
+        reasons.append("calibration_vehicle_stop_not_verified")
+    if post_verification is not None:
+        conditions["post_calibration_verification_stage"] = str(
+            getattr(post_verification, "stage", None) or ""
+        )
+    return conditions, list(dict.fromkeys(reasons))
+
+
+def _persist_calibration_terminal_artifacts(
+    *,
+    out_dir: Path,
+    acquisition,
+    post_state,
+    post_measurement,
+    post_verification,
+    terminal_conditions: Mapping[str, Any],
+) -> tuple[bool, list[str], Optional[dict]]:
+    """Write and verify terminal evidence/state artifacts before any marker."""
+
+    acquisition = acquisition if isinstance(acquisition, Mapping) else {}
+    acq_record = acquisition.get("record")
+    acq_record = acq_record if isinstance(acq_record, Mapping) else {}
+    post_calibration = acq_record.get("post_calibration")
+    post_calibration = (
+        post_calibration if isinstance(post_calibration, Mapping) else {}
+    )
+    evidence_meta = post_calibration.get("evidence")
+    evidence_meta = (
+        evidence_meta if isinstance(evidence_meta, Mapping) else {}
+    )
+    qualification = acq_record.get("calibration_qualification")
+    qualification = (
+        qualification if isinstance(qualification, Mapping) else {}
+    )
+    evidence_artifact = {
+        "schema": "vln.carla.steering_calibration_evidence.v1",
+        "terminal_state": "CALIBRATION_COMPLETE",
+        "experiment_id": acq_record.get("experiment_id"),
+        "session_id": SESSION_ID,
+        "population_scope": (
+            qualification.get("population_scope")
+            or evidence_meta.get("population_scope")
+        ),
+        "calibration_experiment_ids": (
+            qualification.get("calibration_experiment_ids")
+            or evidence_meta.get("calibration_experiment_ids")
+        ),
+        "qualification": dict(qualification),
+        "sample_accounting": evidence_meta.get("sample_accounting"),
+        "provenance_audit": evidence_meta.get("provenance_audit"),
+        "calibration_population_audit": evidence_meta.get(
+            "calibration_population_audit"
+        ),
+        "transaction_verification_audit": evidence_meta.get(
+            "transaction_verification_audit"
+        ),
+        "evidence_metrics": {
+            key: evidence_meta.get(key)
+            for key in (
+                "captured_at",
+                "sample_count",
+                "high_command_sample_count",
+                "max_observed_command",
+                "support_envelope_deg",
+                "response_ratio_low",
+                "phase_qualification",
+            )
+        },
+        "validity": post_calibration.get("validity"),
+        "terminal_conditions": dict(terminal_conditions),
+        "entry_executed": False,
+        "parking_completed": False,
+        "alignment_completed": False,
+        "failure_reasons": [],
+    }
+    state_artifact = {
+        "schema": "vln.carla.calibration_terminal_state.v1",
+        "terminal_state": "CALIBRATION_COMPLETE",
+        "experiment_id": acq_record.get("experiment_id"),
+        "session_id": SESSION_ID,
+        "post_state": (
+            dict(post_state) if isinstance(post_state, Mapping) else None
+        ),
+        "post_measurement": (
+            post_measurement.to_metadata()
+            if hasattr(post_measurement, "to_metadata")
+            else None
+        ),
+        "post_verification": (
+            post_verification.to_metadata()
+            if post_verification is not None
+            and hasattr(post_verification, "to_metadata")
+            else None
+        ),
+        "terminal_conditions": dict(terminal_conditions),
+        "entry_executed": False,
+        "parking_completed": False,
+        "alignment_completed": False,
+    }
+    written: list[str] = []
+    try:
+        for name, payload in (
+            ("steering_calibration_evidence.json", evidence_artifact),
+            ("alignment_state_post_calibration.json", state_artifact),
+        ):
+            path = out_dir / name
+            _write_json(path, payload)
+            if not path.is_file() or path.stat().st_size <= 0:
+                return False, [
+                    f"calibration_terminal_artifact_write_failed:{name}"
+                ], None
+            written.append(str(path))
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return False, [
+            "calibration_terminal_persistence_failed:"
+            f"{type(error).__name__}:{error}"
+        ], None
+    return True, [], {
+        "paths": written,
+        "evidence_artifact": evidence_artifact,
+        "state_artifact": state_artifact,
+    }
+
+
+def _finalize_calibration_terminal_result(
+    *,
+    base: dict,
+    out_dir: Path,
+    acquisition,
+    terminal_conditions: Mapping[str, Any],
+    persisted: Mapping[str, Any],
+    post_state,
+    post_measurement,
+    post_verification,
+) -> tuple[bool, list[str]]:
+    """Write the successful terminal marker last and verify it exists."""
+
+    acquisition = acquisition if isinstance(acquisition, Mapping) else {}
+    acq_record = acquisition.get("record")
+    acq_record = acq_record if isinstance(acq_record, Mapping) else {}
+    terminal_payload = {
+        "terminal_state": "CALIBRATION_COMPLETE",
+        "status": "CALIBRATION_COMPLETE",
+        "decision": "CALIBRATION_COMPLETE",
+        "entry_executed": False,
+        "parking_completed": False,
+        "alignment_completed": False,
+        "calibration_executed": True,
+        "calibration_terminal": {
+            "schema": "vln.carla.calibration_terminal.v1",
+            "terminal_state": "CALIBRATION_COMPLETE",
+            "experiment_id": acq_record.get("experiment_id"),
+            "session_id": SESSION_ID,
+            "conditions": dict(terminal_conditions),
+            "artifacts": list(persisted.get("paths") or ()),
+            "entry_executed": False,
+            "parking_completed": False,
+            "alignment_completed": False,
+            "failure_reasons": [],
+        },
+        "final_state": (
+            dict(post_state) if isinstance(post_state, Mapping) else None
+        ),
+        "final_measurement": (
+            post_measurement.to_metadata()
+            if hasattr(post_measurement, "to_metadata")
+            else None
+        ),
+        "final_verification": (
+            post_verification.to_metadata()
+            if post_verification is not None
+            and hasattr(post_verification, "to_metadata")
+            else None
+        ),
+        "collision_events": list(base.get("collision_events") or ()),
+        "finished_utc": _utc_now(),
+    }
+    payload = {**base, **terminal_payload}
+    try:
+        result_path = out_dir / "result.json"
+        _write_json(result_path, payload)
+        if not result_path.is_file() or result_path.stat().st_size <= 0:
+            return False, ["calibration_terminal_result_write_failed"]
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return False, [
+            "calibration_terminal_result_write_failed:"
+            f"{type(error).__name__}:{error}"
+        ]
+    base.update(terminal_payload)
+    return True, []
+
+
+def _post_calibration_alignment_state(*, session, ego, target) -> tuple[Any, Any, Any, str | None]:
+    """Confirm stop and rebuild measurement/samples from the live CARLA state.
+
+    This is the mandatory state handoff after any calibration motion.  It uses
+    the existing ``_measure`` path (brake hold + real state/pose reads +
+    ``measure_alignment`` / ``measure_stability``) and rejects any unconfirmed
+    stop, invalid pose or incomplete measurement.
+    """
+
+    try:
+        measurement, state, samples = _measure(session, ego, target)
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return None, None, None, (
+            "post_calibration_state_read_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    if not isinstance(state, Mapping):
+        return None, None, samples, "post_calibration_state_missing"
+    for name in ("x", "y", "yaw_rad", "speed"):
+        value = state.get(name)
+        if (
+            type(value) not in (int, float)
+            or isinstance(value, bool)
+            or not math.isfinite(float(value))
+        ):
+            return (
+                None,
+                dict(state),
+                samples,
+                f"post_calibration_state_invalid:{name}",
+            )
+    speed = float(state["speed"])
+    if speed < 0.0:
+        return (
+            None,
+            dict(state),
+            samples,
+            "post_calibration_state_invalid:speed_negative",
+        )
+    tolerances = getattr(target, "tolerances", None)
+    stop_speed = float(
+        getattr(tolerances, "stop_speed_mps", STOP_SPEED_MPS)
+    )
+    if speed >= stop_speed:
+        return (
+            None,
+            dict(state),
+            samples,
+            (
+                "vehicle_not_stopped_after_calibration:"
+                f"{speed:.4f}>={stop_speed:.4f}"
+            ),
+        )
+    stability = getattr(measurement, "stability", None)
+    if stability is None or getattr(stability, "stable", None) is not True:
+        return (
+            None,
+            dict(state),
+            samples,
+            "post_calibration_stop_stability_not_confirmed",
+        )
+    for name in (
+        "lateral_error_m",
+        "heading_error_deg",
+        "longitudinal_error_m",
+        "boundary_clearance_m",
+    ):
+        value = getattr(measurement, name, None)
+        if (
+            type(value) not in (int, float)
+            or isinstance(value, bool)
+            or not math.isfinite(float(value))
+        ):
+            return (
+                None,
+                dict(state),
+                samples,
+                f"post_calibration_measurement_incomplete:{name}",
+            )
+    for name in ("inside_allowed_region", "reference_inside_bay"):
+        if not isinstance(getattr(measurement, name, None), bool):
+            return (
+                None,
+                dict(state),
+                samples,
+                f"post_calibration_measurement_incomplete:{name}",
+            )
+    return measurement, dict(state), samples, None
+
+
+def _calibration_failure_state_record(
+    *,
+    session,
+    ego,
+    target,
+    execution=None,
+    bridge=None,
+    precomputed_measurement_state=None,
+) -> dict:
+    """Record real vehicle state after a failed/aborted calibration attempt.
+
+    Only a failed calibration that may have issued an execution request is
+    re-measured.  Pre-execution refusals return ``attempted=False`` without
+    any extra CARLA motion/measurement.  Failure state is never treated as
+    calibration success evidence.
+    """
+
+    record: dict = {
+        "schema": "vln.carla.post_calibration_failure_state.v1",
+        "attempted": False,
+        "source": "fresh_carla_read_after_failed_calibration",
+        "ok": False,
+        "error": None,
+        "stop_verified": False,
+        "stop_speed_threshold_mps": None,
+        "state": None,
+        "measurement": None,
+        "samples": None,
+        "state_unavailable": True,
+        "request_id": None,
+        "intent_id": None,
+        "execution_status": None,
+        "transaction_status": None,
+        "transaction_stop_verified": None,
+        "unresolved": None,
+        "execution_unresolved_reason": None,
+    }
+    if bridge is not None:
+        getter = getattr(bridge, "unresolved_execution_reason", None)
+        if callable(getter):
+            try:
+                record["execution_unresolved_reason"] = getter()
+            except Exception as error:  # noqa: BLE001 - fail closed
+                record["execution_unresolved_reason"] = (
+                    "unresolved_state_query_failed:"
+                    f"{type(error).__name__}:{error}"
+                )
+    may_have_moved = False
+    if isinstance(execution, Mapping):
+        record["request_id"] = execution.get("request_id")
+        record["intent_id"] = execution.get("intent_id")
+        record["execution_status"] = execution.get("status")
+        kernel = execution.get("kernel")
+        if isinstance(kernel, Mapping):
+            record["execution_status"] = (
+                execution.get("status") or kernel.get("status")
+            )
+            transaction = kernel.get("transaction")
+            if isinstance(transaction, Mapping):
+                record["transaction_status"] = transaction.get("status")
+                record["transaction_stop_verified"] = transaction.get(
+                    "stop_verified"
+                )
+            if kernel.get("execution_unresolved") is True:
+                record["unresolved"] = True
+        if execution.get("unresolved") is True:
+            record["unresolved"] = True
+        if (
+            execution.get("request_id") is not None
+            or execution.get("kernel") is not None
+            or execution.get("status") == "EXECUTED"
+        ):
+            may_have_moved = True
+    if record.get("execution_unresolved_reason") is not None:
+        record["unresolved"] = True
+    if not may_have_moved:
+        return record
+    record["attempted"] = True
+    stop_speed = float(
+        getattr(
+            getattr(target, "tolerances", None),
+            "stop_speed_mps",
+            STOP_SPEED_MPS,
+        )
+    )
+    record["stop_speed_threshold_mps"] = stop_speed
+    if precomputed_measurement_state is not None:
+        measurement, state, samples, error = precomputed_measurement_state
+    else:
+        measurement, state, samples, error = _post_calibration_alignment_state(
+            session=session, ego=ego, target=target
+        )
+    record["error"] = error
+    record["state"] = state
+    record["samples"] = samples
+    record["measurement"] = (
+        None if measurement is None else measurement.to_metadata()
+    )
+    record["state_unavailable"] = state is None
+    record["ok"] = error is None and measurement is not None
+    if isinstance(state, Mapping):
+        speed = state.get("speed")
+        record["stop_verified"] = bool(
+            error is None
+            and type(speed) in (int, float)
+            and not isinstance(speed, bool)
+            and math.isfinite(float(speed))
+            and 0.0 <= float(speed) < stop_speed
+        )
+    return record
+
+
+def _calibration_alignment_target(
+    target,
+    state: Mapping[str, Any],
+    points: Sequence[Sequence[float]],
+    candidate_id: str,
+):
+    xs = [float(point[0]) for point in points] or [float(state["x"])]
+    ys = [float(point[1]) for point in points] or [float(state["y"])]
+    end_x, end_y = xs[-1], ys[-1]
+    region_x_min = min(
+        float(getattr(target, "region_x_min", min(xs) - 2.0)),
+        min(xs) - 0.75,
+    )
+    region_x_max = max(
+        float(getattr(target, "region_x_max", max(xs) + 2.0)),
+        max(xs) + 0.75,
+    )
+    region_y_min = min(
+        float(getattr(target, "region_y_min", min(ys) - 2.0)),
+        min(ys) - 0.75,
+    )
+    region_y_max = max(
+        float(getattr(target, "region_y_max", max(ys) + 2.0)),
+        max(ys) + 0.75,
+    )
+    return replace(
+        target,
+        reference_xy=(end_x, end_y),
+        reference_heading_rad=float(state["yaw_rad"]),
+        approach_terminal_xy=None,
+        region_x_min=region_x_min,
+        region_x_max=region_x_max,
+        region_y_min=region_y_min,
+        region_y_max=region_y_max,
+        source=(
+            str(getattr(target, "source", ""))
+            + " | bounded calibration target region extended over the "
+            f"qualified dynamic trajectory ({candidate_id}); bay polygon, "
+            "obstacles, footprint and tolerances unchanged"
+        ),
+    )
+
+
+def _calibration_alignment_plan(candidate, state: Mapping[str, Any]) -> AlignmentPlan:
+    poses = tuple(
+        (float(x), float(y), float(yaw)) for x, y, yaw in candidate.poses
+    )
+    points = tuple((x, y) for x, y, _ in poses)
+    return AlignmentPlan(
+        phase=AlignmentPhase.FORWARD_TO_STAGING,
+        round_index=0,
+        reverse=False,
+        points=points,
+        poses=poses,
+        length_m=max(float(candidate.predicted_travel_m), 1e-3),
+        start_pose=poses[0],
+        end_pose=poses[-1],
+        heading_target_rad=float(state["yaw_rad"]),
+        speed_cap_mps=float(candidate.speed_cap_mps),
+        max_sim_seconds=float(candidate.predicted_sim_seconds),
+        max_distance_m=float(candidate.predicted_travel_m),
+        heading_before_deg=0.0,
+        longitudinal_before_m=float(candidate.predicted_travel_m),
+        lateral_before_m=0.0,
+        checks={
+            "source": "steering_calibration_dynamic_qualification",
+            "candidate_id": candidate.candidate_id,
+            "spec_digest": steering_cal._spec_digest(candidate.spec),
+            "schedule_digest": steering_cal._schedule_digest(candidate.spec),
+        },
+    )
+
+
+def _execute_qualified_calibration(
+    *,
+    session,
+    ego,
+    target,
+    out_dir: Path,
+    host_client,
+    bridge,
+    alignment_handler,
+    collision_events: list[dict],
+    qualification,
+    experiment_id: str,
+    deadline_remaining_s: float | None,
+    authorization=None,
+    operator_abort=None,
+) -> dict:
+    """Execute one dynamically qualified schedule via the existing Kernel path."""
+
+    global CONTEXT_REVISION
+
+    record: dict = {
+        "schema": "vln.carla.steering_calibration_execution.v1",
+        "status": "REJECTED",
+        "ok": False,
+        "reasons": [],
+        "experiment_id": experiment_id,
+        "qualification": qualification.to_metadata() if qualification is not None else None,
+        "execution": None,
+        "request_id": None,
+        "intent_id": None,
+        "capability_id": "parking.move",
+        "target": None,
+        "round_provenance": None,
+    }
+
+    def _fail(reason: str, **extra) -> dict:
+        record["ok"] = False
+        record["status"] = "SAFE_STOP"
+        record["reasons"] = [reason]
+        record.update(extra)
+        return record
+
+    if qualification is None or not qualification.ok:
+        reasons = (
+            list(qualification.reasons)
+            if qualification is not None
+            else ["qualification_missing"]
+        )
+        record["reasons"] = reasons or ["no_qualified_calibration_trajectory"]
+        record["status"] = "SAFE_STOP"
+        return record
+    if is_simulation_motion_client(host_client):
+        return _fail("simulation_development_calibration_forbidden")
+    if host_client is None or bridge is None:
+        return _fail("calibration_runtime_unavailable:host_client_or_bridge_missing")
+    channel = _validate_operator_abort_channel(operator_abort)
+    record["operator_abort_channel"] = channel
+    if not channel["available"]:
+        return _fail(channel["reason"] or "operator_abort_channel_unavailable")
+    if channel["abort_requested"]:
+        return _fail(
+            "operator_abort_requested_before_calibration",
+            operator_abort_channel=channel,
+        )
+    if not SESSION_ID:
+        return _fail("calibration_session_id_unavailable")
+    if CONTEXT_REVISION is None or type(CONTEXT_REVISION) is not int or CONTEXT_REVISION < 0:
+        return _fail("calibration_context_revision_unavailable")
+    if authorization is not None:
+        try:
+            active = authorization.is_active(
+                task_id=TASK_ID,
+                target_id=getattr(target, "target_id", None),
+                bay_id=getattr(target, "bay_id", None),
+                slot_node_id=getattr(target, "slot_node_id", None),
+                approach_node_id=getattr(target, "approach_node_id", None),
+            )
+        except Exception as error:  # noqa: BLE001 - fail closed
+            return _fail(f"calibration_authorization_check_failed:{type(error).__name__}:{error}")
+        if active is not True:
+            return _fail("alignment_authorization_inactive")
+        remaining = _authorization_deadline_remaining_s(authorization)
+        if remaining is None or remaining <= float(
+            qualification.candidate.predicted_sim_seconds
+            + steering_cal.CALIBRATION_CONSUMPTION_MARGIN_S
+        ):
+            return _fail(
+                "evidence_deadline_insufficient_for_calibration:"
+                + (f"{remaining:.2f}" if remaining is not None else "unavailable")
+            )
+        deadline_remaining_s = remaining
+    elif deadline_remaining_s is None:
+        return _fail("evidence_deadline_unavailable")
+    elif float(deadline_remaining_s) <= float(
+        qualification.candidate.predicted_sim_seconds
+        + steering_cal.CALIBRATION_CONSUMPTION_MARGIN_S
+    ):
+        return _fail("evidence_deadline_insufficient_for_calibration")
+
+    candidate = qualification.candidate
+    try:
+        experiment = DriverExperiment(
+            spec=candidate.spec,
+            experiment_id=experiment_id,
+        )
+        experiment = capture_driver_configuration(
+            experiment,
+            session=session,
+            ego=ego,
+            carla_module=carla,
+            fixed_dt=FIXED_DT,
+            controller_parameters=ALIGNMENT_CONTROLLER_PARAMETERS,
+            run_id=out_dir.name,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            f"calibration_configuration_failed:{type(error).__name__}:{error}"
+        )
+    if not experiment.configured:
+        return _fail("calibration_configuration_unavailable")
+    state = _state(session, ego)
+    try:
+        calibration_target = _calibration_alignment_target(
+            target, state, candidate.points, candidate.candidate_id
+        )
+        calibration_plan = _calibration_alignment_plan(candidate, state)
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(f"calibration_plan_failed:{type(error).__name__}:{error}")
+    end_pose = calibration_plan.end_pose
+    intent_id = f"{TASK_ID}-cal-{state['frame']}-intent"
+    request_id = f"{TASK_ID}-cal-{state['frame']}-req"
+    intent = AgentIntent(
+        intent_id=intent_id,
+        target=Target(
+            x=float(end_pose[0]),
+            y=float(end_pose[1]),
+            heading=float(end_pose[2]),
+        ),
+    )
+    try:
+        materials = build_driver_request(
+            experiment,
+            intent=intent,
+            request_id=request_id,
+            session_id=SESSION_ID,
+            context_revision=CONTEXT_REVISION,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            f"calibration_request_build_failed:{type(error).__name__}:{error}"
+        )
+    base_context = {
+        "plan": calibration_plan,
+        "target": calibration_target,
+        "round_index": 0,
+        "baseline_collisions": len(collision_events),
+        "collision_events": collision_events,
+        "pre_state": state,
+        "phase": AlignmentPhase.FORWARD_TO_STAGING,
+        "operator_abort": operator_abort,
+        "calibration": {
+            "experiment_id": experiment_id,
+            "candidate_id": candidate.candidate_id,
+            "request_id": request_id,
+            "intent_id": intent_id,
+        },
+    }
+    try:
+        register_driver_permit(bridge, materials, base_context=base_context)
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            f"calibration_permit_registration_failed:{type(error).__name__}:{error}"
+        )
+    if alignment_handler is not None:
+        try:
+            bridge.set_handler(alignment_handler)
+        except Exception as error:  # noqa: BLE001 - fail closed
+            return _fail(
+                f"calibration_handler_install_failed:{type(error).__name__}:{error}"
+            )
+    record.update(
+        {
+            "request_id": request_id,
+            "intent_id": intent_id,
+            "target": intent.target.to_object(),
+            "round_provenance": {
+                "stage": "steering_calibration",
+                "round_index": 0,
+                "experiment_id": experiment_id,
+                "candidate_id": candidate.candidate_id,
+                "request_id": request_id,
+                "intent_id": intent_id,
+                "capability_id": materials.request.capability_id,
+                "session_id": SESSION_ID,
+                "context_revision": CONTEXT_REVISION,
+                "vehicle_configuration_hash": experiment.vehicle_configuration_hash,
+                "spec_digest": experiment_spec_digest(candidate.spec),
+                "schedule_digest": experiment_schedule_digest(candidate.spec),
+            },
+        }
+    )
+    if _operator_abort_requested(operator_abort):
+        return _fail("operator_abort_requested_before_kernel_request")
+
+    started = time.monotonic()
+    try:
+        response = host_client.send(materials.request)
+        if getattr(response, "context_revision", None) is not None:
+            CONTEXT_REVISION = response.context_revision
+        response_ok = bool(getattr(response, "ok", True))
+        response_error = None
+        if not response_ok:
+            error_object = getattr(response, "error", None)
+            response_error = (
+                json.dumps(
+                    error_object,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    default=str,
+                )
+                if isinstance(error_object, Mapping)
+                else str(error_object or "host_error_response")
+            )
+        _note_bridge_host_response(
+            bridge,
+            request_id,
+            ok=response_ok,
+            error=response_error,
+        )
+        execution_state = _bridge_execution_state(bridge, request_id)
+        if isinstance(execution_state, Mapping) and execution_state.get(
+            "unresolved"
+        ):
+            return _fail(
+                "calibration_execution_unresolved:"
+                + str(
+                    execution_state.get("host_failure")
+                    or execution_state.get("classification")
+                    or "handler_active"
+                ),
+                unresolved=True,
+                execution_state=execution_state,
+            )
+        transaction = bridge.get_transaction(request_id)
+        validation_error, _output = nav01e._validate_kernel_correlation(
+            response,
+            materials.request,
+            intent,
+            transaction,
+        )
+        record["kernel"] = {
+            "called": True,
+            "request_id": request_id,
+            "intent_id": intent_id,
+            "capability_id": materials.request.capability_id,
+            "wall_seconds": round(time.monotonic() - started, 3),
+            "validation_error": validation_error,
+            "transaction": (
+                {
+                    "request_id": transaction.get("request_id"),
+                    "intent_id": transaction.get("intent_id"),
+                    "status": transaction.get("status"),
+                    "authorized": transaction.get("authorized"),
+                    "authorization_verified": transaction.get(
+                        "authorization_verified"
+                    ),
+                    "handler_started": transaction.get("handler_started"),
+                    "handler_finished": transaction.get("handler_finished"),
+                    "stop_verified": transaction.get("stop_verified"),
+                    "stop_verification": transaction.get("stop_verification"),
+                    "experiment_id": transaction.get("experiment_id"),
+                    "schedule_digest": transaction.get("schedule_digest"),
+                    "binding_digest": transaction.get("binding_digest"),
+                    "session_id": transaction.get("session_id"),
+                    "context_revision": transaction.get("context_revision"),
+                }
+                if isinstance(transaction, Mapping)
+                else None
+            ),
+        }
+        if validation_error is not None:
+            return _fail(f"calibration_kernel_validation_failed:{validation_error}")
+        if not isinstance(transaction, Mapping):
+            return _fail("calibration_transaction_missing")
+        expected_transaction = {
+            "experiment_id": experiment.experiment_id,
+            "schedule_digest": experiment_schedule_digest(candidate.spec),
+            "binding_digest": materials.expectation.binding_digest,
+            "session_id": SESSION_ID,
+        }
+        for key, expected_value in expected_transaction.items():
+            if transaction.get(key) != expected_value:
+                return _fail(
+                    f"calibration_transaction_binding_mismatch:{key}"
+                )
+        if transaction.get("authorization_verified") is not True:
+            return _fail("calibration_transaction_not_authorization_verified")
+        if transaction.get("context_revision") != materials.expectation.context_revision:
+            return _fail("calibration_transaction_context_revision_mismatch")
+        if transaction.get("stop_verified") is not True:
+            return _fail(
+                "calibration_stop_verification_failed",
+                stop_verification=transaction.get("stop_verification"),
+            )
+        vehicle = transaction.get("vehicle")
+        if not isinstance(vehicle, Mapping):
+            return _fail("calibration_transaction_vehicle_missing")
+        if vehicle.get("stopped") is not True:
+            return _fail(
+                "calibration_vehicle_not_confirmed_stopped",
+                vehicle_stop_reason=vehicle.get("stop_reason"),
+                operator_abort_requested=_operator_abort_requested(
+                    operator_abort
+                ),
+            )
+        if vehicle.get("status") != "completed":
+            return _fail(
+                "calibration_execution_not_completed:"
+                + str(vehicle.get("status"))
+            )
+        stop_reason = vehicle.get("stop_reason")
+        if _operator_abort_requested(operator_abort) or stop_reason in (
+            "experiment_operator_abort",
+            "operator_abort",
+        ):
+            return _fail(
+                "calibration_operator_abort",
+                stop_reason=stop_reason,
+            )
+        if vehicle.get("safety_stop") is True or int(
+            vehicle.get("collision_count") or 0
+        ) > 0:
+            return _fail(
+                "calibration_safety_stop:"
+                + str(vehicle.get("stop_reason") or "unknown")
+            )
+        if vehicle.get("experiment_status") == "ABORTED_TELEMETRY_UNHEALTHY":
+            return _fail("calibration_telemetry_unhealthy")
+        if stop_reason not in (
+            "experiment_complete",
+            "staging_reached",
+            "distance_limit",
+            "time_limit",
+        ):
+            return _fail(
+                "calibration_unexpected_stop_reason:" + str(stop_reason)
+            )
+        records = vehicle.get("records")
+        experiment_records = [
+            item
+            for item in (records or ())
+            if isinstance(item, Mapping)
+            and isinstance(item.get("command"), Mapping)
+            and item["command"].get("steer_source") == "experiment_schedule"
+        ]
+        if not experiment_records:
+            return _fail("calibration_no_experiment_telemetry_records")
+        record["execution"] = {
+            "stop_reason": stop_reason,
+            "records": len(records or ()),
+            "experiment_records": len(experiment_records),
+            "moved_m": vehicle.get("moved_m"),
+            "travelled_m": vehicle.get("travelled_m"),
+            "stopped": vehicle.get("stopped"),
+            "vehicle_stopped": vehicle.get("stopped"),
+            "stop_verified": transaction.get("stop_verified"),
+            "collision_count": vehicle.get("collision_count"),
+            "sim_seconds": vehicle.get("sim_seconds"),
+            "wall_seconds": vehicle.get("wall_seconds"),
+            "vehicle_configuration_hash": experiment.vehicle_configuration_hash,
+        }
+        record.update(
+            {
+                "ok": True,
+                "status": "EXECUTED",
+                "reasons": [],
+                "stop_verified": transaction.get("stop_verified"),
+                "vehicle_stopped": vehicle.get("stopped"),
+            }
+        )
+        return record
+    except Exception as error:
+        transport_error = f"{type(error).__name__}: {error}"
+        _note_bridge_host_response(
+            bridge,
+            request_id,
+            ok=False,
+            error=f"kernel_transport:{transport_error}",
+        )
+        execution_state = _bridge_execution_state(bridge, request_id)
+        unresolved = bool(
+            isinstance(execution_state, Mapping)
+            and execution_state.get("unresolved")
+        )
+        return _fail(
+            (
+                "calibration_execution_unresolved:"
+                if unresolved
+                else "calibration_kernel_transport_failed:"
+            )
+            + transport_error,
+            unresolved=unresolved,
+            execution_state=execution_state,
+            traceback=traceback.format_exc(),
+        )
+
+
+def _ensure_steering_evidence_for_entry(
+    *,
+    session,
+    ego,
+    target,
+    target_demand_target=None,
+    out_dir: Path,
+    host_client,
+    bridge,
+    alignment_handler,
+    collision_events: list[dict],
+    authorization=None,
+    operator_abort=None,
+    calibration_experiment_id: str | None = None,
+    existing_evidence=None,
+    existing_meta: Mapping[str, Any] | None = None,
+    existing_validity=None,
+    evidence_was_probed: bool = False,
+    dynamic_obstacle_constraint=None,
+    dynamic_obstacle_observation=None,
+) -> dict:
+    """Acquire fresh steering evidence before Entry feasibility, conditionally.
+
+    1. If the current session already has live-eligible evidence, skip
+       calibration (``skipped=True``).
+    2. Otherwise dynamically qualify a bounded trajectory on the measured pose
+       and live scene, execute it through the existing Kernel experiment path
+       and re-run the existing analyzer/contract.
+    3. Any qualification failure, execution ambiguity, deadline expiry or
+       remaining sample insufficiency stays fail-closed.
+    """
+
+    demand_target = (
+        target if target_demand_target is None else target_demand_target
+    )
+    record: dict = {
+        "schema": "vln.carla.steering_evidence_acquisition.v1",
+        "status": "NOT_RUN",
+        "skipped": False,
+        "reasons": [],
+        "pre_calibration": None,
+        "qualification": None,
+        "execution": None,
+        "post_calibration": None,
+        "sample_adequacy": None,
+        "directional_coverage": None,
+        "experiment_id": calibration_experiment_id,
+        "calibration_executed": False,
+        "execution_ok": False,
+        "evidence_qualification_ok": False,
+        "provenance_ok": False,
+        "target_demand_covered": False,
+        "vehicle_stop_verified": False,
+        "calibration_qualification": None,
+    }
+
+    if is_simulation_motion_client(host_client):
+        record.update(
+            status="SKIPPED_SIMULATION_DEVELOPMENT",
+            skipped=True,
+            ok=True,
+            calibration_executed=False,
+            experiment_id=None,
+            simulation_development=True,
+            production_evidence_allowed=False,
+            reasons=["simulation_development_calibration_not_created"],
+        )
+        return {
+            "ok": True,
+            "skipped": True,
+            "evidence": existing_evidence,
+            "meta": dict(existing_meta or {}),
+            "validity": existing_validity,
+            "record": record,
+        }
+
+    if evidence_was_probed:
+        evidence = existing_evidence
+        evidence_meta = dict(existing_meta or {})
+        validity = existing_validity
+    else:
+        evidence, evidence_meta = _fresh_steering_evidence(
+            out_dir=out_dir,
+            session=session,
+            ego=ego,
+            bridge=bridge,
+        )
+        validity = None
+        if evidence is not None:
+            validity = evaluate_steering_evidence_validity(
+                evidence,
+                mode=EVIDENCE_MODE_LIVE,
+                expectation=_entry_expectation(session, ego),
+            )
+    record["pre_calibration"] = {
+        "evidence": evidence_meta,
+        "validity": None if validity is None else validity.to_metadata(),
+    }
+    if (
+        evidence is not None
+        and validity is not None
+        and getattr(validity, "live_eligible", False)
+        and isinstance(evidence_meta, Mapping)
+        and evidence_meta.get("population_scope") == "calibration_only"
+    ):
+        required_steer, required_command, demand_info = (
+            _calibration_target_steering_demand(
+                session=session,
+                ego=ego,
+                target=demand_target,
+                evidence=evidence,
+            )
+        )
+        record["target_demand"] = demand_info
+        existing_qualification = (
+            steering_cal.evaluate_calibration_evidence_qualification(
+                evidence,
+                meta=evidence_meta,
+                policy=DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+                now_utc=datetime.now(timezone.utc),
+                expectation=_entry_expectation(session, ego),
+                required_steer_deg=required_steer,
+                required_command=required_command,
+                validity=validity,
+            )
+        )
+        record["calibration_qualification"] = existing_qualification
+        record["evidence_qualification_ok"] = bool(
+            existing_qualification.get("ok")
+        )
+        record["provenance_ok"] = bool(
+            existing_qualification.get("provenance_ok")
+        )
+        record["target_demand_covered"] = bool(
+            existing_qualification.get("target_demand_covered")
+        )
+        if not existing_qualification.get("ok"):
+            # Ordinary or unqualified evidence must never cause a skip.
+            pass
+        else:
+            if operator_abort is not None:
+                skip_channel = _validate_operator_abort_channel(operator_abort)
+                record["operator_abort_channel"] = skip_channel
+                if not skip_channel["available"]:
+                    record.update(
+                        status="SAFE_STOP",
+                        reasons=[
+                            skip_channel["reason"]
+                            or "operator_abort_channel_unavailable"
+                        ],
+                    )
+                    return {
+                        "ok": False,
+                        "skipped": False,
+                        "evidence": None,
+                        "meta": {},
+                        "validity": None,
+                        "record": record,
+                    }
+                if skip_channel["abort_requested"]:
+                    record.update(
+                        status="SAFE_STOP",
+                        reasons=["operator_abort_requested"],
+                    )
+                    return {
+                        "ok": False,
+                        "skipped": True,
+                        "evidence": None,
+                        "meta": {},
+                        "validity": None,
+                        "record": record,
+                    }
+            record.update(
+                {
+                    "status": "SKIPPED_EVIDENCE_SUFFICIENT",
+                    "skipped": True,
+                    "ok": True,
+                    "calibration_executed": False,
+                    "vehicle_stop_verified": False,
+                }
+            )
+            return {
+                "ok": True,
+                "skipped": True,
+                "evidence": evidence,
+                "meta": evidence_meta,
+                "validity": validity,
+                "record": record,
+            }
+
+    state = _state(session, ego)
+    if calibration_experiment_id is None:
+        calibration_experiment_id = (
+            f"{TASK_ID}-cal-{SESSION_ID or 'nosession'}-{state['frame']}"
+        )
+        record["experiment_id"] = calibration_experiment_id
+    channel = _validate_operator_abort_channel(operator_abort)
+    record["operator_abort_channel"] = channel
+    if not channel["available"]:
+        record.update(
+            status="SAFE_STOP",
+            reasons=[
+                channel["reason"] or "operator_abort_channel_unavailable"
+            ],
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": {},
+            "validity": None,
+            "record": record,
+        }
+    if channel["abort_requested"]:
+        record.update(
+            status="SAFE_STOP",
+            reasons=["operator_abort_requested"],
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": {},
+            "validity": None,
+            "record": record,
+        }
+    deadline_remaining = _authorization_deadline_remaining_s(authorization)
+    qualification = steering_cal.qualify_calibration_trajectory(
+        current_state=state,
+        target=target,
+        scene_probe=_calibration_scene_probe(session, ego),
+        deadline_remaining_s=deadline_remaining,
+        speed_cap_mps=ALIGNMENT_FORWARD_SPEED_CAP_MPS,
+        experiment_id=calibration_experiment_id,
+        provenance_extra={
+            "session_id": SESSION_ID,
+            "task_id": TASK_ID,
+            "scene_probe_source": "live_carla_safety_check",
+        },
+    )
+    record["qualification"] = qualification.to_metadata()
+    if not qualification.ok:
+        record.update(
+            status="SAFE_STOP",
+            reasons=[
+                "calibration_trajectory_not_qualified",
+                *qualification.reasons,
+            ],
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": {},
+            "validity": None,
+            "record": record,
+        }
+    if dynamic_obstacle_constraint is not None:
+        if dynamic_obstacle_observation is None:
+            record.update(
+                status="SAFE_STOP",
+                reasons=["calibration_dynamic_observation_missing"],
+            )
+            return {
+                "ok": False,
+                "skipped": False,
+                "evidence": None,
+                "meta": {},
+                "validity": None,
+                "record": record,
+            }
+        try:
+            dynamic_ok, dynamic_report = (
+                cal_start.check_calibration_dynamic_occupancy(
+                    dynamic_obstacle_observation,
+                    qualification.candidate,
+                    footprint=target.footprint,
+                    required_clearance_m=float(
+                        target.tolerances.obstacle_clearance_m
+                    ),
+                    stop_extension_m=float(
+                        steering_cal.CALIBRATION_STOP_EXTENSION_M
+                    ),
+                )
+            )
+        except Exception as error:  # noqa: BLE001 - fail closed
+            dynamic_ok = False
+            dynamic_report = {
+                "status": "UNKNOWN",
+                "trusted": False,
+                "reasons": [
+                    f"dynamic_occupancy_check_exception:{type(error).__name__}:{error}"
+                ],
+            }
+        record["dynamic_occupancy_check"] = dynamic_report
+        if not dynamic_ok:
+            reasons = [
+                "calibration_dynamic_obstacle_conflict_or_unknown",
+                *[
+                    str(reason)
+                    for reason in dynamic_report.get("reasons") or ()
+                ],
+            ]
+            record.update(
+                status="SAFE_STOP",
+                reasons=list(dict.fromkeys(reasons or ["calibration_dynamic_obstacle_conflict_or_unknown"])),
+            )
+            return {
+                "ok": False,
+                "skipped": False,
+                "evidence": None,
+                "meta": {},
+                "validity": None,
+                "record": record,
+            }
+    execution = _execute_qualified_calibration(
+        session=session,
+        ego=ego,
+        target=target,
+        out_dir=out_dir,
+        host_client=host_client,
+        bridge=bridge,
+        alignment_handler=alignment_handler,
+        collision_events=collision_events,
+        qualification=qualification,
+        experiment_id=calibration_experiment_id,
+        deadline_remaining_s=deadline_remaining,
+        authorization=authorization,
+        operator_abort=operator_abort,
+    )
+    record["execution"] = execution
+    record["execution_ok"] = bool(execution.get("ok"))
+    record["vehicle_stop_verified"] = bool(
+        execution.get("stop_verified") is True
+        and execution.get("vehicle_stopped") is True
+    )
+    if not execution.get("ok"):
+        record.update(
+            status="SAFE_STOP",
+            reasons=list(execution.get("reasons") or ["calibration_execution_failed"]),
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": {},
+            "validity": None,
+            "record": record,
+        }
+    record["calibration_executed"] = True
+    after_channel = _validate_operator_abort_channel(operator_abort)
+    record["operator_abort_channel_after_execution"] = after_channel
+    if not after_channel["available"]:
+        record.update(
+            status="SAFE_STOP",
+            reasons=[
+                after_channel["reason"]
+                or "operator_abort_channel_unavailable"
+            ],
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": {},
+            "validity": None,
+            "record": record,
+        }
+    if after_channel["abort_requested"]:
+        record.update(
+            status="SAFE_STOP",
+            reasons=["calibration_operator_abort_after_execution"],
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": {},
+            "validity": None,
+            "record": record,
+        }
+
+    fresh_evidence, fresh_meta = _fresh_steering_evidence(
+        out_dir=out_dir,
+        session=session,
+        ego=ego,
+        bridge=bridge,
+        calibration_experiment_ids=[calibration_experiment_id],
+        calibration_only=True,
+    )
+    fresh_validity = None
+    if fresh_evidence is not None:
+        fresh_validity = evaluate_steering_evidence_validity(
+            fresh_evidence,
+            mode=EVIDENCE_MODE_LIVE,
+            expectation=_entry_expectation(session, ego),
+        )
+    record["post_calibration"] = {
+        "evidence": fresh_meta,
+        "validity": None if fresh_validity is None else fresh_validity.to_metadata(),
+    }
+    required_steer, required_command, demand_info = (
+        _calibration_target_steering_demand(
+            session=session,
+            ego=ego,
+            target=demand_target,
+            evidence=fresh_evidence,
+        )
+    )
+    record["target_demand"] = demand_info
+    calibration_qualification = (
+        steering_cal.evaluate_calibration_evidence_qualification(
+            fresh_evidence,
+            meta=fresh_meta,
+            policy=DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+            now_utc=datetime.now(timezone.utc),
+            expectation=_entry_expectation(session, ego),
+            required_steer_deg=required_steer,
+            required_command=required_command,
+            validity=fresh_validity,
+        )
+    )
+    record["calibration_qualification"] = calibration_qualification
+    record["evidence_qualification_ok"] = bool(
+        calibration_qualification.get("ok")
+    )
+    record["provenance_ok"] = bool(
+        calibration_qualification.get("provenance_ok")
+    )
+    record["target_demand_covered"] = bool(
+        calibration_qualification.get("target_demand_covered")
+    )
+    if (
+        fresh_evidence is None
+        or fresh_validity is None
+        or not getattr(fresh_validity, "live_eligible", False)
+    ):
+        reasons = (
+            ["post_calibration_evidence_not_live_eligible"]
+            if fresh_validity is not None
+            else [
+                "post_calibration_evidence_unavailable:"
+                + str(fresh_meta.get("error") or "no evidence")
+            ]
+        )
+        if fresh_validity is not None:
+            reasons.extend(
+                f"evidence_validity:{reason}"
+                for reason in getattr(fresh_validity, "reasons", ())
+            )
+        record.update(status="SAFE_STOP", reasons=reasons)
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": fresh_meta,
+            "validity": fresh_validity,
+            "record": record,
+        }
+    accounting = fresh_meta.get("sample_accounting")
+    if not isinstance(accounting, Mapping):
+        record.update(
+            status="SAFE_STOP",
+            reasons=["sample_accounting_missing"],
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": fresh_meta,
+            "validity": fresh_validity,
+            "record": record,
+        }
+    adequacy = steering_cal.evaluate_sample_adequacy(
+        accounting,
+        policy=DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+        require_calibration_high_command=True,
+    )
+    record["sample_adequacy"] = adequacy
+    record["directional_coverage"] = {
+        "left_turn_samples": adequacy.get("left_turn_samples"),
+        "right_turn_samples": adequacy.get("right_turn_samples"),
+        "bidirectional_coverage": adequacy.get("bidirectional_coverage"),
+        "bidirectional_claimed": adequacy.get("bidirectional_claimed"),
+        "coverage": adequacy.get("directional_coverage"),
+    }
+    provenance_audit = fresh_meta.get("provenance_audit") or {}
+    rejected_calibration = [
+        item
+        for item in provenance_audit.get("rejected") or ()
+        if isinstance(item, Mapping)
+        and (
+            item.get("request_id") == execution.get("request_id")
+            or item.get("experiment_id") == calibration_experiment_id
+        )
+    ]
+    if rejected_calibration:
+        adequacy = {
+            **adequacy,
+            "ok": False,
+            "reasons": list(adequacy.get("reasons") or ())
+            + ["calibration_experiment_provenance_rejected"],
+        }
+        record["sample_adequacy"] = adequacy
+    record["experiment_group"] = accounting.get("by_experiment_id", {}).get(
+        calibration_experiment_id
+    )
+    strict_reasons = list(calibration_qualification.get("reasons") or ())
+    if not adequacy.get("ok") or strict_reasons:
+        combined_reasons = list(
+            dict.fromkeys(
+                list(adequacy.get("reasons") or ())
+                + strict_reasons
+                + (["sample_adequacy_failed"] if not adequacy.get("ok") and not adequacy.get("reasons") else [])
+            )
+        )
+        record.update(
+            status="SAFE_STOP",
+            reasons=combined_reasons,
+        )
+        return {
+            "ok": False,
+            "skipped": False,
+            "evidence": None,
+            "meta": fresh_meta,
+            "validity": fresh_validity,
+            "record": record,
+        }
+    bidirectional = bool(adequacy.get("bidirectional_coverage"))
+    record.update(
+        status=(
+            "CALIBRATION_COMPLETE_BIDIRECTIONAL_EVIDENCE_VALID"
+            if bidirectional
+            else "CALIBRATION_COMPLETE_ONE_SIDED_EVIDENCE_VALID"
+        ),
+        bidirectional_calibration_claimed=bidirectional,
+        skipped=False,
+        ok=True,
+        reasons=[],
+    )
+    return {
+        "ok": True,
+        "skipped": False,
+        "evidence": fresh_evidence,
+        "meta": fresh_meta,
+        "validity": fresh_validity,
+        "record": record,
+    }
 
 
 def _entry_expectation(session, ego) -> SteeringEvidenceExpectation:
@@ -1391,29 +3609,49 @@ def _evaluate_entry_feasibility_live(
     session,
     ego,
     bridge,
+    precomputed_evidence=None,
+    precomputed_meta: Mapping[str, Any] | None = None,
+    evidence_deadline=None,
+    evidence_clock=None,
+    include_alignment_replan: bool = True,
+    evidence_now_utc=None,
+    geometry_evaluation_regardless_of_evidence: bool = False,
 ) -> tuple[object, dict]:
-    evidence, evidence_meta = _fresh_steering_evidence(
-        out_dir=out_dir,
-        session=session,
-        ego=ego,
-        bridge=bridge,
-    )
+    if precomputed_evidence is not None:
+        evidence = precomputed_evidence
+        evidence_meta = dict(precomputed_meta or {})
+    else:
+        evidence, evidence_meta = _fresh_steering_evidence(
+            out_dir=out_dir,
+            session=session,
+            ego=ego,
+            bridge=bridge,
+        )
+    if evidence_deadline is None and evidence is not None:
+        built_deadline = build_evidence_deadline(evidence=evidence)
+        if built_deadline.has_deadline:
+            evidence_deadline = built_deadline
+    if evidence_deadline is not None and evidence_clock is None:
+        evidence_clock = lambda: datetime.now(timezone.utc)  # noqa: E731
     if evidence is None:
-        from vln.parking.entry_recovery import EntryStartFeasibility
-
-        feasibility = EntryStartFeasibility(
-            ok=False,
-            reasons=(
-                "telemetry_evidence_unavailable:"
-                + str(evidence_meta.get("error") or "no fresh telemetry"),
+        # Missing production steering evidence still runs the real-scene Entry
+        # planning in explicit PLANNING_ONLY mode; the verdict remains
+        # fail-closed (ok=False, execution_ready=False, evidence UNAVAILABLE).
+        feasibility = evaluate_entry_start_feasibility(
+            target=target,
+            pose=pose,
+            task_id=TASK_ID,
+            require_fresh_evidence=True,
+            evidence_unavailable_reason=(
+                str(evidence_meta.get("error") or "no fresh telemetry")
             ),
-            required_steer_deg=None,
-            max_steer_deg=None,
-            route_length_m=None,
-            min_obstacle_clearance_m=None,
-            terminal_footprint_inside_bay=None,
-            execution_ready=False,
-            evidence_status="UNAVAILABLE",
+            evidence_deadline=evidence_deadline,
+            evidence_clock=evidence_clock,
+            include_alignment_replan=bool(include_alignment_replan),
+            evidence_now_utc=evidence_now_utc,
+            geometry_evaluation_regardless_of_evidence=bool(
+                geometry_evaluation_regardless_of_evidence
+            ),
         )
         return feasibility, evidence_meta
     feasibility = evaluate_entry_start_feasibility(
@@ -1423,6 +3661,13 @@ def _evaluate_entry_feasibility_live(
         closed_loop_evidence=evidence,
         evidence_expectation=_entry_expectation(session, ego),
         require_fresh_evidence=True,
+        evidence_deadline=evidence_deadline,
+        evidence_clock=evidence_clock,
+        include_alignment_replan=bool(include_alignment_replan),
+        evidence_now_utc=evidence_now_utc,
+        geometry_evaluation_regardless_of_evidence=bool(
+            geometry_evaluation_regardless_of_evidence
+        ),
     )
     return feasibility, evidence_meta
 
@@ -1654,6 +3899,25 @@ def _reposition_preflight(*, session, ego, target, phase) -> dict:
     }
 
 
+def _json_safe_state_record(value: Any) -> Any:
+    """Convert non-finite floats into traceable strings for JSON evidence.
+
+    NaN/Inf are preserved as ``"nan"``/``"inf"``/``"-inf"`` strings instead of
+    being hidden or replaced with a valid-looking zero.
+    """
+
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if isinstance(value, Mapping):
+        return {
+            str(key): _json_safe_state_record(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_state_record(item) for item in value]
+    return value
+
+
 def _finite_pose_state(state: Any) -> dict | None:
     if not isinstance(state, Mapping):
         return None
@@ -1776,6 +4040,18 @@ def _attach_phase_transition_telemetry(
     return post if post is not None else previous_post
 
 
+def _execution_travelled_m(execution: Mapping[str, Any]) -> float | None:
+    """Return validated actual travelled distance, or None to fail closed."""
+
+    raw = execution.get("travelled_m")
+    if type(raw) not in (int, float):
+        return None
+    value = float(raw)
+    if not math.isfinite(value) or value < 0.0:
+        return None
+    return value
+
+
 def execute_reposition_plan(
     *,
     session,
@@ -1797,6 +4073,7 @@ def execute_reposition_plan(
     terminal_position_tolerance_m: float | None = None,
     terminal_heading_tolerance_deg: float | None = None,
     phase_label: str = "path_acquisition",
+    operator_abort=None,
 ) -> dict:
     """Execute one already-planned multi-segment reposition via Agent-Kernel.
 
@@ -1858,7 +4135,7 @@ def execute_reposition_plan(
     def _remaining_budget() -> float | None:
         if total_budget_m is None:
             return None
-        return round(max(0.0, float(total_budget_m) - total_moved), 4)
+        return round(float(total_budget_m) - total_moved, 4)
 
     def _trace_metadata() -> list[list[float]]:
         return [
@@ -1921,6 +4198,7 @@ def execute_reposition_plan(
             terminal_heading_tolerance_deg=context.get(
                 "terminal_heading_tolerance_deg"
             ),
+            operator_abort=operator_abort,
             telemetry_context=_permit_transaction_provenance(
                 permit,
                 run_id=out_dir.name,
@@ -1974,6 +4252,14 @@ def execute_reposition_plan(
     while True:
         restart_with_new_plan = False
         for phase in phases:
+            if operator_abort is not None and _operator_abort_requested(
+                operator_abort
+            ):
+                return _failure(
+                    "operator_abort",
+                    failure_class="safety_stop",
+                    active_phases=phases,
+                )
             pre_phase = _state(session, ego)
             attempt_index += 1
             intent = AgentIntent(
@@ -1989,8 +4275,9 @@ def execute_reposition_plan(
             request_id = (
                 f"{request_prefix}-p{phase.phase_index:02d}-req-{pre_phase['frame']}"
             )
-            request = build_request(
+            request = build_stage_motion_request(
                 intent,
+                host_client=host_client,
                 request_id=request_id,
                 session_id=session_id,
                 expected_context_revision=CONTEXT_REVISION,
@@ -2017,6 +4304,7 @@ def execute_reposition_plan(
                         "baseline_collisions": len(collision_events),
                         "collision_events": collision_events,
                         "pre_state": pre_phase,
+                        "operator_abort": operator_abort,
                         "terminal_position_tolerance_m": (
                             terminal_position_tolerance_m
                             if phase.phase_index == phases[-1].phase_index
@@ -2193,8 +4481,22 @@ def execute_reposition_plan(
                 )
 
             if recoverable_execution:
-                total_moved += float(execution_data.get("travelled_m") or 0.0)
+                moved = _execution_travelled_m(execution_data)
                 post = _state(session, ego)
+                if moved is None:
+                    if post["speed"] >= target.tolerances.stop_speed_mps:
+                        try:
+                            session.brake_to_stop(ego, max_ticks=100)
+                        except Exception:  # noqa: BLE001 - already fail-closed
+                            pass
+                        post = _state(session, ego)
+                    return _failure(
+                        "path_acquisition_travelled_distance_unavailable",
+                        failure_class="budget_unverifiable",
+                        active_phases=phases,
+                        state=post,
+                    )
+                total_moved += moved
                 if post["speed"] >= target.tolerances.stop_speed_mps:
                     try:
                         session.brake_to_stop(ego, max_ticks=100)
@@ -2214,9 +4516,7 @@ def execute_reposition_plan(
                     },
                     "frame": post["frame"],
                     "stopped": stopped,
-                    "travelled_m": round(
-                        float(execution_data.get("travelled_m") or 0.0), 4
-                    ),
+                    "travelled_m": round(moved, 4),
                     "remaining_budget_m": _remaining_budget(),
                 }
                 record["recoveries"].append(recovery)
@@ -2246,8 +4546,22 @@ def execute_reposition_plan(
                         active_phases=phases,
                         state=post,
                     )
+                if total_budget_m is None:
+                    return _failure(
+                        "path_acquisition_recovery_budget_unavailable",
+                        failure_class="budget_unverifiable",
+                        active_phases=phases,
+                        state=post,
+                    )
                 remaining_budget = _remaining_budget()
-                if remaining_budget is not None and remaining_budget <= 0.05:
+                if remaining_budget is None:
+                    return _failure(
+                        "path_acquisition_recovery_budget_unavailable",
+                        failure_class="budget_unverifiable",
+                        active_phases=phases,
+                        state=post,
+                    )
+                if remaining_budget <= 0.05:
                     return _failure(
                         "path_acquisition_recovery_budget_exhausted:"
                         f"{remaining_budget:.3f}m",
@@ -2312,9 +4626,39 @@ def execute_reposition_plan(
                         active_phases=phases,
                         state=post,
                     )
+                if remaining_budget is None:
+                    return _failure(
+                        "path_acquisition_replan_budget_unavailable",
+                        failure_class="budget_unverifiable",
+                        active_phases=phases,
+                        state=post,
+                    )
+                planned_joint = getattr(
+                    new_plan.selected, "total_budget_m", None
+                )
+                if planned_joint is not None:
+                    if (
+                        type(planned_joint) not in (int, float)
+                        or not math.isfinite(float(planned_joint))
+                        or float(planned_joint) < 0.0
+                    ):
+                        return _failure(
+                            "path_acquisition_replan_budget_unverifiable",
+                            failure_class="budget_unverifiable",
+                            active_phases=phases,
+                            state=post,
+                        )
+                    if float(planned_joint) > float(remaining_budget) + 1e-9:
+                        return _failure(
+                            "path_acquisition_replan_budget_exhausted:"
+                            f"joint={float(planned_joint):.3f}m>"
+                            f"{float(remaining_budget):.3f}m",
+                            failure_class="budget_exhausted",
+                            active_phases=phases,
+                            state=post,
+                        )
                 if (
-                    remaining_budget is not None
-                    and float(new_maneuver.path_length_m)
+                    float(new_maneuver.path_length_m)
                     > float(remaining_budget) + 1e-9
                 ):
                     return _failure(
@@ -2370,15 +4714,17 @@ def execute_reposition_plan(
                     failure_class="safety_stop",
                     active_phases=phases,
                 )
-            total_moved += float(execution.get("travelled_m") or 0.0)
-            for item in execution.get("records") or []:
-                trace_poses.append(
-                    (
-                        float(item["x"]),
-                        float(item["y"]),
-                        math.radians(float(item["yaw_deg"])),
-                    )
+            moved = _execution_travelled_m(execution)
+            if moved is None:
+                return _failure(
+                    "path_acquisition_travelled_distance_unavailable",
+                    failure_class="budget_unverifiable",
+                    active_phases=phases,
+                    state=_state(session, ego),
                 )
+            total_moved += moved
+            for item in execution.get("records") or []:
+                trace_poses.append(_execution_record_trace_pose(item))
             post = _state(session, ego)
             trace_poses.append((post["x"], post["y"], post["yaw_rad"]))
             if not phase_record["phase_success"]:
@@ -2482,8 +4828,10 @@ def _drive_reposition_phase(
     terminal_heading_tolerance_deg: float | None = None,
     telemetry_context: Mapping[str, Any] | None = None,
     max_wall_s: float | None = None,
+    operator_abort=None,
 ) -> dict:
     pre = _state(session, ego)
+    last_position = (pre["x"], pre["y"])
     started_utc = datetime.now(timezone.utc).isoformat()
     wall_limit_s = (
         REPOSITION_WALL_CLOCK_LIMIT_S
@@ -2570,6 +4918,33 @@ def _drive_reposition_phase(
                 safety_stop = True
                 break
             current = _state(session, ego)
+            last_position = (current["x"], current["y"])
+            if operator_abort is not None and _operator_abort_requested(
+                operator_abort
+            ):
+                stop_reason = "operator_abort"
+                safety_stop = True
+                records.append(
+                    {
+                        "record_kind": "operator_abort",
+                        "step": step,
+                        "phase_index": phase.phase_index,
+                        "direction": phase.direction,
+                        "route_s": round(last_s, 4),
+                        "x": current["x"],
+                        "y": current["y"],
+                        "yaw_deg": current["yaw_deg"],
+                        "yaw_rad": current["yaw_rad"],
+                        "speed": current["speed"],
+                        "frame": current.get("frame"),
+                        "travelled_m": round(travelled, 4),
+                        "trigger_utc": datetime.now(timezone.utc).isoformat(),
+                        "operator_abort_read": read_operator_abort(
+                            operator_abort
+                        ),
+                    }
+                )
+                break
             s, px, py, cross = project_to_path(
                 points, cumulative, current["x"], current["y"], last_s,
                 window_m=3.0,
@@ -2635,6 +5010,170 @@ def _drive_reposition_phase(
             if command.done:
                 stop_reason = command.done_reason or "phase_endpoint"
                 break
+            dynamic_action_distance_m = None
+            try:
+                if not math.isfinite(float(control_length)) or not math.isfinite(
+                    float(s)
+                ):
+                    raise ValueError(
+                        "dynamic_action_distance_inputs_nonfinite"
+                    )
+                dynamic_action_distance_m = max(
+                    0.0, float(control_length) - float(s)
+                )
+                if not math.isfinite(dynamic_action_distance_m):
+                    raise ValueError("dynamic_action_distance_m_nonfinite")
+                dynamic_safety = (
+                    reposition_safety.check_reposition_dynamic_safety(
+                        session=session,
+                        target=target,
+                        phase=phase,
+                        current_state=current,
+                        command=command,
+                        carla_module=carla,
+                        stop_distance_m=float(
+                            nav01e.PARKING_STOP_DISTANCE_M
+                        ),
+                        obstacle_clearance_m=float(
+                            target.tolerances.obstacle_clearance_m
+                        ),
+                        floor_probe_z=float(nav01e.FLOOR_PROBE_Z),
+                        max_ground_z=float(MAX_GROUND_Z),
+                        ego_geometry=_ego_collision_geometry(ego),
+                        action_distance_m=dynamic_action_distance_m,
+                    )
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                dynamic_safety = reposition_safety.DynamicSafetyResult(
+                    status=reposition_safety.SAFETY_ERROR,
+                    reason_code="dynamic_safety_check_exception",
+                    reasons=(
+                        "dynamic_safety_check_exception:"
+                        f"{type(error).__name__}:{error}",
+                    ),
+                    metadata={
+                        "phase_index": phase.phase_index,
+                        "direction": phase.direction,
+                        "action_distance_m": dynamic_action_distance_m,
+                        "pose": {
+                            "x": current.get("x"),
+                            "y": current.get("y"),
+                            "z": current.get("z"),
+                            "yaw_deg": current.get("yaw_deg"),
+                            "yaw_rad": current.get("yaw_rad"),
+                            "speed_mps": current.get("speed"),
+                        },
+                    },
+                )
+            if not dynamic_safety.ok:
+                # Fail closed before applying this tick's command. The loop
+                # still runs the existing brake/stop-verification path inside
+                # this same Kernel-authorized handler; no next phase permit is
+                # requested because safety_stop marks the phase failed.
+                safety_stop = True
+                stop_reason = (
+                    f"dynamic_safety_{dynamic_safety.status.lower()}:"
+                    f"{dynamic_safety.reason_code}"
+                )
+                records.append(
+                    {
+                        "record_kind": "dynamic_safety_stop",
+                        "step": step,
+                        "phase_index": phase.phase_index,
+                        "direction": phase.direction,
+                        "reverse": bool(
+                            getattr(command, "reverse", phase.reverse)
+                        ),
+                        "route_s": round(s, 4),
+                        "pose": {
+                            "x": current.get("x"),
+                            "y": current.get("y"),
+                            "z": current.get("z"),
+                            "yaw_deg": current.get("yaw_deg"),
+                            "yaw_rad": current.get("yaw_rad"),
+                            "speed_mps": current.get("speed"),
+                            "frame": current.get("frame"),
+                        },
+                        "trigger_utc": datetime.now(timezone.utc).isoformat(),
+                        "command_not_applied": command.to_metadata(),
+                        "dynamic_safety": dynamic_safety.to_metadata(),
+                    }
+                )
+                break
+            dynamic_safety_summary = {
+                "status": dynamic_safety.status,
+                "reason_code": dynamic_safety.reason_code,
+                "reasons": list(dynamic_safety.reasons),
+                "completed_ray_count": dynamic_safety.metadata.get(
+                    "completed_ray_count"
+                ),
+                "expected_ray_count": dynamic_safety.metadata.get(
+                    "expected_ray_count"
+                ),
+                "completed_ground_count": dynamic_safety.metadata.get(
+                    "completed_ground_count"
+                ),
+                "expected_ground_count": dynamic_safety.metadata.get(
+                    "expected_ground_count"
+                ),
+                "valid_hit_count": dynamic_safety.metadata.get(
+                    "valid_hit_count"
+                ),
+                "min_hit_m": dynamic_safety.metadata.get("min_hit_m"),
+                "min_footprint_clearance_m": dynamic_safety.metadata.get(
+                    "min_footprint_clearance_m"
+                ),
+                "max_observation_age_s": dynamic_safety.metadata.get(
+                    "max_observation_age_s"
+                ),
+                "probe_timeout_s": dynamic_safety.metadata.get(
+                    "probe_timeout_s"
+                ),
+                "ground_probe_mode": dynamic_safety.metadata.get(
+                    "ground_probe_mode"
+                ),
+                "action_distance_m": dynamic_safety.metadata.get(
+                    "action_distance_m"
+                ),
+                "stopping_extension_m": dynamic_safety.metadata.get(
+                    "stopping_extension_m"
+                ),
+                "action_reachable_distance_m": dynamic_safety.metadata.get(
+                    "action_reachable_distance_m"
+                ),
+                "effective_ground_offsets_m": dynamic_safety.metadata.get(
+                    "effective_ground_offsets_m"
+                ),
+                "ground_probe_diagnostics": dynamic_safety.metadata.get(
+                    "ground_probe_diagnostics"
+                ),
+            }
+            if operator_abort is not None and _operator_abort_requested(
+                operator_abort
+            ):
+                stop_reason = "operator_abort"
+                safety_stop = True
+                records.append(
+                    {
+                        "record_kind": "operator_abort",
+                        "step": step,
+                        "phase_index": phase.phase_index,
+                        "direction": phase.direction,
+                        "route_s": round(s, 4),
+                        "x": current["x"],
+                        "y": current["y"],
+                        "yaw_deg": current["yaw_deg"],
+                        "yaw_rad": current["yaw_rad"],
+                        "speed": current["speed"],
+                        "frame": current.get("frame"),
+                        "travelled_m": round(travelled, 4),
+                        "trigger_utc": datetime.now(timezone.utc).isoformat(),
+                        "operator_abort_read": read_operator_abort(
+                            operator_abort
+                        ),
+                    }
+                )
+                break
             command_submission_ns = time.monotonic_ns()
             ego.apply_control(
                 carla.VehicleControl(
@@ -2649,6 +5188,7 @@ def _drive_reposition_phase(
             travelled += math.hypot(
                 nxt["x"] - current["x"], nxt["y"] - current["y"]
             )
+            last_position = (nxt["x"], nxt["y"])
             record = {
                 "step": step,
                 "t": nxt["sim_time"],
@@ -2676,6 +5216,7 @@ def _drive_reposition_phase(
                 "obstacle_clearance_m": obstacle_clearance,
                 "travelled_m": round(travelled, 4),
                 "command": command.to_metadata(),
+                "dynamic_safety": dynamic_safety_summary,
             }
             record.update(
                 steering_telemetry.safe_step_telemetry(
@@ -2766,9 +5307,15 @@ def _drive_reposition_phase(
         safety_stop = True
         if not stop_reason.startswith("control_error"):
             stop_reason = f"brake_error:{brake_error}"
+    control_travelled = travelled
+    braking_distance: float | None = None
     post_state_error: str | None = None
     try:
         post = _state(session, ego)
+        braking_distance = math.hypot(
+            post["x"] - last_position[0], post["y"] - last_position[1]
+        )
+        travelled += braking_distance
     except Exception as error:  # noqa: BLE001 - never fabricate state
         post_state_error = f"{type(error).__name__}: {error}"
         post = None
@@ -2895,6 +5442,10 @@ def _drive_reposition_phase(
             else None
         ),
         "travelled_m": round(travelled, 4),
+        "control_travelled_m": round(control_travelled, 4),
+        "braking_distance_m": (
+            None if braking_distance is None else round(braking_distance, 4)
+        ),
         "wall_seconds": round(time.monotonic() - started, 3),
         "sim_seconds": (
             round(post["sim_time"] - started_sim, 3)
@@ -2922,6 +5473,7 @@ def _run_post_reposition_alignment(
     max_rounds: int,
     region_margin_m: float,
     max_lateral_worsening_m,
+    operator_abort=None,
 ) -> dict:
     """Bounded corrective Alignment rounds at the relocated staging pose.
 
@@ -2939,8 +5491,11 @@ def _run_post_reposition_alignment(
             collision_count=len(collision_events),
         )
 
+    current_budget = {"value": budget}
+
     def _plan_phase(measurement_candidate, budget_candidate, round_index):
-        return plan_alignment_round(
+        current_budget["value"] = budget_candidate
+        return plan_alignment_restage_round(
             target,
             measurement_candidate,
             budget=budget_candidate,
@@ -2950,7 +5505,13 @@ def _run_post_reposition_alignment(
         )
 
     def _preflight_phase(plan):
-        return _preflight(session, ego, target, plan)
+        return _preflight(
+            session,
+            ego,
+            target,
+            plan,
+            budget=current_budget["value"],
+        )
 
     def _execute_phase(plan, round_index):
         return _run_round_via_kernel(
@@ -2963,7 +5524,9 @@ def _run_post_reposition_alignment(
             round_index=round_index,
             baseline_collisions=len(collision_events),
             collision_events=collision_events,
+            budget=current_budget["value"],
             experiment=None,
+            operator_abort=operator_abort,
         )
 
     def _measure_state():
@@ -2980,13 +5543,7 @@ def _run_post_reposition_alignment(
             (after_state["x"], after_state["y"], after_state["yaw_rad"])
         )
         for item in execution.get("records") or []:
-            trace_poses.append(
-                (
-                    float(item["x"]),
-                    float(item["y"]),
-                    math.radians(float(item["yaw_deg"])),
-                )
-            )
+            trace_poses.append(_execution_record_trace_pose(item))
         round_records.append(record)
 
     result = run_restage_phase_loop(
@@ -3059,6 +5616,7 @@ def _run_lateral_correction(
     alignment_handler,
     out_dir: Path,
     telemetry: Mapping[str, Any],
+    operator_abort=None,
 ) -> dict:
     """Plan and execute one bounded lateral/heading correction maneuver.
 
@@ -3086,6 +5644,10 @@ def _run_lateral_correction(
         "ok": False,
         "reason": None,
         "plan": plan.to_metadata(),
+        "actual_endpoint_error": None,
+        "expected_tracking_error": None,
+        "expected_execution_error": None,
+        "expected_tracking_error_status": "no_grounded_estimate",
         "attempts": [],
         "preflights": [],
         "total_moved_m": 0.0,
@@ -3149,6 +5711,7 @@ def _run_lateral_correction(
             terminal_heading_tolerance_deg=context.get(
                 "terminal_heading_tolerance_deg"
             ),
+            operator_abort=operator_abort,
             telemetry_context=_permit_transaction_provenance(
                 permit,
                 run_id=out_dir.name,
@@ -3177,6 +5740,22 @@ def _run_lateral_correction(
     bridge.set_handler(_handle_lateral)
     try:
         for phase in phases:
+            if operator_abort is not None and _operator_abort_requested(
+                operator_abort
+            ):
+                record["reason"] = "operator_abort"
+                record["operator_abort_read"] = read_operator_abort(
+                    operator_abort
+                )
+                return {
+                    "ok": False,
+                    "executed": bool(total_moved > 0.0),
+                    "record": record,
+                    "measurement": _measure(session, ego, target)[0],
+                    "state": _state(session, ego),
+                    "samples": None,
+                    "budget": budget,
+                }
             pre_phase = _state(session, ego)
             if first_pre is None:
                 first_pre = pre_phase
@@ -3193,8 +5772,9 @@ def _run_lateral_correction(
             request_id = (
                 f"{TASK_ID}-lat-p{phase.phase_index:02d}-req-{pre_phase['frame']}"
             )
-            request = build_request(
+            request = build_stage_motion_request(
                 intent,
+                host_client=host_client,
                 request_id=request_id,
                 session_id=SESSION_ID,
                 expected_context_revision=CONTEXT_REVISION,
@@ -3318,13 +5898,7 @@ def _run_lateral_correction(
             total_sim += float(execution.get("sim_seconds") or 0.0)
             last_stop_reason = execution.get("stop_reason")
             for item in execution.get("records") or []:
-                lateral_trace.append(
-                    (
-                        float(item["x"]),
-                        float(item["y"]),
-                        math.radians(float(item["yaw_deg"])),
-                    )
-                )
+                lateral_trace.append(_execution_record_trace_pose(item))
             post = _state(session, ego)
             lateral_trace.append((post["x"], post["y"], post["yaw_rad"]))
             record["executed"] = True
@@ -3433,6 +6007,15 @@ def _run_lateral_correction(
                 "y": round(after_state["y"], 4),
                 "yaw_deg": round(after_state["yaw_deg"], 4),
             },
+            "actual_endpoint_error": {
+                "source": "measured_carla_pose",
+                "x": round(after_state["x"], 4),
+                "y": round(after_state["y"], 4),
+                "yaw_deg": round(after_state["yaw_deg"], 4),
+                "lateral_error_m": after_measurement.lateral_error_m,
+                "heading_error_deg": after_measurement.heading_error_deg,
+                "longitudinal_error_m": after_measurement.longitudinal_error_m,
+            },
             "final_measurement": after_measurement.to_metadata(),
             "final_verification": final_verification.to_metadata(),
             "phase_validity": validity.to_metadata(),
@@ -3477,6 +6060,174 @@ def _run_lateral_correction(
     }
 
 
+
+
+def _staging_candidate_steer_priority(row: Mapping[str, Any]) -> tuple[float, float]:
+    """Ranking key from measured Entry steering demand/headroom only.
+
+    Lower required steering and larger measured steering margin sort first.
+    Missing values sort last. This is an ordering hint, never a feasibility or
+    reserve verification result.
+    """
+
+    raw_required = row.get("required_steer_deg")
+    try:
+        required = float(raw_required)
+    except (TypeError, ValueError):
+        required = 1e9
+    if not math.isfinite(required):
+        required = 1e9
+    margins = row.get("margins") or {}
+    raw_margin = margins.get("steer_margin_deg")
+    try:
+        steer_margin = float(raw_margin)
+    except (TypeError, ValueError):
+        steer_margin = -1e9
+    if not math.isfinite(steer_margin):
+        steer_margin = -1e9
+    if steer_margin <= -1e8:
+        raw_support = row.get("support_envelope_deg")
+        try:
+            support = float(raw_support)
+        except (TypeError, ValueError):
+            support = None
+        if (
+            support is not None
+            and math.isfinite(support)
+            and required < 1e8
+        ):
+            steer_margin = support - required
+    return required, -steer_margin
+
+
+def _staging_candidate_sort_key(
+    current_pose: Sequence[float],
+    row: Mapping[str, Any],
+) -> tuple:
+    pose = row.get("pose") or {}
+    goal = (
+        float(pose.get("x")),
+        float(pose.get("y")),
+        math.radians(float(pose.get("yaw_deg"))),
+    )
+    _priority, distance = staging_pose_preference(current_pose, goal)
+    heading_delta = abs(float(row.get("heading_delta_deg") or 0.0))
+    margins = row.get("margins") or {}
+
+    def margin(key: str) -> float:
+        value = margins.get(key)
+        return -1e9 if value is None else float(value)
+
+    required_key, negative_steer_margin = _staging_candidate_steer_priority(row)
+    forward_only_row = row.get("forward_only") is True
+    forward_meta = row.get("forward_restaging") or {}
+    forward_path = forward_meta.get("path_length_m")
+    try:
+        forward_path_value = float(forward_path)
+    except (TypeError, ValueError):
+        forward_path_value = 0.0
+    return (
+        0 if forward_only_row else 1,
+        required_key,
+        negative_steer_margin,
+        forward_path_value,
+        # Movement-cost tie-break among equal steering demand (nearer staging
+        # pose is evaluated first); this is not a reserve claim.
+        distance,
+        -margin("preview_clearance_margin_m"),
+        -margin("preview_cross_track_margin_m"),
+        -margin("route_clearance_margin_m"),
+        -margin("start_heading_margin_deg"),
+        -margin("start_offset_margin_m"),
+        0 if heading_delta <= 0.5 else 1,
+        required_key,
+    )
+
+
+def _merge_recovery_reporting_fields(
+    *,
+    base: dict,
+    recovery_result: Mapping[str, Any] | None,
+    initial_entry_feasibility: Mapping[str, Any] | None,
+    initial_rejection_reasons: Sequence[str] | None,
+) -> dict | None:
+    """Preserve the original Entry failure alongside recovery diagnostics.
+
+    The initial post-Alignment Entry feasibility failure (evidence VALID) is
+    never overwritten by a secondary recovery failure such as an expired
+    evidence window. Both the Alignment result and the recovery record keep
+    the same initial fields and the complete evaluated/unevaluated candidate
+    accounting.
+    """
+
+    initial_meta = (
+        None
+        if initial_entry_feasibility is None
+        else dict(initial_entry_feasibility)
+    )
+    initial_reasons = [str(item) for item in (initial_rejection_reasons or ())]
+    if initial_meta is not None:
+        base["initial_entry_feasibility"] = initial_meta
+    if initial_reasons or "initial_rejection_reasons" not in base:
+        base["initial_rejection_reasons"] = initial_reasons
+    if recovery_result is None:
+        return None
+    record_obj = recovery_result.get("record")
+    if not isinstance(record_obj, dict):
+        return None
+    if initial_meta is not None:
+        record_obj.setdefault("initial_entry_feasibility", initial_meta)
+    if initial_reasons or "initial_rejection_reasons" not in record_obj:
+        record_obj.setdefault("initial_rejection_reasons", list(initial_reasons))
+    record_obj["recovery_attempts"] = list(record_obj.get("attempts") or ())
+    terminal_reason = recovery_result.get("reason") or record_obj.get("reason")
+    record_obj["recovery_terminal_reason"] = terminal_reason
+    base["initial_entry_feasibility"] = record_obj.get(
+        "initial_entry_feasibility", initial_meta
+    )
+    base["initial_rejection_reasons"] = list(
+        record_obj.get("initial_rejection_reasons") or initial_reasons
+    )
+    base["recovery_attempts"] = list(
+        record_obj.get("recovery_attempts") or ()
+    )
+    base["evaluated_candidates"] = list(
+        record_obj.get("evaluated_candidates") or ()
+    )
+    base["unevaluated_candidates"] = list(
+        record_obj.get("unevaluated_candidates") or ()
+    )
+    base["evidence_deadline"] = record_obj.get("evidence_deadline")
+    base["evidence_age_at_recovery_start"] = record_obj.get(
+        "evidence_age_at_recovery_start"
+    )
+    base["evidence_age_at_each_selection_boundary"] = list(
+        record_obj.get("evidence_age_at_each_selection_boundary") or ()
+    )
+    base["evidence_budget"] = record_obj.get("evidence_budget")
+    base["recovery_terminal_reason"] = terminal_reason
+    return record_obj
+
+
+def _recovery_result_deadline_aborted(recovery_result: Mapping[str, Any]) -> bool:
+    record = recovery_result.get("record") or {}
+    if not isinstance(record, Mapping):
+        record = {}
+    reason = str(
+        record.get("reason") or recovery_result.get("reason") or ""
+    )
+    return bool(
+        record.get("deadline_aborted")
+        or record.get("evidence_deadline_expired")
+        or record.get("budget_aborted")
+        or "telemetry_evidence_expired" in reason
+        or "deadline" in reason
+        or "budget_preflight" in reason
+        or "staging_search_budget" in reason
+        or "budget_insufficient" in reason
+    )
+
+
 def _execute_wide_reposition_recovery(
     *,
     session,
@@ -3503,9 +6254,15 @@ def _execute_wide_reposition_recovery(
     require_tracking_preview: bool = True,
     max_poses: int = ENTRY_STAGING_SEARCH_MAX_POSES,
     max_reachable_maneuvers: int = 160,
-    max_joint_candidates: int = 6,
-    max_joint_endpoint_calls: int | None = 16,
+    max_joint_candidates: int | None = None,
+    max_joint_endpoint_calls: int | None = 32,
+    max_compensated_candidates: int = 16,
     joint_endpoint_scenarios=None,
+    operator_abort=None,
+    stop_after_calibration: bool = False,
+    initial_entry_feasibility: Mapping[str, Any] | None = None,
+    initial_rejection_reasons: Sequence[str] | None = None,
+    forward_only_staging: bool = False,
 ) -> dict:
     """Search a staging pose, execute a bounded Reposition, then re-align.
 
@@ -3529,10 +6286,155 @@ def _execute_wide_reposition_recovery(
         "production_reference": (
             "vln.carla.reposition_maneuvers + Agent-Kernel parking.move"
         ),
+        "initial_entry_feasibility": (
+            None
+            if initial_entry_feasibility is None
+            else dict(initial_entry_feasibility)
+        ),
+        "initial_rejection_reasons": list(initial_rejection_reasons or ()),
+        "recovery_attempts": [],
+        "evaluated_candidates": [],
+        "unevaluated_candidates": [],
+        "evidence_age_at_recovery_start": None,
+        "evidence_age_at_each_selection_boundary": [],
+        "recovery_terminal_reason": None,
     }
+    calibration_executed = False
+    calibration_execution_attempted = False
+    calibration_experiment_id_for_run = None
+    acquisition = None
     evidence, evidence_meta = _fresh_steering_evidence(
         out_dir=out_dir, session=session, ego=ego, bridge=bridge
     )
+    entry_validity = None
+    if evidence is not None:
+        entry_validity = evaluate_steering_evidence_validity(
+            evidence,
+            mode=EVIDENCE_MODE_LIVE,
+            expectation=_entry_expectation(session, ego),
+        )
+    if (
+        evidence is None
+        or entry_validity is None
+        or not getattr(entry_validity, "live_eligible", False)
+        or (
+            stop_after_calibration
+            and not (
+                isinstance(evidence_meta, Mapping)
+                and evidence_meta.get("population_scope")
+                == "calibration_only"
+            )
+        )
+    ):
+        # Reposition must not deadlock on "motion requires high-command
+        # evidence, but only motion can produce it": acquire bounded fresh
+        # evidence once on the measured pose before refusing.  No retry.
+        try:
+            acquisition = _ensure_steering_evidence_for_entry(
+                session=session,
+                ego=ego,
+                target=target,
+                out_dir=out_dir,
+                host_client=host_client,
+                bridge=bridge,
+                alignment_handler=alignment_handler,
+                collision_events=collision_events,
+                authorization=authorization,
+                existing_evidence=evidence,
+                existing_meta=evidence_meta,
+                existing_validity=entry_validity,
+                evidence_was_probed=True,
+                operator_abort=operator_abort,
+            )
+        except Exception as error:  # noqa: BLE001 - fail closed
+            acquisition = {
+                "ok": False,
+                "skipped": False,
+                "record": {
+                    "schema": "vln.carla.steering_evidence_acquisition.v1",
+                    "status": "SAFE_STOP",
+                    "reasons": [
+                        f"calibration_acquisition_exception:{type(error).__name__}:{error}"
+                    ],
+                },
+            }
+        acquisition_record = acquisition.get("record") or {}
+        record["steering_calibration"] = acquisition_record
+        if acquisition.get("ok"):
+            evidence = acquisition["evidence"]
+            evidence_meta = acquisition["meta"]
+            entry_validity = acquisition["validity"]
+            calibration_executed = not bool(acquisition.get("skipped"))
+            if calibration_executed:
+                calibration_experiment_id_for_run = (
+                    acquisition_record.get("experiment_id")
+                )
+        else:
+            execution_record = acquisition_record.get("execution")
+            if isinstance(execution_record, Mapping) and (
+                execution_record.get("request_id") is not None
+                or execution_record.get("kernel") is not None
+            ):
+                calibration_execution_attempted = True
+    if calibration_execution_attempted and not calibration_executed:
+        # Calibration may have partially moved the vehicle on a failed/aborted
+        # attempt.  Never continue with the caller's pre-calibration state.
+        (
+            post_measurement,
+            post_state,
+            post_samples,
+            post_error,
+        ) = _post_calibration_alignment_state(
+            session=session, ego=ego, target=target
+        )
+        failure_state = _calibration_failure_state_record(
+            session=session,
+            ego=ego,
+            target=target,
+            execution=(acquisition.get("record") or {}).get("execution"),
+            bridge=bridge,
+            precomputed_measurement_state=(
+                post_measurement,
+                post_state,
+                post_samples,
+                post_error,
+            ),
+        )
+        record["post_calibration_failure_state"] = failure_state
+        record["post_calibration_state_refresh"] = {
+            "source": "fresh_carla_read_after_failed_calibration",
+            "ok": post_error is None and post_measurement is not None,
+            "error": post_error,
+            "stop_verified": failure_state.get("stop_verified"),
+            "state_unavailable": failure_state.get("state_unavailable"),
+            "request_id": failure_state.get("request_id"),
+            "transaction_status": failure_state.get("transaction_status"),
+            "unresolved": failure_state.get("unresolved"),
+            "state_after": post_state,
+            "measurement_after": (
+                None
+                if post_measurement is None
+                else post_measurement.to_metadata()
+            ),
+        }
+        measurement = post_measurement
+        state = post_state if post_state is not None else {}
+        samples = post_samples or []
+        if post_error is not None or post_measurement is None:
+            record["reason"] = "telemetry_evidence_unavailable"
+            record["post_calibration_state_fail_closed"] = (
+                post_error or "measurement_unavailable"
+            )
+            return {
+                "ok": False,
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+            }
     record["steering_evidence"] = evidence_meta
     if evidence is None:
         record["reason"] = "telemetry_evidence_unavailable"
@@ -3546,6 +6448,377 @@ def _execute_wide_reposition_recovery(
             "samples": samples,
             "trace_poses": all_trace_poses,
         }
+    if entry_validity is None:
+        entry_validity = evaluate_steering_evidence_validity(
+            evidence,
+            mode=EVIDENCE_MODE_LIVE,
+            expectation=_entry_expectation(session, ego),
+        )
+    record["steering_evidence_validity_at_entry"] = (
+        entry_validity.to_metadata()
+    )
+    if not getattr(entry_validity, "live_eligible", False):
+        record["reason"] = "telemetry_evidence_unavailable"
+        return {
+            "ok": False,
+            "reason": record["reason"],
+            "record": record,
+            "target": target,
+            "measurement": measurement,
+            "state": state,
+            "samples": samples,
+            "trace_poses": all_trace_poses,
+        }
+    if calibration_executed:
+        # A successful calibration may have moved the vehicle.  Confirm stop,
+        # rebuild measurement/samples and re-evaluate Alignment from the real
+        # post-calibration pose before any recovery planning/staging search.
+        pre_calibration_state = dict(state)
+        pre_calibration_measurement = (
+            measurement.to_metadata()
+            if hasattr(measurement, "to_metadata")
+            else None
+        )
+        (
+            post_measurement,
+            post_state,
+            post_samples,
+            post_error,
+        ) = _post_calibration_alignment_state(
+            session=session, ego=ego, target=target
+        )
+        record["post_calibration_state_refresh"] = {
+            "source": "fresh_carla_read_after_calibration",
+            "ok": post_error is None and post_measurement is not None,
+            "error": post_error,
+            "state_before": pre_calibration_state,
+            "measurement_before": pre_calibration_measurement,
+            "state_after": post_state,
+            "measurement_after": (
+                None
+                if post_measurement is None
+                else post_measurement.to_metadata()
+            ),
+        }
+        if post_error is not None or post_measurement is None:
+            record["reason"] = (
+                "post_calibration_state_invalid:"
+                + str(post_error or "measurement_unavailable")
+            )
+            return {
+                "ok": False,
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": post_measurement,
+                "state": post_state if post_state is not None else {},
+                "samples": post_samples or [],
+                "trace_poses": all_trace_poses,
+            }
+        measurement = post_measurement
+        state = post_state
+        samples = post_samples
+        post_verification = verify_alignment(
+            target,
+            binding=binding,
+            measurement=measurement,
+            collision_count=len(collision_events),
+        )
+        record["post_calibration_alignment"] = {
+            "measurement": measurement.to_metadata(),
+            "verification": post_verification.to_metadata(),
+            "state": state,
+        }
+        all_trace_poses.append(
+            (state["x"], state["y"], state["yaw_rad"])
+        )
+    if stop_after_calibration:
+        terminal_conditions, terminal_reasons = (
+            _calibration_terminal_conditions(
+                acquisition=acquisition,
+                post_state=state,
+                post_measurement=measurement,
+                post_verification=(
+                    post_verification if calibration_executed else None
+                ),
+                post_error=None,
+                calibration_executed=calibration_executed,
+                target=target,
+            )
+        )
+        record["terminal_conditions"] = terminal_conditions
+        if terminal_reasons:
+            record["reason"] = (
+                "calibration_terminal_failed: "
+                + ", ".join(terminal_reasons)
+            )
+            record["terminal_state"] = "CALIBRATION_TERMINAL_FAILED"
+            return {
+                "ok": False,
+                "terminal_state": "CALIBRATION_TERMINAL_FAILED",
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+                "acquisition": acquisition,
+            }
+        persisted_ok, persisted_reasons, persisted = (
+            _persist_calibration_terminal_artifacts(
+                out_dir=out_dir,
+                acquisition=acquisition,
+                post_state=state,
+                post_measurement=measurement,
+                post_verification=post_verification,
+                terminal_conditions=terminal_conditions,
+            )
+        )
+        if not persisted_ok or persisted is None:
+            record["reason"] = (
+                "calibration_terminal_persistence_failed: "
+                + ", ".join(persisted_reasons)
+            )
+            record["terminal_state"] = "CALIBRATION_TERMINAL_FAILED"
+            return {
+                "ok": False,
+                "terminal_state": "CALIBRATION_TERMINAL_FAILED",
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+                "acquisition": acquisition,
+                "terminal_conditions": terminal_conditions,
+            }
+        record["terminal_state"] = "CALIBRATION_COMPLETE"
+        record["calibration_terminal"] = {
+            "schema": "vln.carla.calibration_terminal.v1",
+            "terminal_state": "CALIBRATION_COMPLETE",
+            "experiment_id": (
+                (acquisition or {}).get("record") or {}
+            ).get("experiment_id"),
+            "session_id": SESSION_ID,
+            "conditions": dict(terminal_conditions),
+            "artifacts": list(persisted.get("paths") or ()),
+            "entry_executed": False,
+            "parking_completed": False,
+            "alignment_completed": False,
+            "failure_reasons": [],
+        }
+        return {
+            "ok": True,
+            "terminal_state": "CALIBRATION_COMPLETE",
+            "record": record,
+            "target": target,
+            "measurement": measurement,
+            "state": state,
+            "samples": samples,
+            "trace_poses": all_trace_poses,
+            "acquisition": acquisition,
+            "terminal_conditions": terminal_conditions,
+            "persisted": persisted,
+            "post_verification": post_verification,
+            "steering_calibration": (acquisition or {}).get("record"),
+        }
+    evidence_clock = lambda: datetime.now(timezone.utc)  # noqa: E731
+    evidence_deadline = None
+    if getattr(entry_validity, "captured_at", None) is not None:
+        built_deadline = build_evidence_deadline(
+            validity=entry_validity,
+            evidence=evidence,
+        )
+        if built_deadline.has_deadline:
+            evidence_deadline = built_deadline
+    enforcement_clock = (
+        evidence_clock if evidence_deadline is not None else None
+    )
+    record["evidence_deadline_entry"] = (
+        None
+        if evidence_deadline is None
+        else evidence_deadline.to_metadata(evidence_clock())
+    )
+    _evidence_boundaries: list[dict] = []
+
+    def _record_evidence_boundary(label: str) -> dict:
+        snapshot = build_evidence_budget_snapshot(
+            validity=entry_validity,
+            evidence=evidence,
+            evidence_deadline=evidence_deadline,
+            now_utc=evidence_clock(),
+            boundary=label,
+        )
+        _evidence_boundaries.append(snapshot)
+        record["evidence_age_at_each_selection_boundary"] = list(
+            _evidence_boundaries
+        )
+        if isinstance(record.get("evidence_budget"), Mapping):
+            record["evidence_budget"]["boundaries"] = list(
+                _evidence_boundaries
+            )
+        return snapshot
+
+    _budget_at_recovery_start = _record_evidence_boundary("recovery_start")
+    record["evidence_age_at_recovery_start"] = (
+        _budget_at_recovery_start.get("authoritative_age_s")
+    )
+    record["evidence_deadline"] = {
+        "authoritative_evidence_timestamp": _budget_at_recovery_start.get(
+            "authoritative_evidence_timestamp"
+        ),
+        "max_age_s": _budget_at_recovery_start.get("max_age_s"),
+        "deadline_at": _budget_at_recovery_start.get(
+            "authoritative_deadline_at"
+        ),
+        "policy": (
+            "age = now_utc - captured_at; expired iff now_utc > deadline_at "
+            "(unchanged TTL)"
+        ),
+    }
+    record["evidence_budget"] = {
+        "schema": _budget_at_recovery_start.get("schema"),
+        "authoritative_evidence_timestamp": _budget_at_recovery_start.get(
+            "authoritative_evidence_timestamp"
+        ),
+        "max_age_s": _budget_at_recovery_start.get("max_age_s"),
+        "authoritative_deadline_at": _budget_at_recovery_start.get(
+            "authoritative_deadline_at"
+        ),
+        "authoritative_age_s_at_recovery_start": _budget_at_recovery_start.get(
+            "authoritative_age_s"
+        ),
+        "authoritative_remaining_s_at_recovery_start": (
+            _budget_at_recovery_start.get("authoritative_remaining_s")
+        ),
+        "expired_at_recovery_start": _budget_at_recovery_start.get(
+            "expired"
+        ),
+        "deadline_source": _budget_at_recovery_start.get("deadline_source"),
+        "explicit_deadline_at": _budget_at_recovery_start.get(
+            "explicit_deadline_at"
+        ),
+        "capture_ttl_deadline_at": _budget_at_recovery_start.get(
+            "capture_ttl_deadline_at"
+        ),
+        "oldest_qualified_sample_timestamp": (
+            _budget_at_recovery_start.get("oldest_qualified_sample_timestamp")
+        ),
+        "last_qualified_sample_timestamp": (
+            _budget_at_recovery_start.get("last_qualified_sample_timestamp")
+        ),
+        "phase_qualification_now_utc": _budget_at_recovery_start.get(
+            "phase_qualification_now_utc"
+        ),
+        "qualified_capture_window": _budget_at_recovery_start.get(
+            "qualified_capture_window"
+        ),
+        "evidence_validity_captured_at": _budget_at_recovery_start.get(
+            "evidence_validity_captured_at"
+        ),
+        "steering_evidence_captured_at": _budget_at_recovery_start.get(
+            "steering_evidence_captured_at"
+        ),
+        "time_fields": _budget_at_recovery_start.get("time_fields"),
+        "freshness_policy": (
+            "authoritative age = now_utc - authoritative_evidence_timestamp; "
+            "expired iff age > max_age_s (now > deadline_at); unchanged"
+        ),
+        "boundaries": _evidence_boundaries,
+    }
+    performance_recorder = PerformanceRecorder(
+        episode_id=f"{SESSION_ID or TASK_ID}:entry-recovery",
+        evidence_deadline=evidence_deadline,
+        clock=evidence_clock,
+    )
+
+    def _persist_performance() -> None:
+        summary = performance_recorder.to_metadata(include_records=False)
+        trace_path = out_dir / "reposition_performance.jsonl"
+        summary["trace_path"] = str(trace_path)
+        record["performance"] = summary
+        try:
+            _write_json(out_dir / "reposition_performance.json", summary)
+            with trace_path.open("w", encoding="utf-8") as handle:
+                for item in performance_recorder.records:
+                    handle.write(
+                        json.dumps(item, ensure_ascii=False) + "\n"
+                    )
+        except Exception:  # noqa: BLE001 - evidence must not change flow
+            pass
+
+    cache_episode_id = (
+        f"{SESSION_ID or TASK_ID}:{TASK_ID}:entry-recovery:{out_dir}"
+    )
+    record["deterministic_cache_episode_id"] = cache_episode_id
+
+    @contextmanager
+    def _recovery_cache_scope():
+        with deterministic_cache_scope(cache_episode_id) as cache:
+            record["deterministic_cache_enabled"] = cache is not None
+            try:
+                yield cache
+            finally:
+                if cache is None:
+                    summary = {
+                        "schema": "cap18_03_08_39_d2.cache_stats.v1",
+                        "episode_id": cache_episode_id,
+                        "algorithm_version": None,
+                        "enabled": False,
+                        "hits": 0,
+                        "misses": 0,
+                        "entries": 0,
+                        "evictions": 0,
+                        "saved_ms": 0.0,
+                        "compute_ms": 0.0,
+                        "hit_ms": 0.0,
+                        "by_namespace": {},
+                    }
+                else:
+                    summary = {**cache.to_metadata(), "enabled": True}
+                record["deterministic_cache"] = summary
+                try:
+                    _write_json(
+                        out_dir / "reposition_cache_stats.json", summary
+                    )
+                except Exception:  # noqa: BLE001 - evidence must not change flow
+                    pass
+
+    def _authorization_inactive() -> bool:
+        if not isinstance(authorization, AlignmentAuthorization):
+            return True
+        identity = {
+            "task_id": TASK_ID,
+            "target_id": getattr(target, "target_id", None),
+            "bay_id": getattr(target, "bay_id", None),
+            "slot_node_id": getattr(target, "slot_node_id", None),
+            "approach_node_id": getattr(target, "approach_node_id", None),
+        }
+        if any(
+            type(value) is not str or not value.strip()
+            for value in identity.values()
+        ):
+            return True
+        target_definition = getattr(authorization, "target_definition", None)
+        if not isinstance(target_definition, Mapping):
+            return True
+        for key, expected in identity.items():
+            if target_definition.get(key) != expected:
+                return True
+        try:
+            active = authorization.is_active(**identity)
+        except Exception:  # noqa: BLE001 - fail closed
+            return True
+        return active is not True
+
+    def _deadline_expired() -> bool:
+        return bool(
+            evidence_deadline is not None
+            and evidence_deadline.expired(evidence_clock())
+        )
+
     current_state = _state(session, ego)
     current_pose = (
         current_state["x"],
@@ -3565,17 +6838,10 @@ def _execute_wide_reposition_recovery(
             "samples": samples,
             "trace_poses": all_trace_poses,
         }
-    try:
-        production_route, _production_audit = builder(
-            task_id=TASK_ID,
-            actual_pose=current_pose,
-            obstacle_points=target.obstacle_points,
-            recover_from_rejection=True,
-            recovery_closed_loop_evidence=evidence,
-            recovery_evidence_expectation=_entry_expectation(session, ego),
-        )
-    except Exception as error:  # noqa: BLE001
-        record["reason"] = f"production_route_error:{type(error).__name__}:{error}"
+    if _deadline_expired():
+        record["reason"] = "telemetry_evidence_expired_during_search"
+        record["deadline_aborted"] = True
+        _persist_performance()
         return {
             "ok": False,
             "reason": record["reason"],
@@ -3586,123 +6852,35 @@ def _execute_wide_reposition_recovery(
             "samples": samples,
             "trace_poses": all_trace_poses,
         }
-    staging = find_executable_entry_staging_pose(
-        task_id=TASK_ID,
-        current_pose=current_pose,
-        production_route=production_route,
-        entry_xy=target.entry_xy,
-        target_pose=production_route.target_pose,
-        target_heading_rad=production_route.target_heading_rad,
-        bay_polygon=production_route.bay_polygon,
-        footprint=production_route.footprint,
-        obstacle_points=target.obstacle_points,
-        tolerances=EntryTolerances(),
-        budget=EntryBudget(),
-        alignment_reference_xy=target.reference_xy,
-        alignment_reference_heading_rad=target.reference_heading_rad,
-        closed_loop_evidence=evidence,
-        entry_route_selector=builder,
-        entry_route_selector_source="ENTRY_ROUTE_SELECTORS",
-        evidence_expectation=_entry_expectation(session, ego),
-        lateral_offsets=(
-            (-2.0, -1.0, 0.0, 1.0, 2.0)
-            if lateral_offsets is None
-            else tuple(lateral_offsets)
-        ),
-        longitudinal_offsets=(
-            (0.0, 1.0, 2.0, 3.0, 4.0, 5.0)
-            if longitudinal_offsets is None
-            else tuple(longitudinal_offsets)
-        ),
-        # A small heading offset can reduce the Current Pose -> staging
-        # steering demand enough to stay inside the measured support envelope;
-        # the Entry route from the rotated staging pose is still fully audited.
-        heading_offsets_deg=(
-            (0.0, -10.0, 10.0)
-            if heading_offsets_deg is None
-            else tuple(heading_offsets_deg)
-        ),
+    recovery_budget_preflight = staging_search_budget_preflight(
+        evidence_deadline=evidence_deadline,
+        evidence_clock=enforcement_clock,
         max_poses=int(max_poses),
         max_selector_invocations=int(
             ENTRY_STAGING_SEARCH_MAX_SELECTOR_INVOCATIONS
         ),
-        max_scene_maneuvers=0,
-        # The cheap screen is only a prioritizer; the selector regenerates the
-        # complete production family (including reachable/recovery).
-        max_reachable_maneuvers=0,
-        # The tangent-only clearance audit overestimates the executed margin:
-        # run-05 measured a 16 deg tracker heading lag at the clearance-critical
-        # pose, turning a planned 0.249 m into the unchanged 0.196 m stop.
-        require_tracking_preview=bool(require_tracking_preview),
-        # Collect every Entry-executable staging pose: the first one returned
-        # by the search may not be reachable by an executable reposition from
-        # the measured pose, and the old stop_on_first=True silently hid the
-        # other rows (run-01 of CAP-18.03-08-09).
-        stop_on_first=False,
-        # No silent truncation: every Entry-executable pose must reach the
-        # Current -> Staging connection evaluation below.
-        max_candidates=None,
     )
-    record["staging_search"] = staging
-    record["staging_candidate_accounting"] = {
-        "executable_pose_count": staging.get("executable_pose_count"),
-        "candidates_returned": staging.get("candidates_returned"),
-        "candidate_capacity": staging.get("candidate_capacity"),
-        "candidates_truncated": staging.get("candidates_truncated"),
+    record["recovery_search_budget_preflight"] = {
+        key: value
+        for key, value in recovery_budget_preflight.items()
+        if key != "effective_search_deadline_utc"
     }
-    staging_rows = list(staging.get("candidates") or ())
-    # A collinear pose behind the vehicle connects with the measured zero-steer
-    # reverse straight; it is tried before nearer poses whose connection needs
-    # an S-curve or an unmeasured reverse arc. Within each class the nearest
-    # pose still wins. The planner validates every row with the same evidence.
-    # Rank by the Entry route's *executed* clearance margin, not the tangent
-    # audit: run-05's 16 deg tracker lag at the critical pose turned a planned
-    # 0.249 m into the measured 0.196 m. Same-heading rows are tried before
-    # rotated rows because their connection needs no reverse arc. The planner
-    # still validates every row and every Current -> Staging maneuver.
-    def _staging_row_key(row):
-        pose = row.get("pose") or {}
-        goal = (
-            float(pose.get("x")),
-            float(pose.get("y")),
-            math.radians(float(pose.get("yaw_deg"))),
+    if recovery_budget_preflight.get("enforced") and not (
+        recovery_budget_preflight.get("ok")
+    ):
+        record["reason"] = (
+            "recovery_search_budget_preflight_failed:"
+            + str(
+                (recovery_budget_preflight.get("reasons") or ["insufficient"])[
+                    0
+                ]
+            )
         )
-        _priority, distance = staging_pose_preference(current_pose, goal)
-        heading_delta = abs(float(row.get("heading_delta_deg") or 0.0))
-        margins = row.get("margins") or {}
-
-        def margin(key: str) -> float:
-            value = margins.get(key)
-            return -1e9 if value is None else float(value)
-
-        # Entry-executability/safety margins come first. Distance is only a
-        # movement-cost tie-breaker; it must never outrank a smaller preview or
-        # clearance margin (the CAP-18.03-08-18 root cause).
-        safety_key = (
-            -margin("preview_clearance_margin_m"),
-            -margin("preview_cross_track_margin_m"),
-            -margin("route_clearance_margin_m"),
-            -margin("start_heading_margin_deg"),
-            -margin("start_offset_margin_m"),
-            -margin("steer_margin_deg"),
-            0 if heading_delta <= 0.5 else 1,
+        record["deadline_aborted"] = True
+        record["evidence_deadline_expired"] = bool(
+            recovery_budget_preflight.get("status") == "EVIDENCE_INSUFFICIENT"
         )
-        return safety_key + (
-            distance,
-            float(row.get("required_steer_deg") or 1e9),
-        )
-
-    staging_rows.sort(key=_staging_row_key)
-    staging_status = staging.get("status")
-    if staging_status != "EXECUTABLE_STAGING_FOUND" or not staging_rows:
-        if staging_status == "SEARCH_BUDGET_EXHAUSTED":
-            record["reason"] = "staging_search_budget_exhausted"
-        elif staging_status == "EVIDENCE_INSUFFICIENT":
-            record["reason"] = "staging_evidence_insufficient"
-        else:
-            record["reason"] = "no_executable_entry_staging_pose"
-        record["staging_status"] = staging_status
-        record["staging_search_bounds"] = staging.get("search_bounds")
+        _persist_performance()
         return {
             "ok": False,
             "reason": record["reason"],
@@ -3713,71 +6891,607 @@ def _execute_wide_reposition_recovery(
             "samples": samples,
             "trace_poses": all_trace_poses,
         }
-
-    evidence_valid = False
-    evidence_validity = None
-    if evidence is not None:
-        evidence_validity = evaluate_steering_evidence_validity(
-            evidence,
-            mode=EVIDENCE_MODE_LIVE,
-            expectation=_entry_expectation(session, ego),
+    if _authorization_inactive():
+        record["reason"] = "alignment_authorization_inactive"
+        record["authorization_gate"] = "pre_planning"
+        return {
+            "ok": False,
+            "reason": record["reason"],
+            "record": record,
+            "target": target,
+            "measurement": measurement,
+            "state": state,
+            "samples": samples,
+            "trace_poses": all_trace_poses,
+        }
+    with _recovery_cache_scope():
+        _record_evidence_boundary("before_production_route_builder")
+        try:
+            with performance_scope(
+                performance_recorder,
+                deadline=evidence_deadline,
+                clock=enforcement_clock,
+            ):
+                with traced_operation(
+                    "production_route_builder",
+                    candidate_id=f"pose:{current_pose[0]:.4f},{current_pose[1]:.4f},{math.degrees(current_pose[2]):.4f}",
+                    input_fingerprint=fingerprint_payload(
+                        {
+                            "task_id": TASK_ID,
+                            "current_pose": [
+                                round(float(v), 6) for v in current_pose
+                            ],
+                            "target": [target.bay_id, target.slot_node_id],
+                        }
+                    ),
+                ) as builder_ctx:
+                    production_route, _production_audit = builder(
+                        task_id=TASK_ID,
+                        actual_pose=current_pose,
+                        obstacle_points=target.obstacle_points,
+                        recover_from_rejection=True,
+                        recovery_closed_loop_evidence=evidence,
+                        recovery_evidence_expectation=_entry_expectation(
+                            session, ego
+                        ),
+                        # The recovery path uses only the returned fixed route
+                        # geometry for staging search; the alignment-replan
+                        # requirement audit was discarded. D2 offline replay on
+                        # the original fixture returns the same route hash
+                        # (12c1347fc1fe...) and audit result; the full staging
+                        # selector validation remains unchanged.
+                        include_alignment_replan=False,
+                    )
+                    builder_ctx.result = (
+                        "selected"
+                        if production_route is not None
+                        else "missing"
+                    )
+        except Exception as error:  # noqa: BLE001
+            record["reason"] = f"production_route_error:{type(error).__name__}:{error}"
+            _persist_performance()
+            return {
+                "ok": False,
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+            }
+        _record_evidence_boundary("after_production_route_builder")
+        if _deadline_expired():
+            record["reason"] = "telemetry_evidence_expired_during_search"
+            _persist_performance()
+            return {
+                "ok": False,
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+            }
+        _record_evidence_boundary("before_staging_search")
+        forward_discovery_record = None
+        if forward_only_staging:
+            try:
+                forward_discovery_record = discover_forward_staging_pose(
+                    task_id=TASK_ID,
+                    current_pose=current_pose,
+                    production_route=production_route,
+                    entry_xy=target.entry_xy,
+                    target_pose=production_route.target_pose,
+                    target_heading_rad=production_route.target_heading_rad,
+                    bay_polygon=production_route.bay_polygon,
+                    footprint=production_route.footprint,
+                    obstacle_points=target.obstacle_points,
+                    tolerances=EntryTolerances(),
+                    budget=EntryBudget(),
+                    boundary_clearance_m=float(
+                        target.tolerances.boundary_clearance_m
+                    ),
+                    closed_loop_evidence=evidence,
+                    evidence_expectation=_entry_expectation(session, ego),
+                    evidence_validity=entry_validity,
+                    entry_route_selector=builder,
+                    entry_route_selector_source="ENTRY_ROUTE_SELECTORS",
+                    alignment_reference_xy=target.reference_xy,
+                    alignment_reference_heading_rad=(
+                        target.reference_heading_rad
+                    ),
+                    lateral_offsets=(
+                        (-2.0, -1.0, 0.0, 1.0, 2.0)
+                        if lateral_offsets is None
+                        else tuple(lateral_offsets)
+                    ),
+                    longitudinal_offsets=(
+                        (0.0, 1.0, 2.0, 3.0, 4.0, 5.0)
+                        if longitudinal_offsets is None
+                        else tuple(longitudinal_offsets)
+                    ),
+                    heading_offsets_deg=(
+                        (0.0, -10.0, 10.0)
+                        if heading_offsets_deg is None
+                        else tuple(heading_offsets_deg)
+                    ),
+                    region_y_min=getattr(target, "region_y_min", None),
+                    region_y_max=getattr(target, "region_y_max", None),
+                    max_candidates=None,
+                    max_selector_invocations=int(
+                        ENTRY_STAGING_SEARCH_MAX_SELECTOR_INVOCATIONS
+                    ),
+                    require_tracking_preview=bool(require_tracking_preview),
+                    evidence_deadline=evidence_deadline,
+                    evidence_clock=enforcement_clock,
+                    performance_recorder=performance_recorder,
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                forward_discovery_record = {
+                    "schema": "vln.carla.forward_staging_discovery.v1",
+                    "status": "UNKNOWN",
+                    "candidates": [],
+                    "executable_pose_count": 0,
+                    "selector_invocations": 0,
+                    "termination_reason": (
+                        f"forward_staging_discovery_error:"
+                        f"{type(error).__name__}:{error}"
+                    ),
+                    "pose_dispositions": [],
+                    "classification_counts": {},
+                }
+            record["forward_staging_discovery"] = (
+                forward_discovery_record
+            )
+            try:
+                _write_json(
+                    out_dir / "forward_staging_discovery.json",
+                    forward_discovery_record,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            _record_evidence_boundary("after_forward_staging_discovery")
+            if forward_discovery_record.get("status") != (
+                "EXECUTABLE_STAGING_FOUND"
+            ) or not forward_discovery_record.get("candidates"):
+                status = str(
+                    forward_discovery_record.get("status") or "UNKNOWN"
+                )
+                if status == "EVIDENCE_INSUFFICIENT":
+                    record["reason"] = (
+                        "telemetry_evidence_expired_during_forward_staging_discovery"
+                        if _deadline_expired()
+                        else "forward_staging_evidence_unavailable"
+                    )
+                elif status == "SEARCH_BUDGET_EXHAUSTED":
+                    record["reason"] = "forward_staging_search_budget_exhausted"
+                elif status == "UNKNOWN":
+                    record["reason"] = (
+                        "forward_staging_discovery_unknown:"
+                        + str(
+                            forward_discovery_record.get("termination_reason")
+                            or "unknown"
+                        )
+                    )
+                else:
+                    record["reason"] = "no_forward_feasible_staging"
+                record["staging_search"] = forward_discovery_record
+                record["staging_status"] = status
+                record["staging_search_bounds"] = (
+                    forward_discovery_record.get("search_bounds")
+                )
+                record["evaluated_candidates"] = [
+                    {
+                        "pose": item.get("pose"),
+                        "candidate_id": None,
+                        "source": "forward_staging_discovery",
+                        "status": item.get("classification"),
+                        "outcome_category": (
+                            "evidence_expired"
+                            if str(item.get("disposition") or "").startswith(
+                                "UNEVALUATED_EVIDENCE"
+                            )
+                            else "not_evaluated"
+                            if str(item.get("disposition") or "").startswith(
+                                "UNEVALUATED"
+                            )
+                            else "candidate_infeasible"
+                        ),
+                        "reasons": list(item.get("reasons") or ())[:10],
+                    }
+                    for item in (
+                        forward_discovery_record.get("pose_dispositions") or ()
+                    )
+                    if not str(item.get("disposition") or "").startswith(
+                        "UNEVALUATED"
+                    )
+                ]
+                record["unevaluated_candidates"] = [
+                    {
+                        "pose": item.get("pose"),
+                        "candidate_id": None,
+                        "source": "forward_staging_discovery",
+                        "status": item.get("classification"),
+                        "assessment": "UNASSESSED",
+                        "assessment_reason": item.get("disposition"),
+                        "outcome_category": (
+                            "evidence_expired"
+                            if "EVIDENCE_EXPIRED" in str(
+                                item.get("disposition") or ""
+                            )
+                            else "planning_budget_exhausted"
+                        ),
+                        "infeasible": False,
+                        "reasons": list(item.get("reasons") or ())[:10],
+                    }
+                    for item in (
+                        forward_discovery_record.get("pose_dispositions") or ()
+                    )
+                    if str(item.get("disposition") or "").startswith(
+                        "UNEVALUATED"
+                    )
+                ]
+                _persist_performance()
+                return {
+                    "ok": False,
+                    "reason": record["reason"],
+                    "record": record,
+                    "target": target,
+                    "measurement": measurement,
+                    "state": state,
+                    "samples": samples,
+                    "trace_poses": all_trace_poses,
+                }
+            staging = forward_discovery_record
+        else:
+            staging = find_executable_entry_staging_pose(
+                task_id=TASK_ID,
+                current_pose=current_pose,
+                production_route=production_route,
+                entry_xy=target.entry_xy,
+                target_pose=production_route.target_pose,
+                target_heading_rad=production_route.target_heading_rad,
+                bay_polygon=production_route.bay_polygon,
+                footprint=production_route.footprint,
+                obstacle_points=target.obstacle_points,
+                tolerances=EntryTolerances(),
+                budget=EntryBudget(),
+                alignment_reference_xy=target.reference_xy,
+                alignment_reference_heading_rad=target.reference_heading_rad,
+                closed_loop_evidence=evidence,
+                entry_route_selector=builder,
+                entry_route_selector_source="ENTRY_ROUTE_SELECTORS",
+                evidence_expectation=_entry_expectation(session, ego),
+                lateral_offsets=(
+                    (-2.0, -1.0, 0.0, 1.0, 2.0)
+                    if lateral_offsets is None
+                    else tuple(lateral_offsets)
+                ),
+                longitudinal_offsets=(
+                    (0.0, 1.0, 2.0, 3.0, 4.0, 5.0)
+                    if longitudinal_offsets is None
+                    else tuple(longitudinal_offsets)
+                ),
+                # A small heading offset can reduce the Current Pose -> staging
+                # steering demand enough to stay inside the measured support envelope;
+                # the Entry route from the rotated staging pose is still fully audited.
+                heading_offsets_deg=(
+                    (0.0, -10.0, 10.0)
+                    if heading_offsets_deg is None
+                    else tuple(heading_offsets_deg)
+                ),
+                max_poses=int(max_poses),
+                max_selector_invocations=int(
+                    ENTRY_STAGING_SEARCH_MAX_SELECTOR_INVOCATIONS
+                ),
+                max_scene_maneuvers=0,
+                # The cheap screen is only a prioritizer; the selector regenerates the
+                # complete production family (including reachable/recovery).
+                max_reachable_maneuvers=0,
+                # The tangent-only clearance audit overestimates the executed margin:
+                # run-05 measured a 16 deg tracker heading lag at the clearance-critical
+                # pose, turning a planned 0.249 m into the unchanged 0.196 m stop.
+                require_tracking_preview=bool(require_tracking_preview),
+                # Stop on the first fully Entry-qualified executable staging pose.
+                # Broad-phase READY / geometry SELECTED never trigger a stop:
+                # the stop decision is taken only after qualify_production_entry_route
+                # returns ok=True (full selector + tracking preview + clearance +
+                # evidence support). Offline analysis callers can still pass
+                # stop_on_first=False to collect the full candidate set.
+                stop_on_first=True,
+                # No silent truncation: every Entry-executable pose must reach the
+                # Current -> Staging connection evaluation below.
+                max_candidates=None,
+                evidence_deadline=evidence_deadline,
+                evidence_clock=enforcement_clock,
+                performance_recorder=performance_recorder,
+            )
+        _record_evidence_boundary("after_staging_search")
+        record["staging_search"] = staging
+        record["evidence_deadline_after_staging"] = (
+            None
+            if evidence_deadline is None
+            else evidence_deadline.to_metadata(evidence_clock())
         )
-        evidence_valid = bool(evidence_validity.valid)
-    record["steering_evidence_validity"] = (
-        None
-        if evidence_validity is None
-        else evidence_validity.to_metadata()
+        _persist_performance()
+        record["staging_candidate_accounting"] = {
+            "executable_pose_count": staging.get("executable_pose_count"),
+            "candidates_returned": staging.get("candidates_returned"),
+            "candidate_capacity": staging.get("candidate_capacity"),
+            "candidates_truncated": staging.get("candidates_truncated"),
+        }
+        staging_rows = list(staging.get("candidates") or ())
+        # CAP-SIM-LOOP-08: evaluate the lowest Entry steering demand first so
+        # candidates with larger measured steering/support headroom are not
+        # starved by the evidence window. Every row is retained and still
+        # passes the full joint validation unchanged.
+        staging_rows.sort(
+            key=lambda row: _staging_candidate_sort_key(current_pose, row)
+        )
+        staging_status = staging.get("status")
+        if staging_status != "EXECUTABLE_STAGING_FOUND" or not staging_rows:
+            if _deadline_expired():
+                record["reason"] = "telemetry_evidence_expired_during_search"
+                record["deadline_aborted"] = True
+            elif staging_status == "SEARCH_BUDGET_INSUFFICIENT":
+                record["reason"] = "staging_search_budget_insufficient"
+                record["budget_aborted"] = True
+            elif staging_status == "SEARCH_BUDGET_EXHAUSTED":
+                record["reason"] = "staging_search_budget_exhausted"
+                record["budget_aborted"] = True
+            elif staging_status == "EVIDENCE_INSUFFICIENT":
+                record["reason"] = "staging_evidence_insufficient"
+            else:
+                record["reason"] = "no_executable_entry_staging_pose"
+            record["staging_status"] = staging_status
+            record["staging_deadline_aborted"] = bool(
+                staging.get("deadline_aborted")
+            )
+            record["staging_qualified_candidates_preserved"] = list(
+                staging.get("candidates") or ()
+            )
+            record["staging_search_bounds"] = staging.get("search_bounds")
+            _persist_performance()
+            return {
+                "ok": False,
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+            }
+
+        evidence_valid = False
+        evidence_validity = None
+        if evidence is not None:
+            evidence_validity = evaluate_steering_evidence_validity(
+                evidence,
+                mode=EVIDENCE_MODE_LIVE,
+                expectation=_entry_expectation(session, ego),
+            )
+            evidence_valid = bool(evidence_validity.valid)
+        record["steering_evidence_validity"] = (
+            None
+            if evidence_validity is None
+            else evidence_validity.to_metadata()
+        )
+        if _deadline_expired() or evidence_validity is None or not getattr(
+            evidence_validity, "live_eligible", False
+        ):
+            # TTL expired during the long staging search. Re-observe and re-run
+            # production qualification; old in-memory evidence is never reused.
+            refreshed_evidence, refreshed_meta = _fresh_steering_evidence(
+                out_dir=out_dir,
+                session=session,
+                ego=ego,
+                bridge=bridge,
+                calibration_only=bool(calibration_experiment_id_for_run),
+                calibration_experiment_ids=(
+                    [calibration_experiment_id_for_run]
+                    if calibration_experiment_id_for_run
+                    else None
+                ),
+            )
+            refreshed_validity = None
+            if refreshed_evidence is not None:
+                refreshed_validity = evaluate_steering_evidence_validity(
+                    refreshed_evidence,
+                    mode=EVIDENCE_MODE_LIVE,
+                    expectation=_entry_expectation(session, ego),
+                )
+            record["steering_evidence_reobservation"] = {
+                "trigger": "evidence_not_live_eligible_before_joint_selection",
+                "fresh_evidence": refreshed_meta,
+                "fresh_validity": (
+                    None
+                    if refreshed_validity is None
+                    else refreshed_validity.to_metadata()
+                ),
+                "requalified": bool(
+                    refreshed_validity is not None
+                    and getattr(refreshed_validity, "live_eligible", False)
+                ),
+            }
+            if (
+                refreshed_evidence is None
+                or refreshed_validity is None
+                or not getattr(refreshed_validity, "live_eligible", False)
+            ):
+                record["reason"] = "telemetry_evidence_expired_during_search"
+            else:
+                # The nominal staging rows were qualified with the old evidence
+                # envelope; fail closed and require a fresh recovery search.
+                record["reason"] = (
+                    "telemetry_evidence_refreshed_requires_requalification"
+                )
+            _persist_performance()
+            return {
+                "ok": False,
+                "reason": record["reason"],
+                "record": record,
+                "target": target,
+                "measurement": measurement,
+                "state": state,
+                "samples": samples,
+                "trace_poses": all_trace_poses,
+            }
+        telemetry = {
+            "evidence_valid": evidence_valid,
+            "support_envelope_deg": getattr(evidence, "support_envelope_deg", None),
+            "forward_support_status": (
+                "MEASURED_AND_SUPPORTED"
+                if getattr(evidence, "support_envelope_deg", None) is not None
+                else "UNMEASURED"
+            ),
+            # The live recorder explicitly does not measure the reverse steering
+            # response; only reverse straight legs may be selected.
+            "reverse_support_status": "UNMEASURED_BY_RECORDER_CONTRACT",
+            "reverse_support_envelope_deg": None,
+            "source_id": getattr(evidence, "source_id", None),
+            "captured_at": getattr(evidence, "captured_at", None),
+        }
+        # The joint gate is the authoritative staging decision: a nominal Entry
+        # pass is not enough. A candidate is returned only if its executable
+        # Restaging plan survives every endpoint perturbation with a fresh
+        # production Entry rebuild. There is no nominal-only fallback.
+        ordered_staging = dict(staging)
+        ordered_staging["candidates"] = staging_rows
+        _record_evidence_boundary("before_joint_selection")
+        selection = select_robust_staging(
+            task_id=TASK_ID,
+            staging_result=ordered_staging,
+            current_pose=current_pose,
+            footprint=target.footprint,
+            obstacle_points=target.obstacle_points,
+            bay_polygon=target.bay_polygon,
+            entry_route_selector=builder,
+            closed_loop_evidence=evidence,
+            evidence_expectation=_entry_expectation(session, ego),
+            evidence_validity=evidence_validity,
+            tolerances=EntryTolerances(),
+            budget=EntryBudget(),
+            telemetry=telemetry,
+            total_budget_m=float(EntryBudget().max_total_distance_m),
+            alignment_budget_m=float(DEFAULT_ALIGNMENT_BUDGET_M),
+            boundary_clearance_m=float(target.tolerances.boundary_clearance_m),
+            endpoint_scenarios=(
+                joint_endpoint_scenarios
+                if joint_endpoint_scenarios is not None
+                else production_endpoint_scenarios()
+            ),
+            restaging_planner=plan_reposition,
+            include_alignment_replan=False,
+            require_tracking_preview=bool(require_tracking_preview),
+            max_candidates=(
+                None if max_joint_candidates is None else int(max_joint_candidates)
+            ),
+            max_endpoint_selector_calls=max_joint_endpoint_calls,
+            max_compensated_candidates=int(max_compensated_candidates),
+            error_aware_candidates=True,
+            forward_only_restaging=bool(forward_only_staging),
+            evidence_deadline=evidence_deadline,
+            evidence_clock=enforcement_clock,
+            performance_recorder=performance_recorder,
+        )
+        _record_evidence_boundary("after_joint_selection")
+        record["joint_staging_selection"] = selection.to_metadata()
+        selection_stats = getattr(selection, "stats", None)
+        if not isinstance(selection_stats, Mapping):
+            selection_stats = {}
+        record["evaluated_candidates"] = list(
+            selection_stats.get("evaluated_candidates") or ()
+        )
+        record["unevaluated_candidates"] = list(
+            selection_stats.get("unevaluated_candidates") or ()
+        )
+        record["joint_termination_category"] = selection_stats.get(
+            "termination_category"
+        )
+        record["joint_planning_budget_exhausted"] = selection_stats.get(
+            "planning_budget_exhausted"
+        )
+        record["evidence_expired_boundary"] = selection_stats.get(
+            "evidence_expired_boundary"
+        )
+        for boundary in (
+            selection_stats.get("evidence_age_at_candidate_boundaries")
+            or ()
+        ):
+            if isinstance(boundary, Mapping):
+                _evidence_boundaries.append(dict(boundary))
+        record["evidence_age_at_each_selection_boundary"] = list(
+            _evidence_boundaries
+        )
+        if isinstance(record.get("evidence_budget"), Mapping):
+            record["evidence_budget"]["boundaries"] = list(
+                _evidence_boundaries
+            )
+        record["evidence_deadline_at_selection_exit"] = (
+            None
+            if evidence_deadline is None
+            else evidence_deadline.to_metadata(evidence_clock())
+        )
+        _persist_performance()
+    selection_exit_validity = evaluate_steering_evidence_validity(
+        evidence,
+        mode=EVIDENCE_MODE_LIVE,
+        expectation=_entry_expectation(session, ego),
     )
-    telemetry = {
-        "evidence_valid": evidence_valid,
-        "support_envelope_deg": getattr(evidence, "support_envelope_deg", None),
-        "forward_support_status": (
-            "MEASURED_AND_SUPPORTED"
-            if getattr(evidence, "support_envelope_deg", None) is not None
-            else "UNMEASURED"
-        ),
-        # The live recorder explicitly does not measure the reverse steering
-        # response; only reverse straight legs may be selected.
-        "reverse_support_status": "UNMEASURED_BY_RECORDER_CONTRACT",
-        "reverse_support_envelope_deg": None,
-        "source_id": getattr(evidence, "source_id", None),
-        "captured_at": getattr(evidence, "captured_at", None),
-    }
-    # The joint gate is the authoritative staging decision: a nominal Entry
-    # pass is not enough. A candidate is returned only if its executable
-    # Restaging plan survives every endpoint perturbation with a fresh
-    # production Entry rebuild. There is no nominal-only fallback.
-    ordered_staging = dict(staging)
-    ordered_staging["candidates"] = staging_rows
-    selection = select_robust_staging(
-        task_id=TASK_ID,
-        staging_result=ordered_staging,
-        current_pose=current_pose,
-        footprint=target.footprint,
-        obstacle_points=target.obstacle_points,
-        bay_polygon=target.bay_polygon,
-        entry_route_selector=builder,
-        closed_loop_evidence=evidence,
-        evidence_expectation=_entry_expectation(session, ego),
-        evidence_validity=evidence_validity,
-        tolerances=EntryTolerances(),
-        budget=EntryBudget(),
-        telemetry=telemetry,
-        total_budget_m=float(EntryBudget().max_total_distance_m),
-        alignment_budget_m=float(DEFAULT_ALIGNMENT_BUDGET_M),
-        boundary_clearance_m=float(target.tolerances.boundary_clearance_m),
-        endpoint_scenarios=(
-            joint_endpoint_scenarios
-            if joint_endpoint_scenarios is not None
-            else production_endpoint_scenarios()
-        ),
-        restaging_planner=plan_reposition,
-        include_alignment_replan=False,
-        require_tracking_preview=bool(require_tracking_preview),
-        max_candidates=int(max_joint_candidates),
-        max_endpoint_selector_calls=max_joint_endpoint_calls,
+    record["steering_evidence_validity_at_selection_exit"] = (
+        selection_exit_validity.to_metadata()
     )
-    record["joint_staging_selection"] = selection.to_metadata()
+    if _deadline_expired() or not getattr(
+        selection_exit_validity, "live_eligible", False
+    ):
+        refreshed_evidence, refreshed_meta = _fresh_steering_evidence(
+            out_dir=out_dir,
+            session=session,
+            ego=ego,
+            bridge=bridge,
+            calibration_only=bool(calibration_experiment_id_for_run),
+            calibration_experiment_ids=(
+                [calibration_experiment_id_for_run]
+                if calibration_experiment_id_for_run
+                else None
+            ),
+        )
+        refreshed_validity = None
+        if refreshed_evidence is not None:
+            refreshed_validity = evaluate_steering_evidence_validity(
+                refreshed_evidence,
+                mode=EVIDENCE_MODE_LIVE,
+                expectation=_entry_expectation(session, ego),
+            )
+        record["steering_evidence_reobservation_at_selection_exit"] = {
+            "trigger": "evidence_not_live_eligible_at_selection_exit",
+            "fresh_evidence": refreshed_meta,
+            "fresh_validity": (
+                None
+                if refreshed_validity is None
+                else refreshed_validity.to_metadata()
+            ),
+            "requalified": bool(
+                refreshed_validity is not None
+                and getattr(refreshed_validity, "live_eligible", False)
+            ),
+        }
+        record["reason"] = "telemetry_evidence_expired_during_selection"
+        record["joint_status"] = selection.status
+        record["joint_termination_reason"] = selection.termination_reason
+        return {
+            "ok": False,
+            "reason": record["reason"],
+            "record": record,
+            "target": target,
+            "measurement": measurement,
+            "state": state,
+            "samples": samples,
+            "trace_poses": all_trace_poses,
+        }
     selected_plan = None
     selected_row = None
     plans: list[dict] = []
@@ -3789,6 +7503,8 @@ def _execute_wide_reposition_recovery(
             "entry_candidate_id": row.get("candidate_id"),
             "entry_route_length_m": row.get("route_length_m"),
             "staging_required_steer_deg": row.get("required_steer_deg"),
+            "source": str(row.get("source") or "nominal"),
+            "compensation": row.get("compensation"),
             "joint_status": candidate.joint.status,
             "plan": plan.to_metadata(),
         }
@@ -3862,11 +7578,16 @@ def _execute_wide_reposition_recovery(
     def _plan_from_measured_pose(
         start_pose,
         goal_pose,
-        total_budget_m,
+        joint_budget_m,
         telemetry_candidate,
         *,
         entry_route_length_m=None,
     ):
+        if type(joint_budget_m) not in (int, float):
+            raise ValueError("joint_budget_m must be a finite positive number")
+        joint_budget = float(joint_budget_m)
+        if not math.isfinite(joint_budget) or joint_budget <= 0.0:
+            raise ValueError("joint_budget_m must be finite and positive")
         arguments = dict(
             start_pose=start_pose,
             goal_pose=goal_pose,
@@ -3878,7 +7599,9 @@ def _execute_wide_reposition_recovery(
                 if entry_route_length_m is None
                 else entry_route_length_m
             ),
-            total_budget_m=total_budget_m,
+            total_budget_m=float(EntryBudget().max_total_distance_m),
+            alignment_budget_m=float(DEFAULT_ALIGNMENT_BUDGET_M),
+            joint_budget_m=joint_budget,
             required_clearance_m=target.tolerances.obstacle_clearance_m,
             boundary_clearance_m=target.tolerances.boundary_clearance_m,
             telemetry=telemetry_candidate,
@@ -3912,14 +7635,24 @@ def _execute_wide_reposition_recovery(
                 "reason": "replan_infeasible:no_entry_route_selector",
             }
         try:
-            production_route, _route_audit = builder(
-                task_id=TASK_ID,
-                actual_pose=pose,
-                obstacle_points=target.obstacle_points,
-                recover_from_rejection=True,
-                recovery_closed_loop_evidence=fresh_evidence,
-                recovery_evidence_expectation=_entry_expectation(session, ego),
-            )
+            with evidence_deadline_scope(evidence_deadline, enforcement_clock):
+                production_route, _route_audit = builder(
+                    task_id=TASK_ID,
+                    actual_pose=pose,
+                    obstacle_points=target.obstacle_points,
+                    recover_from_rejection=True,
+                    recovery_closed_loop_evidence=fresh_evidence,
+                    recovery_evidence_expectation=_entry_expectation(
+                        session, ego
+                    ),
+                    include_alignment_replan=False,
+                )
+        except EvidenceDeadlineExpired:
+            return {
+                "ok": False,
+                "failure_class": "evidence",
+                "reason": "replan_infeasible:evidence_deadline_expired",
+            }
         except Exception as error:  # noqa: BLE001 - fail closed
             return {
                 "ok": False,
@@ -3928,6 +7661,12 @@ def _execute_wide_reposition_recovery(
                     "replan_infeasible:entry_route_error:"
                     f"{type(error).__name__}:{error}"
                 ),
+            }
+        if _deadline_expired():
+            return {
+                "ok": False,
+                "failure_class": "evidence",
+                "reason": "replan_infeasible:evidence_deadline_expired",
             }
         search = find_executable_entry_staging_pose(
             task_id=TASK_ID,
@@ -3957,8 +7696,10 @@ def _execute_wide_reposition_recovery(
             max_scene_maneuvers=0,
             max_reachable_maneuvers=0,
             require_tracking_preview=True,
-            stop_on_first=False,
+            stop_on_first=True,
             max_candidates=None,
+            evidence_deadline=evidence_deadline,
+            evidence_clock=enforcement_clock,
         )
         record["alternative_staging_search"] = {
             "status": search.get("status"),
@@ -3971,34 +7712,16 @@ def _execute_wide_reposition_recovery(
             "evidence": search.get("evidence"),
         }
         rows = list(search.get("candidates") or ())
+        if _deadline_expired():
+            return {
+                "ok": False,
+                "failure_class": "evidence",
+                "reason": "replan_infeasible:evidence_deadline_expired",
+            }
 
-        def _alternative_row_key(row):
-            candidate_pose = row.get("pose") or {}
-            goal = (
-                float(candidate_pose.get("x")),
-                float(candidate_pose.get("y")),
-                math.radians(float(candidate_pose.get("yaw_deg"))),
-            )
-            _priority, distance = staging_pose_preference(pose, goal)
-            heading_delta = abs(float(row.get("heading_delta_deg") or 0.0))
-            margins = row.get("margins") or {}
-
-            def margin(key: str) -> float:
-                value = margins.get(key)
-                return -1e9 if value is None else float(value)
-
-            return (
-                -margin("preview_clearance_margin_m"),
-                -margin("preview_cross_track_margin_m"),
-                -margin("route_clearance_margin_m"),
-                -margin("start_heading_margin_deg"),
-                -margin("steer_margin_deg"),
-                0 if heading_delta <= 0.5 else 1,
-                distance,
-                float(row.get("required_steer_deg") or 1e9),
-            )
-
-        rows.sort(key=_alternative_row_key)
+        rows.sort(
+            key=lambda row: _staging_candidate_sort_key(pose, row)
+        )
         attempts: list[dict] = []
         alt_validity = evaluate_steering_evidence_validity(
             fresh_evidence,
@@ -4067,11 +7790,15 @@ def _execute_wide_reposition_recovery(
                     tolerances=EntryTolerances(),
                     budget=EntryBudget(),
                     telemetry=telemetry_candidate,
-                    total_budget_m=float(budget),
+                    total_budget_m=float(
+                        EntryBudget().max_total_distance_m
+                    ),
                     boundary_clearance_m=float(
                         target.tolerances.boundary_clearance_m
                     ),
                     endpoint_scenarios=alt_scenarios,
+                    evidence_deadline=evidence_deadline,
+                    evidence_clock=enforcement_clock,
                     include_alignment_replan=False,
                     restaging_qualification=restaging_qualification_from_plan(
                         candidate_plan
@@ -4115,7 +7842,16 @@ def _execute_wide_reposition_recovery(
         """
 
         fresh_evidence, fresh_meta = _fresh_steering_evidence(
-            out_dir=out_dir, session=session, ego=ego, bridge=bridge
+            out_dir=out_dir,
+            session=session,
+            ego=ego,
+            bridge=bridge,
+            calibration_only=bool(calibration_experiment_id_for_run),
+            calibration_experiment_ids=(
+                [calibration_experiment_id_for_run]
+                if calibration_experiment_id_for_run
+                else None
+            ),
         )
         record.setdefault("replan_evidence", []).append(fresh_meta)
         if fresh_evidence is None or getattr(
@@ -4151,11 +7887,31 @@ def _execute_wide_reposition_recovery(
             "source_id": getattr(fresh_evidence, "source_id", None),
             "captured_at": getattr(fresh_evidence, "captured_at", None),
         }
-        budget = (
-            float(remaining_budget_m)
-            if remaining_budget_m is not None
-            else float(EntryBudget().max_total_distance_m)
-        )
+        if remaining_budget_m is None:
+            return {
+                "ok": False,
+                "failure_class": "budget_unverifiable",
+                "reason": "replan_budget_missing",
+            }
+        if type(remaining_budget_m) not in (int, float):
+            return {
+                "ok": False,
+                "failure_class": "budget_unverifiable",
+                "reason": "replan_budget_invalid",
+            }
+        budget = float(remaining_budget_m)
+        if not math.isfinite(budget):
+            return {
+                "ok": False,
+                "failure_class": "budget_unverifiable",
+                "reason": "replan_budget_invalid",
+            }
+        if budget <= 0.0:
+            return {
+                "ok": False,
+                "failure_class": "budget_exhausted",
+                "reason": f"replan_budget_exhausted:{budget:.3f}m",
+            }
         try:
             new_plan = _plan_from_measured_pose(
                 pose, goal_pose, budget, fresh_telemetry
@@ -4193,7 +7949,9 @@ def _execute_wide_reposition_recovery(
                 tolerances=EntryTolerances(),
                 budget=EntryBudget(),
                 telemetry=fresh_telemetry,
-                total_budget_m=float(budget),
+                total_budget_m=float(
+                    EntryBudget().max_total_distance_m
+                ),
                 boundary_clearance_m=float(
                     target.tolerances.boundary_clearance_m
                 ),
@@ -4243,6 +8001,19 @@ def _execute_wide_reposition_recovery(
             "alternative_search": alternative,
         }
 
+    if _authorization_inactive():
+        record["reason"] = "alignment_authorization_inactive"
+        record["authorization_gate"] = "pre_execution"
+        return {
+            "ok": False,
+            "reason": record["reason"],
+            "record": record,
+            "target": target,
+            "measurement": measurement,
+            "state": state,
+            "samples": samples,
+            "trace_poses": all_trace_poses,
+        }
     try:
         execution = execute_reposition_plan(
             session=session,
@@ -4267,6 +8038,7 @@ def _execute_wide_reposition_recovery(
                 + DEFAULT_ALIGNMENT_BUDGET_M
             ),
             phase_label="reposition",
+            operator_abort=operator_abort,
         )
     finally:
         # The corrective Alignment rounds submit their own permits and rely on
@@ -4470,6 +8242,7 @@ def _execute_wide_reposition_recovery(
                 ),
                 "source_id": getattr(evidence, "source_id", None),
             },
+            operator_abort=operator_abort,
         )
         record["lateral_correction"] = lateral_correction["record"]
         if lateral_correction.get("executed"):
@@ -4535,6 +8308,7 @@ def _execute_wide_reposition_recovery(
         max_rounds=4,
         region_margin_m=region_margin_m,
         max_lateral_worsening_m=max_lateral_worsening_m,
+        operator_abort=operator_abort,
     )
     record["post_reposition_alignment"] = {
         "ok": correction["ok"],
@@ -4594,9 +8368,44 @@ def _execute_wide_reposition_recovery(
     )
     record["entry_feasibility_after_reposition"] = entry_feasibility.to_metadata()
     record["steering_evidence_after_reposition"] = evidence_meta
-    # Diagnostic only. The authoritative Entry gate runs after fresh
-    # Reobservation and a route rebuild from the measured pose; an early
-    # verdict based on the just-finished restage must not abort the lifecycle.
+    entry_feasibility_decision = classify_post_restage_entry_feasibility(
+        entry_feasibility, evidence_meta
+    )
+    post_authorization_active = not _authorization_inactive()
+    post_deadline_expired = _deadline_expired()
+    post_execution_gate_reason = None
+    if entry_feasibility_decision != POST_RESTAGE_FEASIBILITY_DEFINITIVE_INFEASIBLE:
+        if not post_authorization_active:
+            post_execution_gate_reason = "alignment_authorization_inactive"
+        elif post_deadline_expired:
+            post_execution_gate_reason = (
+                "telemetry_evidence_expired_after_restage"
+            )
+    record["entry_feasibility_decision"] = entry_feasibility_decision
+    record["post_execution_revalidation"] = {
+        "schema": "vln.carla.post_restage_execution_revalidation.v1",
+        "measured_pose": {
+            "x": final_state["x"],
+            "y": final_state["y"],
+            "yaw_rad": final_state.get("yaw_rad"),
+            "yaw_deg": final_state.get("yaw_deg"),
+            "speed": final_state.get("speed"),
+            "frame": final_state.get("frame"),
+        },
+        "fresh_evidence": dict(evidence_meta),
+        "feasibility_decision": entry_feasibility_decision,
+        "evidence_status": getattr(entry_feasibility, "evidence_status", None),
+        "execution_ready": getattr(entry_feasibility, "execution_ready", None),
+        "required_steer_deg": getattr(
+            entry_feasibility, "required_steer_deg", None
+        ),
+        "support_envelope_deg": getattr(
+            entry_feasibility, "support_envelope_deg", None
+        ),
+        "authorization_active": post_authorization_active,
+        "deadline_expired": post_deadline_expired,
+        "gate_reason": post_execution_gate_reason,
+    }
     ok, finalize_reason = finalize_restage_recovery(
         loop_status=str(correction.get("loop_status") or ""),
         final_verification_completed=final_verification.completed,
@@ -4605,7 +8414,11 @@ def _execute_wide_reposition_recovery(
             final_state["speed"] < relocated_target.tolerances.stop_speed_mps
         ),
         collision_count=len(collision_events),
+        entry_feasibility_status=entry_feasibility_decision,
     )
+    if ok and post_execution_gate_reason is not None:
+        ok = False
+        finalize_reason = post_execution_gate_reason
     record["restage_finalize_reason"] = finalize_reason
     record["ok"] = ok
     if not ok:
@@ -4847,6 +8660,1662 @@ def _run_entry_recovery(
     }
 
 
+CALIBRATION_STAGING_POSITION_TOLERANCE_M = 0.25
+CALIBRATION_STAGING_HEADING_TOLERANCE_DEG = 5.0
+
+
+def _calibration_start_pose_request_from_sources(
+    cli_value: Any,
+    runtime_value: Any,
+) -> Any:
+    """Resolve the typed calibration start-pose request fail-closed."""
+
+    if cli_value is not None and runtime_value is not None:
+        raise cal_start.CalibrationStartPoseError(
+            "calibration start pose supplied twice (CLI and runtime)"
+        )
+    value = cli_value if cli_value is not None else runtime_value
+    if value is None:
+        return None
+    if isinstance(value, cal_start.CalibrationStartPoseRequest):
+        return value
+    if isinstance(value, Mapping):
+        return cal_start.parse_calibration_start_pose_request(value)
+    if isinstance(value, (str, Path)):
+        return cal_start.load_calibration_start_pose_request(value)
+    raise cal_start.CalibrationStartPoseError(
+        "calibration start pose must be a JSON request path or mapping"
+    )
+
+
+def _capture_calibration_scene_observation(
+    *,
+    session,
+    ego,
+    target,
+    request,
+    run_id: str,
+    phase: str,
+):
+    """Capture fresh read-only scene + occupancy evidence after/around staging."""
+
+    from vln.carla.alignment_scene_preflight import capture_alignment_scene
+    from vln.carla.live_planning import (
+        capture_live_occupancy,
+        obstacle_points_from_live_grid,
+    )
+
+    captured_at = _utc_now()
+    scene_capture = capture_alignment_scene(
+        session.world,
+        carla,
+        ego=ego,
+        session=session,
+        captured_at_utc=captured_at,
+        fixed_dt=FIXED_DT,
+        controller_parameters=ALIGNMENT_CONTROLLER_PARAMETERS,
+        run_id=run_id,
+    )
+    state = _state(session, ego)
+    snapshot = scene_capture.snapshot
+    map_name = scene_capture.map_name or str(session.world.get_map().name)
+    ego_id = getattr(ego, "id", None)
+    ego_actor_id = int(ego_id) if type(ego_id) is int else None
+    timestamp = _utc_now()
+    live_capture = capture_live_occupancy(
+        session.world,
+        carla,
+        target=target,
+        scene_id=f"{map_name}:{snapshot.snapshot_id}",
+        run_id=f"{run_id}-{phase}-occupancy",
+        timestamp_utc=timestamp,
+        ego_x=float(state["x"]),
+        ego_y=float(state["y"]),
+        ego_yaw_rad=float(state["yaw_rad"]),
+        ego_actor_id=ego_actor_id,
+    )
+    obstacle_geometry = obstacle_points_from_live_grid(
+        live_capture.grid,
+        ego_pose=(
+            float(state["x"]),
+            float(state["y"]),
+            float(state["yaw_rad"]),
+        ),
+        ego_footprint=target.footprint,
+        ego_margin_m=0.2,
+    )
+    observation = cal_start.build_calibration_scene_observation(
+        request=request,
+        ego_state=state,
+        scene_capture=scene_capture,
+        occupancy_capture=live_capture,
+        obstacle_geometry=obstacle_geometry,
+        source=(
+            "vln.carla.alignment_scene_preflight.capture_alignment_scene + "
+            "vln.carla.live_planning.capture_live_occupancy"
+        ),
+        phase=phase,
+    )
+    return observation, obstacle_geometry
+
+
+def _calibration_observation_identities(session, ego) -> tuple[str, str]:
+    vehicle_id = str(getattr(ego, "type_id", "") or "")
+    try:
+        map_name = str(session.world.get_map().name or "")
+    except Exception:  # noqa: BLE001 - fail closed
+        map_name = ""
+    return vehicle_id, map_name
+
+
+def _calibration_observation_valid(
+    observation,
+    *,
+    request,
+    staging_final_frame: int,
+    staging_completed_at_utc: str,
+    session,
+    ego,
+    stop_speed_mps: float,
+    require_staging_pose: bool = True,
+    expected_phase: Optional[str] = None,
+) -> tuple[bool, list[str]]:
+    vehicle_id, map_name = _calibration_observation_identities(session, ego)
+    if not vehicle_id.strip() or not map_name.strip():
+        return False, [
+            "calibration_expected_identity_unavailable:"
+            f"vehicle={vehicle_id!r},map={map_name!r}"
+        ]
+    try:
+        return cal_start.validate_calibration_scene_observation(
+            observation,
+            request=request,
+            staging_final_frame=staging_final_frame,
+            staging_completed_at_utc=staging_completed_at_utc,
+            expected_vehicle_id=vehicle_id,
+            expected_map_name=map_name,
+            stop_speed_mps=stop_speed_mps,
+            require_staging_pose=require_staging_pose,
+            expected_phase=expected_phase,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return False, [
+            f"calibration_observation_validation_exception:"
+            f"{type(error).__name__}:{error}"
+        ]
+
+
+def _calibration_non_ego_actor_signature(observation) -> dict:
+    """Stable non-ego dynamic actor geometry summary for change detection."""
+
+    actors: dict[str, dict] = {}
+    for record in (getattr(observation, "dynamic_actor_geometry", ()) or ()):
+        if not isinstance(record, Mapping):
+            continue
+        if record.get("is_ego") is True:
+            continue
+        actor_id = record.get("actor_id")
+        key = (
+            str(actor_id)
+            if actor_id is not None
+            else str(
+                record.get("geometry_ref")
+                or record.get("identity_key")
+                or "unknown"
+            )
+        )
+        footprint = (
+            record.get("ground_footprint_xy_m")
+            or record.get("ground_footprint")
+            or ()
+        )
+        points: list[tuple[float, float]] = []
+        if isinstance(footprint, (list, tuple)):
+            for point in footprint:
+                if not isinstance(point, (list, tuple)) or len(point) < 2:
+                    continue
+                try:
+                    points.append(
+                        (round(float(point[0]), 3), round(float(point[1]), 3))
+                    )
+                except (TypeError, ValueError):
+                    continue
+        actors[key] = {
+            "type_id": str(record.get("type_id") or ""),
+            "role_name": str(record.get("role_name") or ""),
+            "kind": str(record.get("kind") or ""),
+            "is_alive": record.get("is_alive"),
+            "footprint": tuple(points),
+        }
+    return actors
+
+
+def _calibration_dynamic_geometry_changes(
+    before_observation,
+    after_observation,
+) -> tuple[bool, list[str]]:
+    """Detect non-ego actor or occupancy geometry changes after calibration."""
+
+    before = _calibration_non_ego_actor_signature(before_observation)
+    after = _calibration_non_ego_actor_signature(after_observation)
+    reasons: list[str] = []
+    for key in sorted(set(before) | set(after)):
+        if key not in before:
+            reasons.append(f"actor_added:{key}")
+        elif key not in after:
+            reasons.append(f"actor_removed:{key}")
+        elif before[key] != after[key]:
+            reasons.append(f"actor_geometry_changed:{key}")
+    return bool(reasons), reasons
+
+
+def _calibration_start_pose_failure(
+    *,
+    target,
+    reason: str,
+    out_dir: Path,
+    base: dict,
+    exit_code: int = 3,
+    entry_authorization_id: str = "none",
+) -> int:
+    return _refusal(
+        target=target,
+        decision=AlignmentStage.SAFE_STOP,
+        reason=reason,
+        out_dir=out_dir,
+        base=base,
+        exit_code=exit_code,
+        entry_authorization_id=entry_authorization_id,
+    )
+
+
+def _run_calibration_start_pose_only(
+    *,
+    session,
+    ego,
+    target,
+    binding,
+    request,
+    authorization,
+    out_dir: Path,
+    base: dict,
+    host_client,
+    bridge,
+    collision_events: list[dict],
+    operator_abort,
+    alignment_handler,
+    ensure_kernel_runtime: Callable[[], None],
+    continuation: Optional[dict] = None,
+    capture_post_calibration_reobservation: bool = False,
+) -> int:
+    """Safe staging -> fresh reobservation -> unchanged calibration -> terminal.
+
+    Calibration-only: normalization of alignment reference verification is
+    deliberately bypassed, but every staging/qualification/authorization gate
+    remains in force and Entry/parking completion is never reported.  When
+    ``continuation`` is supplied the function stops before the calibration-only
+    terminal writes and returns the verified live calibration state/evidence
+    in that mapping so the caller can continue in the same production session.
+    """
+
+    entry_auth_id = getattr(authorization, "entry_authorization_id", "none")
+    base["parking_completed"] = False
+    base["entry_executed"] = False
+    if continuation is None:
+        base["calibration_only_start_pose"] = {
+            "enabled": True,
+            "request": request.to_metadata(),
+            "normal_alignment_reference_bypassed": True,
+            "entry_executed": False,
+            "parking_completed": False,
+        }
+    else:
+        base["calibration_start_pose_continuous"] = {
+            "enabled": True,
+            "request": request.to_metadata(),
+            "continuous_after_calibration": True,
+            "entry_executed": False,
+            "parking_completed": False,
+        }
+    if is_simulation_motion_client(host_client):
+        return _calibration_start_pose_failure(
+            target=target,
+            reason="calibration_start_pose_simulation_mode_forbidden",
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    channel = _validate_operator_abort_channel(operator_abort)
+    base["calibration_start_pose_operator_abort_channel"] = channel
+    if not channel.get("available"):
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=channel.get("reason")
+            or "operator_abort_channel_unavailable",
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    if channel.get("abort_requested"):
+        return _calibration_start_pose_failure(
+            target=target,
+            reason="operator_abort_requested",
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    stop_speed = float(
+        getattr(getattr(target, "tolerances", None), "stop_speed_mps", STOP_SPEED_MPS)
+    )
+    initial_state = _state(session, ego)
+    if float(initial_state.get("speed", 0.0)) >= stop_speed:
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_start_pose_vehicle_not_stopped:"
+                f"{initial_state.get('speed')}>={stop_speed}"
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    # Fresh pre-staging scene/occupancy observation for safe route planning.
+    # It is never reused as post-staging qualification evidence.
+    try:
+        pre_observation, pre_obstacle_geometry = (
+            _capture_calibration_scene_observation(
+                session=session,
+                ego=ego,
+                target=target,
+                request=request,
+                run_id=out_dir.name,
+                phase="pre_staging",
+            )
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_pre_staging_capture_failed:"
+                f"{type(error).__name__}:{error}"
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    pre_valid, pre_reasons = _calibration_observation_valid(
+        pre_observation,
+        request=request,
+        staging_final_frame=int(initial_state["frame"]),
+        staging_completed_at_utc=pre_observation.scene_captured_at_utc,
+        session=session,
+        ego=ego,
+        stop_speed_mps=stop_speed,
+        require_staging_pose=False,
+    )
+    base["calibration_pre_staging_reobservation"] = {
+        "observation": pre_observation.to_metadata(),
+        "validation_ok": pre_valid,
+        "reasons": pre_reasons,
+    }
+    _write_json(
+        out_dir / "calibration_reobservation_pre_staging.json",
+        pre_observation.to_metadata(),
+    )
+    if not pre_valid:
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_pre_staging_reobservation_invalid:"
+                + ", ".join(pre_reasons)
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    planning_target = cal_start.with_calibration_scene_target(
+        target,
+        request=request,
+        observation=pre_observation,
+        phase_label="calibration_start_pose_staging",
+    )
+    try:
+        pre_dynamic_constraint = cal_start.build_calibration_dynamic_constraint(
+            pre_observation
+        )
+        plan = cal_start.plan_calibration_staging(
+            current_pose=(
+                float(initial_state["x"]),
+                float(initial_state["y"]),
+                float(initial_state["yaw_rad"]),
+            ),
+            request=request,
+            target=planning_target,
+            observation=pre_observation,
+            dynamic_constraint=pre_dynamic_constraint,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_staging_plan_failed:"
+                f"{type(error).__name__}:{error}"
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    staging_record: dict = {
+        "schema": "vln.carla.calibration_start_pose.staging.v1",
+        "request": request.to_metadata(),
+        "pre_staging_reobservation": pre_observation.to_metadata(),
+        "pre_obstacle_geometry": pre_obstacle_geometry,
+        "plan": plan.to_metadata(),
+        "execution": None,
+        "final_state": None,
+        "staging_completed_at_utc": None,
+        "ok": False,
+        "reason": None,
+    }
+    if not getattr(plan, "ok", False):
+        staging_record["reason"] = (
+            "calibration_staging_route_infeasible:"
+            + ",".join(str(item) for item in getattr(plan, "reasons", ()) or ())
+        )
+        base["calibration_staging"] = staging_record
+        _write_json(out_dir / "calibration_staging.json", staging_record)
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=staging_record["reason"],
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    ensure_kernel_runtime()
+    try:
+        execution = execute_reposition_plan(
+            session=session,
+            ego=ego,
+            target=planning_target,
+            plan=plan,
+            host_client=host_client,
+            bridge=bridge,
+            out_dir=out_dir,
+            request_prefix=f"{TASK_ID}-calstage",
+            session_id=str(SESSION_ID or ""),
+            task_id=TASK_ID,
+            parking_context={
+                "task_id": TASK_ID,
+                "session_id": SESSION_ID,
+                "stage": "calibration_start_pose_staging",
+            },
+            collision_events=collision_events,
+            terminal_position_tolerance_m=(
+                CALIBRATION_STAGING_POSITION_TOLERANCE_M
+            ),
+            terminal_heading_tolerance_deg=(
+                CALIBRATION_STAGING_HEADING_TOLERANCE_DEG
+            ),
+            operator_abort=operator_abort,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        execution = {
+            "ok": False,
+            "reason": f"calibration_staging_execution_exception:{type(error).__name__}:{error}",
+            "record": {},
+        }
+    staging_record["execution"] = execution
+    if not execution.get("ok"):
+        staging_record["reason"] = (
+            "calibration_staging_execution_failed:"
+            + str(execution.get("reason"))
+        )
+        try:
+            _, post_state, _, post_error = _post_calibration_alignment_state(
+                session=session, ego=ego, target=target
+            )
+        except Exception as error:  # noqa: BLE001
+            post_state, post_error = None, f"{type(error).__name__}:{error}"
+        staging_record["post_failure_state"] = post_state
+        staging_record["post_failure_error"] = post_error
+        base["calibration_staging"] = staging_record
+        _write_json(out_dir / "calibration_staging.json", staging_record)
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=staging_record["reason"],
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    staging_completed_at_utc = _utc_now()
+    final_state = _state(session, ego)
+    if float(final_state.get("speed", 0.0)) >= stop_speed:
+        staging_record["reason"] = (
+            "calibration_staging_arrival_not_stopped:"
+            f"{final_state.get('speed')}>={stop_speed}"
+        )
+        base["calibration_staging"] = staging_record
+        _write_json(out_dir / "calibration_staging.json", staging_record)
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=staging_record["reason"],
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    staging_record["final_state"] = final_state
+    staging_record["staging_completed_at_utc"] = staging_completed_at_utc
+    staging_record["ok"] = True
+    base["calibration_staging"] = staging_record
+    _write_json(out_dir / "calibration_staging.json", staging_record)
+
+    # Fresh post-staging reobservation: never reuse pre-staging geometry.
+    try:
+        post_observation, post_obstacle_geometry = (
+            _capture_calibration_scene_observation(
+                session=session,
+                ego=ego,
+                target=target,
+                request=request,
+                run_id=out_dir.name,
+                phase="post_staging",
+            )
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_post_staging_reobservation_invalid:"
+                f"capture_failed:{type(error).__name__}:{error}"
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    staging_frame = final_state.get("frame")
+    post_valid, post_reasons = _calibration_observation_valid(
+        post_observation,
+        request=request,
+        staging_final_frame=(
+            int(staging_frame) if type(staging_frame) is int else -1
+        ),
+        staging_completed_at_utc=staging_completed_at_utc,
+        session=session,
+        ego=ego,
+        stop_speed_mps=stop_speed,
+    )
+    base["calibration_reobservation"] = {
+        "observation": post_observation.to_metadata(),
+        "obstacle_geometry": post_obstacle_geometry,
+        "validation_ok": post_valid,
+        "reasons": post_reasons,
+    }
+    _write_json(
+        out_dir / "calibration_reobservation_post_staging.json",
+        post_observation.to_metadata(),
+    )
+    if not post_valid:
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_post_staging_reobservation_invalid:"
+                + ", ".join(post_reasons)
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    live_now = _state(session, ego)
+    observed_ego = post_observation.ego_state
+    if (
+        live_now.get("frame") != observed_ego.get("frame")
+        or abs(float(live_now["x"]) - float(observed_ego["x"])) > 1e-3
+        or abs(float(live_now["y"]) - float(observed_ego["y"])) > 1e-3
+        or abs(
+            math.remainder(
+                float(live_now["yaw_rad"]) - float(observed_ego["yaw_rad"]),
+                2.0 * math.pi,
+            )
+        )
+        > 1e-3
+    ):
+        return _calibration_start_pose_failure(
+            target=target,
+            reason="calibration_post_staging_state_changed_before_qualification",
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    qualification_target = cal_start.with_calibration_scene_target(
+        target,
+        request=request,
+        observation=post_observation,
+        phase_label="calibration_post_staging_qualification",
+    )
+    post_dynamic_constraint = cal_start.build_calibration_dynamic_constraint(
+        post_observation
+    )
+    calibration_handler = alignment_handler or make_alignment_handler(
+        session=session, ego=ego, out_dir=out_dir
+    )
+    try:
+        acquisition = _ensure_steering_evidence_for_entry(
+            session=session,
+            ego=ego,
+            target=qualification_target,
+            target_demand_target=target,
+            out_dir=out_dir,
+            host_client=host_client,
+            bridge=bridge,
+            alignment_handler=calibration_handler,
+            collision_events=collision_events,
+            authorization=authorization,
+            operator_abort=operator_abort,
+            existing_evidence=None,
+            existing_meta={
+                "source": "unavailable",
+                "error": "calibration_start_pose_requires_calibration",
+            },
+            existing_validity=None,
+            evidence_was_probed=True,
+            dynamic_obstacle_constraint=post_dynamic_constraint,
+            dynamic_obstacle_observation=post_observation,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        acquisition = {
+            "ok": False,
+            "skipped": False,
+            "record": {
+                "schema": "vln.carla.steering_evidence_acquisition.v1",
+                "status": "SAFE_STOP",
+                "reasons": [
+                    "calibration_acquisition_exception:"
+                    f"{type(error).__name__}:{error}"
+                ],
+            },
+        }
+    base["steering_calibration"] = acquisition.get("record")
+    _write_json(
+        out_dir / "steering_calibration.json",
+        acquisition.get("record") or {},
+    )
+    if not acquisition.get("ok"):
+        reasons = list(
+            (acquisition.get("record") or {}).get("reasons") or ()
+        )
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "steering_calibration_evidence_unavailable:"
+                + (", ".join(str(item) for item in reasons) if reasons else "unknown")
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    calibration_executed = not bool(acquisition.get("skipped"))
+    post_calibration_stopped_at_utc = _utc_now()
+    post_measurement, post_state, post_samples, post_error = (
+        _post_calibration_alignment_state(session=session, ego=ego, target=target)
+    )
+    if post_error is not None or post_measurement is None:
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "post_calibration_state_invalid:"
+                + str(post_error or "measurement_unavailable")
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    post_verification = verify_alignment(
+        target,
+        binding=binding,
+        measurement=post_measurement,
+        collision_count=len(collision_events),
+    )
+    base["post_calibration_state_refresh"] = {
+        "source": "fresh_carla_read_after_calibration",
+        "ok": True,
+        "error": None,
+        "state_after": post_state,
+        "measurement_after": post_measurement.to_metadata(),
+    }
+    base["post_calibration_verification"] = post_verification.to_metadata()
+    base["collision_events"] = list(collision_events)
+    post_calibration_reobservation_summary = None
+    post_calibration_observation = None
+    post_calibration_obstacle_geometry = None
+    if continuation is not None or capture_post_calibration_reobservation:
+        post_state_frame = (
+            post_state.get("frame")
+            if isinstance(post_state, Mapping)
+            else None
+        )
+        if type(post_state_frame) is not int:
+            return _calibration_start_pose_failure(
+                target=target,
+                reason="post_calibration_live_scene_frame_unavailable",
+                out_dir=out_dir,
+                base=base,
+                entry_authorization_id=entry_auth_id,
+            )
+        try:
+            (
+                post_calibration_observation,
+                post_calibration_obstacle_geometry,
+            ) = _capture_calibration_scene_observation(
+                session=session,
+                ego=ego,
+                target=target,
+                request=request,
+                run_id=out_dir.name,
+                phase="post_calibration",
+            )
+        except Exception as error:  # noqa: BLE001 - fail closed
+            return _calibration_start_pose_failure(
+                target=target,
+                reason=(
+                    "calibration_post_calibration_reobservation_invalid:"
+                    f"capture_failed:{type(error).__name__}:{error}"
+                ),
+                out_dir=out_dir,
+                base=base,
+                entry_authorization_id=entry_auth_id,
+            )
+        post_cal_valid, post_cal_reasons = _calibration_observation_valid(
+            post_calibration_observation,
+            request=request,
+            staging_final_frame=post_state_frame,
+            staging_completed_at_utc=post_calibration_stopped_at_utc,
+            session=session,
+            ego=ego,
+            stop_speed_mps=stop_speed,
+            require_staging_pose=False,
+            expected_phase="post_calibration",
+        )
+        live_now = _state(session, ego)
+        observed_ego = post_calibration_observation.ego_state
+        consistency_reasons: list[str] = []
+        if live_now.get("frame") != observed_ego.get("frame"):
+            consistency_reasons.append(
+                f"ego_frame:{live_now.get('frame')}!={observed_ego.get('frame')}"
+            )
+        if live_now.get("frame") != post_state_frame:
+            consistency_reasons.append(
+                f"frame:{live_now.get('frame')}!={post_state_frame}"
+            )
+        try:
+            if abs(float(live_now["x"]) - float(observed_ego["x"])) > 1e-3:
+                consistency_reasons.append("ego_x")
+            if abs(float(live_now["y"]) - float(observed_ego["y"])) > 1e-3:
+                consistency_reasons.append("ego_y")
+            if (
+                abs(
+                    math.remainder(
+                        float(live_now["yaw_rad"])
+                        - float(observed_ego["yaw_rad"]),
+                        2.0 * math.pi,
+                    )
+                )
+                > 1e-3
+            ):
+                consistency_reasons.append("ego_yaw")
+        except (KeyError, TypeError, ValueError) as error:
+            consistency_reasons.append(
+                f"ego_state_invalid:{type(error).__name__}:{error}"
+            )
+        post_cal_consistent = not consistency_reasons
+        dynamic_changed, dynamic_reasons = (
+            _calibration_dynamic_geometry_changes(
+                post_observation, post_calibration_observation
+            )
+        )
+        base["calibration_post_calibration_reobservation"] = {
+            "observation": post_calibration_observation.to_metadata(),
+            "obstacle_geometry": post_calibration_obstacle_geometry,
+            "validation_ok": post_cal_valid,
+            "reasons": list(post_cal_reasons),
+            "consistency_ok": post_cal_consistent,
+            "consistency_reasons": list(consistency_reasons),
+            "dynamic_actor_changed": bool(dynamic_changed),
+            "dynamic_change_reasons": list(dynamic_reasons),
+        }
+        _write_json(
+            out_dir / "calibration_reobservation_post_calibration.json",
+            post_calibration_observation.to_metadata(),
+        )
+        if not post_cal_valid:
+            return _calibration_start_pose_failure(
+                target=target,
+                reason=(
+                    "calibration_post_calibration_reobservation_invalid:"
+                    + ", ".join(post_cal_reasons)
+                ),
+                out_dir=out_dir,
+                base=base,
+                entry_authorization_id=entry_auth_id,
+            )
+        if not post_cal_consistent:
+            return _calibration_start_pose_failure(
+                target=target,
+                reason=(
+                    "calibration_post_calibration_state_changed_before_entry_feasibility:"
+                    + ",".join(consistency_reasons)
+                ),
+                out_dir=out_dir,
+                base=base,
+                entry_authorization_id=entry_auth_id,
+            )
+        if dynamic_changed:
+            return _calibration_start_pose_failure(
+                target=target,
+                reason=(
+                    "calibration_post_occupancy_revalidation_required:"
+                    + ",".join(dynamic_reasons)
+                ),
+                out_dir=out_dir,
+                base=base,
+                entry_authorization_id=entry_auth_id,
+            )
+        post_calibration_reobservation_summary = dict(
+            base["calibration_post_calibration_reobservation"]
+        )
+    terminal_conditions, terminal_reasons = (
+        _calibration_terminal_conditions(
+            acquisition=acquisition,
+            post_state=post_state,
+            post_measurement=post_measurement,
+            post_verification=post_verification,
+            post_error=None,
+            calibration_executed=calibration_executed,
+            target=target,
+        )
+    )
+    if continuation is None:
+        base["terminal_conditions"] = terminal_conditions
+    else:
+        base["calibration_terminal_conditions"] = terminal_conditions
+    if terminal_reasons:
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_terminal_failed: "
+                + ", ".join(terminal_reasons)
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    if continuation is not None:
+        continuation.update(
+            {
+                "ok": True,
+                "acquisition": acquisition,
+                "calibration_executed": calibration_executed,
+                "post_state": post_state,
+                "post_measurement": post_measurement,
+                "post_samples": post_samples,
+                "post_verification": post_verification,
+                "post_error": post_error,
+                "terminal_conditions": terminal_conditions,
+                "post_calibration_reobservation": (
+                    post_calibration_reobservation_summary
+                ),
+                "post_calibration_observation": post_calibration_observation,
+                "post_calibration_obstacle_geometry": (
+                    post_calibration_obstacle_geometry
+                ),
+            }
+        )
+        return 0
+    persisted_ok, persisted_reasons, persisted = (
+        _persist_calibration_terminal_artifacts(
+            out_dir=out_dir,
+            acquisition=acquisition,
+            post_state=post_state,
+            post_measurement=post_measurement,
+            post_verification=post_verification,
+            terminal_conditions=terminal_conditions,
+        )
+    )
+    if not persisted_ok or persisted is None:
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_terminal_persistence_failed: "
+                + ", ".join(persisted_reasons)
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    finalized_ok, finalized_reasons = (
+        _finalize_calibration_terminal_result(
+            base=base,
+            out_dir=out_dir,
+            acquisition=acquisition,
+            terminal_conditions=terminal_conditions,
+            persisted=persisted,
+            post_state=post_state,
+            post_measurement=post_measurement,
+            post_verification=post_verification,
+        )
+    )
+    if not finalized_ok:
+        base.pop("terminal_state", None)
+        base.pop("calibration_terminal", None)
+        return _calibration_start_pose_failure(
+            target=target,
+            reason=(
+                "calibration_terminal_result_failed: "
+                + ", ".join(finalized_reasons)
+            ),
+            out_dir=out_dir,
+            base=base,
+            entry_authorization_id=entry_auth_id,
+        )
+    return 0
+
+
+def _run_production_reposition_after_calibration(
+    *,
+    session,
+    ego,
+    target,
+    binding,
+    out_dir: Path,
+    host_client,
+    bridge,
+    calibration_evidence,
+    calibration_meta: Optional[Mapping[str, Any]],
+    post_calibration_observation,
+    calibration_start_request,
+    collision_events: list[dict],
+    operator_abort,
+    ensure_kernel_runtime: Callable[[], None],
+    alignment_handler,
+) -> dict:
+    """Plan/execute the production reposition from the real post-calibration pose.
+
+    Every phase runs through the existing ``execute_reposition_plan``
+    Agent-Kernel ``parking.move`` path.  The real final CARLA state is read,
+    the live scene/occupancy is re-observed, Steering Evidence is re-validated
+    and Alignment staging + Entry feasibility are re-evaluated before the
+    real terminal pose is handed back to Alignment.
+    """
+
+    record: dict[str, Any] = {
+        "schema": "vln.carla.production_reposition_stage.v1",
+        "ok": False,
+        "reason": None,
+        "plan": None,
+        "execution": None,
+        "preflight": None,
+        "phases": [],
+        "start_state": None,
+        "post_state": None,
+        "post_measurement": None,
+        "post_verification": None,
+        "post_entry_feasibility": None,
+        "post_reobservation": None,
+        "post_observation_validation": None,
+        "post_dynamic_change": None,
+        "evidence_validity_before": None,
+        "evidence_validity_after": None,
+        "scene_evidence": None,
+        "planned_entry_feasibility": None,
+        "joint_terminal_plan": None,
+        "selected_terminal_pose": None,
+        "alignment_handoff": None,
+        "session_id": SESSION_ID,
+        "target_reference": {
+            "x": target.reference_xy[0],
+            "y": target.reference_xy[1],
+            "yaw_rad": target.reference_heading_rad,
+            "yaw_deg": round(math.degrees(target.reference_heading_rad), 4),
+        },
+    }
+
+    objects: dict[str, Any] = {}
+
+    def _finish(payload: dict) -> dict:
+        record.update(payload)
+        persistence_error = None
+        try:
+            _write_json(
+                out_dir / "production_reposition.json",
+                _json_safe_state_record(record),
+            )
+        except Exception as error:  # noqa: BLE001 - record, never hide
+            persistence_error = f"{type(error).__name__}:{error}"
+            record["production_reposition_persistence_error"] = (
+                persistence_error
+            )
+            print(
+                "production_reposition aggregate persistence failed: "
+                + persistence_error,
+                file=sys.stderr,
+            )
+            try:
+                _write_json(
+                    out_dir
+                    / "production_reposition_persistence_error.json",
+                    {
+                        "schema": (
+                            "vln.carla.production_reposition_"
+                            "persistence_error.v1"
+                        ),
+                        "ok": False,
+                        "artifact": "production_reposition.json",
+                        "error": persistence_error,
+                        "stage_ok": record.get("ok"),
+                        "stage_reason": record.get("reason"),
+                        "recorded_at_utc": _utc_now(),
+                    },
+                )
+            except Exception as nested:  # noqa: BLE001 - also report
+                print(
+                    "production_reposition persistence error record failed: "
+                    f"{type(nested).__name__}:{nested}",
+                    file=sys.stderr,
+                )
+        return {
+            **record,
+            "record": record,
+            "persistence_error": persistence_error,
+            "state": record.get("post_state"),
+            "measurement": objects.get("measurement"),
+            "samples": objects.get("samples", []),
+            "verification": objects.get("verification"),
+            "entry_feasibility": objects.get("entry_feasibility"),
+            "entry_evidence_meta": objects.get("entry_evidence_meta"),
+            "target": target,
+        }
+
+    def _fail(reason: str, **payload) -> dict:
+        return _finish({"ok": False, "reason": reason, **payload})
+
+    if post_calibration_observation is None:
+        return _fail(
+            "production_reposition_post_calibration_observation_missing"
+        )
+    if calibration_start_request is None:
+        return _fail(
+            "production_reposition_calibration_start_pose_request_missing"
+        )
+    tolerances = getattr(target, "tolerances", None)
+    if tolerances is None:
+        return _fail("production_reposition_target_tolerances_missing")
+    stop_speed = float(getattr(tolerances, "stop_speed_mps", STOP_SPEED_MPS))
+
+    # Read the real post-calibration CARLA state; never reuse a cached pose.
+    try:
+        start_measurement, start_state, start_samples = _measure(
+            session, ego, target
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_start_state_read_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    if not isinstance(start_state, Mapping):
+        return _fail("production_reposition_start_state_invalid")
+    start_state = dict(start_state)
+    record["start_state"] = _json_safe_state_record(start_state)
+    speed_check = check_production_start_speed(
+        start_state, stop_speed_mps=stop_speed
+    )
+    record["start_speed"] = speed_check.to_metadata()
+    if not speed_check.ok:
+        return _fail(str(speed_check.reason))
+    stability = getattr(start_measurement, "stability", None)
+    if stability is None or getattr(stability, "stable", None) is not True:
+        return _fail(
+            "production_reposition_start_stop_stability_not_confirmed"
+        )
+
+    # Validate the freshly acquired calibration Steering Evidence.
+    try:
+        evidence_validity_before = evaluate_steering_evidence_validity(
+            calibration_evidence,
+            mode=EVIDENCE_MODE_LIVE,
+            expectation=_entry_expectation(session, ego),
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_evidence_validation_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    record["evidence_validity_before"] = evidence_validity_before.to_metadata()
+    if (
+        calibration_evidence is None
+        or not getattr(evidence_validity_before, "live_eligible", False)
+    ):
+        return _fail(
+            "production_reposition_evidence_invalid:"
+            + ",".join(evidence_validity_before.reasons[:6])
+        )
+
+    # Fresh live scene + dynamic constraint are required BEFORE any terminal
+    # candidate can be evaluated.  The fixed Alignment reference is only the
+    # search centre; the joint planner selects a terminal pose that is
+    # simultaneously Entry-feasible and Reposition-reachable.
+    try:
+        live_target = production_reposition_target(
+            target,
+            obstacle_points=post_calibration_observation.obstacle_points,
+            scene_snapshot_id=str(
+                post_calibration_observation.scene_snapshot_id
+            ),
+        )
+        dynamic_constraint = (
+            cal_start.build_calibration_dynamic_constraint(
+                post_calibration_observation
+            )
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_live_scene_evidence_invalid:"
+            f"{type(error).__name__}:{error}"
+        )
+    scene_evidence = {
+        "snapshot_id": post_calibration_observation.scene_snapshot_id,
+        "scene_frame": post_calibration_observation.scene_frame,
+        "scene_captured_at_utc": (
+            post_calibration_observation.scene_captured_at_utc
+        ),
+        "dynamic_occupancy_frame": (
+            post_calibration_observation.dynamic_occupancy_frame
+        ),
+        "dynamic_occupancy_captured_at_utc": (
+            post_calibration_observation.dynamic_occupancy_captured_at_utc
+        ),
+        "obstacle_point_count": len(
+            post_calibration_observation.obstacle_points
+        ),
+        "vehicle_id": post_calibration_observation.vehicle_id,
+        "map_name": post_calibration_observation.scene_map_name,
+    }
+    record["scene_evidence"] = scene_evidence
+
+    search_spec = joint_terminal.JointTerminalSearchSpec(max_poses=12)
+
+    def _joint_entry_evaluator(**kwargs):
+        feasibility, _meta = _evaluate_entry_feasibility_live(
+            target=kwargs.get("target"),
+            pose=kwargs.get("pose"),
+            out_dir=out_dir,
+            session=session,
+            ego=ego,
+            bridge=bridge,
+            precomputed_evidence=calibration_evidence,
+            precomputed_meta=calibration_meta,
+            include_alignment_replan=bool(
+                kwargs.get("include_alignment_replan", False)
+            ),
+            evidence_now_utc=kwargs.get("evidence_now_utc"),
+            geometry_evaluation_regardless_of_evidence=bool(
+                kwargs.get(
+                    "geometry_evaluation_regardless_of_evidence", False
+                )
+            ),
+        )
+        return feasibility
+
+    try:
+        joint_plan = joint_terminal.plan_joint_terminal(
+            current_pose=(
+                float(start_state["x"]),
+                float(start_state["y"]),
+                float(start_state["yaw_rad"]),
+            ),
+            current_state=start_state,
+            start_source="fresh_carla_read_after_calibration",
+            target=live_target,
+            steering_evidence=calibration_evidence,
+            evidence_validity=evidence_validity_before,
+            evidence_expectation=_entry_expectation(session, ego),
+            scene_evidence=scene_evidence,
+            dynamic_obstacle_constraint=dynamic_constraint,
+            search_spec=search_spec,
+            total_budget_m=float(EntryBudget().max_total_distance_m),
+            alignment_budget_m=float(DEFAULT_ALIGNMENT_BUDGET_M),
+            entry_evaluator=_joint_entry_evaluator,
+            reposition_planner=plan_production_reposition,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_joint_terminal_planning_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    record["joint_terminal_plan"] = _json_safe_state_record(joint_plan)
+    record["planned_entry_steering_evidence"] = calibration_meta
+    try:
+        _write_json(
+            out_dir / "production_reposition_joint_terminal_plan.json",
+            _json_safe_state_record(joint_plan),
+        )
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+    if not joint_plan.get("ok"):
+        reasons = list(joint_plan.get("reasons") or ())
+        tag = (
+            "UNKNOWN"
+            if joint_plan.get("status") == "UNKNOWN"
+            else "NO_FEASIBLE_JOINT_TERMINAL"
+        )
+        record["planned_entry_feasibility"] = {
+            "ok": False,
+            "reasons": reasons,
+            "status": joint_plan.get("status"),
+            "candidate_count": joint_plan.get("candidate_count"),
+            "feasible_count": joint_plan.get("feasible_count"),
+        }
+        return _fail(
+            f"production_reposition_joint_terminal_{tag}:"
+            + (", ".join(str(item) for item in reasons[:8]) or "no_candidate")
+        )
+    selected_row = joint_plan.get("selected") or {}
+    selected_entry = dict(selected_row.get("entry") or {})
+    selected_entry["selected_terminal_pose"] = selected_row.get("pose")
+    selected_entry["joint_candidate_id"] = selected_row.get("candidate_id")
+    record["planned_entry_feasibility"] = selected_entry
+    record["selected_terminal_pose"] = selected_row.get("pose")
+    selected_pose_meta = selected_row.get("pose") or {}
+    terminal_pose = (
+        float(selected_pose_meta.get("x")),
+        float(selected_pose_meta.get("y")),
+        float(selected_pose_meta.get("yaw_rad")),
+    )
+    relocated_target = joint_terminal.relocate_alignment_target(
+        live_target, terminal_pose
+    )
+    target = relocated_target
+    live_target = relocated_target
+    record["target_reference"] = {
+        "x": float(relocated_target.reference_xy[0]),
+        "y": float(relocated_target.reference_xy[1]),
+        "yaw_rad": float(relocated_target.reference_heading_rad),
+        "yaw_deg": round(
+            math.degrees(float(relocated_target.reference_heading_rad)), 4
+        ),
+        "relocated_from_joint_terminal": True,
+        "candidate_id": selected_row.get("candidate_id"),
+    }
+    route_length_m = selected_entry.get("route_length_m")
+
+    plan_result = plan_production_reposition(
+        start_state=start_state,
+        start_source="fresh_carla_read_after_calibration",
+        target=live_target,
+        steering_evidence=calibration_evidence,
+        evidence_validity=evidence_validity_before,
+        entry_route_length_m=route_length_m,
+        scene_evidence=scene_evidence,
+        dynamic_obstacle_constraint=dynamic_constraint,
+        require_dynamic_constraint=True,
+        goal_source="joint_alignment_terminal_pose",
+        goal_pose=terminal_pose,
+        goal_id=selected_row.get("candidate_id"),
+        total_budget_m=float(EntryBudget().max_total_distance_m),
+        alignment_budget_m=float(DEFAULT_ALIGNMENT_BUDGET_M),
+    )
+    record["plan"] = plan_result.to_metadata()
+    try:
+        _write_json(
+            out_dir / "production_reposition_plan.json",
+            plan_result.to_metadata(),
+        )
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+    if not plan_result.ok or plan_result.plan is None:
+        return _fail(
+            "production_reposition_plan_unavailable:"
+            + plan_result.status
+            + ":"
+            + (", ".join(plan_result.reasons[:4]) or "no_candidate")
+        )
+
+    maneuver = plan_result.plan.selected.maneuver
+    phases = build_reposition_phases(maneuver)
+    preflights = [
+        _reposition_preflight(
+            session=session, ego=ego, target=live_target, phase=phase
+        )
+        for phase in phases
+    ]
+    record["phases"] = [phase.to_metadata() for phase in phases]
+    record["preflight"] = preflights
+    try:
+        _write_json(
+            out_dir / "production_reposition_preflight.json",
+            {
+                "schema": "vln.carla.production_reposition_preflight.v1",
+                "ok": bool(
+                    phases and all(bool(item.get("ok")) for item in preflights)
+                ),
+                "phases": record["phases"],
+                "preflights": preflights,
+            },
+        )
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+    if not phases or not all(bool(item.get("ok")) for item in preflights):
+        reasons = [
+            reason
+            for item in preflights
+            for reason in (item.get("reasons") or ())
+        ]
+        return _fail(
+            "production_reposition_preflight_failed:"
+            + (", ".join(reasons[:6]) or "empty_phases")
+        )
+
+    execution = {}
+    ensure_kernel_runtime()
+    try:
+        execution = execute_reposition_plan(
+            session=session,
+            ego=ego,
+            target=live_target,
+            plan=plan_result.plan,
+            host_client=host_client,
+            bridge=bridge,
+            out_dir=out_dir,
+            request_prefix=f"{TASK_ID}-postcal-reposition",
+            session_id=str(SESSION_ID or ""),
+            task_id=TASK_ID,
+            parking_context={
+                "task_id": TASK_ID,
+                "session_id": SESSION_ID,
+                "stage": "production_reposition_after_calibration",
+            },
+            collision_events=collision_events,
+            max_replans=0,
+            total_budget_m=float(
+                EntryBudget().max_total_distance_m
+                + DEFAULT_ALIGNMENT_BUDGET_M
+            ),
+            terminal_position_tolerance_m=float(
+                min(tolerances.longitudinal_m, tolerances.lateral_m)
+            ),
+            terminal_heading_tolerance_deg=float(tolerances.heading_deg),
+            phase_label="production_reposition",
+            operator_abort=operator_abort,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        execution = {
+            "ok": False,
+            "reason": (
+                "production_reposition_execution_exception:"
+                f"{type(error).__name__}:{error}"
+            ),
+            "record": {},
+            "attempts": [],
+            "unresolved": False,
+        }
+    finally:
+        if bridge is not None:
+            try:
+                bridge.set_handler(alignment_handler)
+            except Exception as error:  # noqa: BLE001 - preserve unresolved
+                record["set_handler_refused"] = (
+                    f"{type(error).__name__}:{error}"
+                )
+    record["execution"] = execution.get("record") or execution
+    try:
+        _write_json(
+            out_dir / "production_reposition_execution.json",
+            {
+                "ok": bool(execution.get("ok")),
+                "reason": execution.get("reason"),
+                "failure_class": execution.get("failure_class"),
+                "unresolved": bool(execution.get("unresolved")),
+                "record": execution.get("record"),
+                "attempts": execution.get("attempts"),
+                "phases": execution.get("phases"),
+                "wall_and_sim": execution.get("wall_and_sim"),
+            },
+        )
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+
+    # Always read the real stopped state after the authorized motion attempt.
+    try:
+        post_measurement, post_state, post_samples = _measure(
+            session, ego, target
+        )
+        post_state = dict(post_state) if isinstance(post_state, Mapping) else None
+        record["post_state"] = _json_safe_state_record(post_state)
+        record["post_measurement"] = (
+            _json_safe_state_record(post_measurement.to_metadata())
+            if hasattr(post_measurement, "to_metadata")
+            else None
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_post_state_read_failed:"
+            f"{type(error).__name__}:{error}",
+            execution_ok=bool(execution.get("ok")),
+        )
+    if not execution.get("ok"):
+        return _fail(
+            "production_reposition_execution_failed:"
+            + str(execution.get("reason")),
+            execution_failure_class=execution.get("failure_class"),
+            execution_unresolved=bool(execution.get("unresolved")),
+        )
+    if post_state is None:
+        return _fail("production_reposition_post_state_invalid")
+
+    # Fresh post-reposition scene + occupancy observation.
+    reposition_completed_at_utc = _utc_now()
+    try:
+        (
+            post_observation,
+            post_obstacle_geometry,
+        ) = _capture_calibration_scene_observation(
+            session=session,
+            ego=ego,
+            target=target,
+            request=calibration_start_request,
+            run_id=out_dir.name,
+            phase="post_reposition",
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_post_reobservation_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    post_obs_valid, post_obs_reasons = _calibration_observation_valid(
+        post_observation,
+        request=calibration_start_request,
+        staging_final_frame=(
+            int(post_state.get("frame", -1))
+            if type(post_state.get("frame")) is int
+            else -1
+        ),
+        staging_completed_at_utc=reposition_completed_at_utc,
+        session=session,
+        ego=ego,
+        stop_speed_mps=stop_speed,
+        require_staging_pose=False,
+        expected_phase="post_reposition",
+    )
+    dynamic_changed, dynamic_reasons = (
+        _calibration_dynamic_geometry_changes(
+            post_calibration_observation, post_observation
+        )
+    )
+    record["post_reobservation"] = {
+        "observation": post_observation.to_metadata(),
+        "obstacle_geometry": post_obstacle_geometry,
+    }
+    record["post_observation_validation"] = {
+        "ok": bool(post_obs_valid),
+        "reasons": list(post_obs_reasons),
+    }
+    record["post_dynamic_change"] = {
+        "changed": bool(dynamic_changed),
+        "reasons": list(dynamic_reasons),
+    }
+    try:
+        _write_json(
+            out_dir / "production_reposition_post_occupancy.json",
+            {
+                "schema": "vln.carla.production_reposition_occupancy.v1",
+                "phase": getattr(post_observation, "phase", None),
+                "scene_snapshot_id": getattr(
+                    post_observation, "scene_snapshot_id", None
+                ),
+                "scene_frame": getattr(post_observation, "scene_frame", None),
+                "dynamic_occupancy": {
+                    "status": getattr(
+                        post_observation, "dynamic_occupancy_status", None
+                    ),
+                    "frame": getattr(
+                        post_observation, "dynamic_occupancy_frame", None
+                    ),
+                    "captured_at_utc": getattr(
+                        post_observation,
+                        "dynamic_occupancy_captured_at_utc",
+                        None,
+                    ),
+                    "errors": list(
+                        getattr(
+                            post_observation,
+                            "dynamic_actor_geometry_errors",
+                            (),
+                        )
+                        or ()
+                    ),
+                },
+                "dynamic_actor_geometry": [
+                    _json_safe_state_record(dict(record_item))
+                    if isinstance(record_item, Mapping)
+                    else _json_safe_state_record(record_item)
+                    for record_item in (
+                        getattr(post_observation, "dynamic_actor_geometry", ())
+                        or ()
+                    )
+                ],
+                "obstacle_point_count": len(
+                    getattr(post_observation, "obstacle_points", ()) or ()
+                ),
+                "dynamic_change": record["post_dynamic_change"],
+                "source": getattr(post_observation, "source", None),
+            },
+        )
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+    try:
+        _write_json(
+            out_dir / "production_reposition_post_reobservation.json",
+            post_observation.to_metadata(),
+        )
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+    if not post_obs_valid:
+        return _fail(
+            "production_reposition_post_observation_invalid:"
+            + ", ".join(post_obs_reasons)
+        )
+    live_now = _state(session, ego)
+    observed_ego = post_observation.ego_state
+    consistency_reasons: list[str] = []
+    if live_now.get("frame") != observed_ego.get("frame"):
+        consistency_reasons.append(
+            f"frame:{live_now.get('frame')}!={observed_ego.get('frame')}"
+        )
+    if abs(float(live_now["x"]) - float(observed_ego["x"])) > 1e-3:
+        consistency_reasons.append("ego_x")
+    if abs(float(live_now["y"]) - float(observed_ego["y"])) > 1e-3:
+        consistency_reasons.append("ego_y")
+    if (
+        abs(
+            math.remainder(
+                float(live_now["yaw_rad"]) - float(observed_ego["yaw_rad"]),
+                2.0 * math.pi,
+            )
+        )
+        > 1e-3
+    ):
+        consistency_reasons.append("ego_yaw")
+    if consistency_reasons:
+        return _fail(
+            "production_reposition_post_state_changed:"
+            + ",".join(consistency_reasons)
+        )
+    if dynamic_changed:
+        return _fail(
+            "production_reposition_dynamic_geometry_changed:"
+            + ",".join(dynamic_reasons)
+        )
+
+    # Re-validate Steering Evidence freshness after the motion.
+    try:
+        evidence_validity_after = evaluate_steering_evidence_validity(
+            calibration_evidence,
+            mode=EVIDENCE_MODE_LIVE,
+            expectation=_entry_expectation(session, ego),
+        )
+        record["evidence_validity_after"] = evidence_validity_after.to_metadata()
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_evidence_post_validation_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    if not getattr(evidence_validity_after, "live_eligible", False):
+        return _fail(
+            "production_reposition_evidence_expired_after_reposition:"
+            + ",".join(evidence_validity_after.reasons[:6])
+        )
+
+    # Re-evaluate Alignment staging and Entry feasibility at the real pose.
+    final_verification = verify_alignment(
+        target,
+        binding=binding,
+        measurement=post_measurement,
+        collision_count=len(collision_events),
+    )
+    record["post_verification"] = {
+        "ok": bool(final_verification.completed),
+        "stage": final_verification.stage,
+        "reasons": list(final_verification.reasons),
+        "metadata": final_verification.to_metadata(),
+    }
+    if not final_verification.completed:
+        return _fail(
+            "production_reposition_alignment_staging_not_satisfied:"
+            + ", ".join(final_verification.reasons)
+        )
+    try:
+        final_entry_feasibility, final_entry_meta = (
+            _evaluate_entry_feasibility_live(
+                target=target,
+                pose=(
+                    post_state["x"],
+                    post_state["y"],
+                    post_state["yaw_rad"],
+                ),
+                out_dir=out_dir,
+                session=session,
+                ego=ego,
+                bridge=bridge,
+                precomputed_evidence=calibration_evidence,
+                precomputed_meta=calibration_meta,
+            )
+        )
+        record["post_entry_feasibility"] = (
+            final_entry_feasibility.to_metadata()
+        )
+        record["post_entry_steering_evidence"] = final_entry_meta
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return _fail(
+            "production_reposition_post_entry_feasibility_failed:"
+            f"{type(error).__name__}:{error}"
+        )
+    if not getattr(final_entry_feasibility, "ok", False):
+        return _fail(
+            "production_reposition_staging_not_entry_feasible:"
+            + ", ".join(
+                str(item)
+                for item in getattr(final_entry_feasibility, "reasons", ())[:6]
+            )
+        )
+
+    objects.update(
+        measurement=post_measurement,
+        samples=post_samples,
+        verification=final_verification,
+        entry_feasibility=final_entry_feasibility,
+        entry_evidence_meta=final_entry_meta,
+    )
+    handoff = {
+        "schema": "vln.carla.alignment_handoff.v1",
+        "ok": True,
+        "source": "fresh_carla_read_after_reposition",
+        "state": _json_safe_state_record(post_state),
+        "measurement": (
+            _json_safe_state_record(post_measurement.to_metadata())
+            if hasattr(post_measurement, "to_metadata")
+            else None
+        ),
+        "verification": record["post_verification"],
+        "entry_feasibility": record["post_entry_feasibility"],
+        "target_reference": record["target_reference"],
+        "production_reposition_ok": True,
+    }
+    record["alignment_handoff"] = handoff
+    try:
+        _write_json(out_dir / "alignment_handoff.json", handoff)
+    except Exception:  # noqa: BLE001 - evidence must not change flow
+        pass
+    return _finish({"ok": True, "reason": None})
+
+
 def _refusal(
     *,
     target,
@@ -4988,6 +10457,38 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             "attempt uses one reverse and one forward Kernel-authorized phase"
         ),
     )
+    parser.add_argument(
+        "--stop-after-calibration",
+        action="store_true",
+        default=False,
+        help=(
+            "terminal calibration-only mode: after verified calibration, "
+            "fresh post-calibration state refresh and stop verification, "
+            "persist CALIBRATION_COMPLETE and exit without Entry"
+        ),
+    )
+    parser.add_argument(
+        "--post-calibration-reobservation",
+        action="store_true",
+        default=False,
+        help=(
+            "with --calibration-start-pose-request --stop-after-calibration, "
+            "also capture and validate one fresh read-only post-calibration "
+            "scene/occupancy observation before terminal persistence"
+        ),
+    )
+    parser.add_argument(
+        "--calibration-start-pose-request",
+        default=None,
+        help=(
+            "path to a vln.carla.calibration_start_pose.v1 JSON request; "
+            "safely stages to the explicit calibration start pose, reobserves "
+            "the live scene and runs the unchanged calibration "
+            "qualification/execution. With --stop-after-calibration this is "
+            "the calibration-only terminal mode; without it the same live "
+            "session continues to Entry feasibility/Alignment/Entry."
+        ),
+    )
     args = parser.parse_args(argv)
     if args.entry_recovery_max_attempts < 0:
         raise SystemExit("--entry-recovery-max-attempts must be non-negative")
@@ -5001,11 +10502,18 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             "--max-lateral-worsening-m must be a non-negative number"
         )
     runtime = dict(runtime or {})
+    global _FORWARD_EVIDENCE_OVERRIDE
+    _FORWARD_EVIDENCE_OVERRIDE = None
     keep_runtime = bool(runtime.get("keep_runtime"))
     provided_session = runtime.get("session")
     provided_ego = runtime.get("ego")
     provided_host = runtime.get("host_client")
     provided_bridge = runtime.get("bridge")
+    simulation_motion = is_simulation_motion_client(provided_host)
+    if simulation_motion and provided_bridge is None:
+        raise SystemExit(
+            "simulation_development motion requires the provided simulation bridge"
+        )
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -5027,6 +10535,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         "parking_arc_executed": False,
         "parking_executed": False,
         "entry_execution_authorization_issued": False,
+        "stop_after_calibration": bool(args.stop_after_calibration),
         "motion": None,
         "rounds": [],
         "kernel_executions": 0,
@@ -5044,6 +10553,31 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             ),
         },
     }
+    try:
+        calibration_start_request = _calibration_start_pose_request_from_sources(
+            args.calibration_start_pose_request,
+            runtime.get("calibration_start_pose_request"),
+        )
+    except cal_start.CalibrationStartPoseError as error:
+        base.update(
+            {
+                "status": "SAFE_STOP",
+                "decision": AlignmentStage.SAFE_STOP,
+                "error": f"calibration_start_pose_request_invalid: {error}",
+                "calibration_executed": False,
+                "entry_executed": False,
+                "parking_completed": False,
+                "finished_utc": _utc_now(),
+            }
+        )
+        _write_json(out_dir / "result.json", base)
+        print(json.dumps(base, ensure_ascii=False, indent=2)[:6000])
+        return 3
+    base["calibration_start_pose_request"] = (
+        None
+        if calibration_start_request is None
+        else calibration_start_request.to_metadata()
+    )
 
     experiment = None
     try:
@@ -5069,15 +10603,12 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 "context_revision": CONTEXT_REVISION,
             }
             if provided_host is None or provided_bridge is None:
-                authorization_key, authorization_key_id = (
-                    load_authorization_config_from_env()
-                )
-                if authorization_key is None or authorization_key_id is None:
+                try:
+                    resolve_local_authorization_config()
+                except AuthorizationConfigError as error:
                     raise ExperimentDriverError(
-                        "experiment mode requires "
-                        "VLN_KERNEL_AUTHORIZATION_KEY and "
-                        "VLN_KERNEL_AUTHORIZATION_KEY_ID"
-                    )
+                        f"experiment authorization configuration invalid: {error}"
+                    ) from error
         approach_result = json.loads(
             Path(args.approach_result).read_text(encoding="utf-8")
         )
@@ -5105,6 +10636,23 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             task_id=TASK_ID, obstacle_points=obstacles
         )
         base["target"] = target.to_metadata()
+        try:
+            from vln.carla.reverse_staging_evaluation import (
+                obstacle_geometry_metadata,
+            )
+
+            obstacle_geometry = obstacle_geometry_metadata(
+                obstacles,
+                source=str(Path(args.geometry_probe).resolve()),
+            )
+            base["obstacle_geometry"] = obstacle_geometry
+            _write_json(out_dir / "obstacle_geometry.json", obstacle_geometry)
+        except Exception as error:  # noqa: BLE001 - evidence must not change flow
+            base["obstacle_geometry"] = {
+                "status": "CAPTURE_ERROR",
+                "source": str(args.geometry_probe),
+                "error": f"{type(error).__name__}: {error}",
+            }
         base["binding"] = binding.to_metadata()
         base["entry_precondition"] = {
             "authorization": entry_authorization.to_metadata(),
@@ -5301,6 +10849,45 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
 
         collision_sensor.listen(_on_collision)
 
+        forward_evidence_run = runtime.get(
+            "forward_steering_evidence_run"
+        )
+        if forward_evidence_run:
+            forward_evidence, forward_meta = (
+                steering_cal.load_forward_evidence_from_run(
+                    forward_evidence_run,
+                    vehicle_id=ego.type_id,
+                    map_name=str(session.world.get_map().name),
+                    now_utc=datetime.now(timezone.utc),
+                    experiment_id=runtime.get(
+                        "forward_steering_evidence_experiment_id"
+                    ),
+                    expectation=_entry_expectation(session, ego),
+                )
+            )
+            base["forward_steering_evidence_loader"] = forward_meta
+            _write_json(
+                out_dir / "forward_steering_evidence_loader.json",
+                forward_meta,
+            )
+            if forward_evidence is None:
+                return _refusal(
+                    target=target,
+                    decision="SAFE_STOP",
+                    reason=(
+                        "forward_steering_evidence_unavailable:"
+                        + ",".join(forward_meta.get("reasons") or ())
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=authorization.entry_authorization_id,
+                )
+            _FORWARD_EVIDENCE_OVERRIDE = (
+                forward_evidence,
+                forward_meta,
+            )
+
         initial_measurement, initial_state, initial_samples = _measure(
             session, ego, target
         )
@@ -5327,87 +10914,6 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             (initial_state["x"], initial_state["y"], initial_state["yaw_rad"])
         )
 
-        if initial_verification.stage in (
-            AlignmentStage.REJECTED,
-            AlignmentStage.SAFE_STOP,
-        ):
-            return _refusal(
-                target=target,
-                decision=initial_verification.stage,
-                reason="initial verification: "
-                + ", ".join(initial_verification.reasons),
-                out_dir=out_dir,
-                base=base,
-                exit_code=3
-                if initial_verification.stage == AlignmentStage.SAFE_STOP
-                else 2,
-                entry_authorization_id=authorization.entry_authorization_id,
-            )
-
-        initial_entry_feasibility, initial_evidence_meta = (
-            _evaluate_entry_feasibility_live(
-                target=target,
-                pose=(
-                    initial_state["x"],
-                    initial_state["y"],
-                    initial_state["yaw_rad"],
-                ),
-                out_dir=out_dir,
-                session=session,
-                ego=ego,
-                # The live bridge holds the real pre-Alignment transactions
-                # (path acquisition when the Approach runner was skipped);
-                # without it the initial evidence falls back to files that may
-                # not exist and claims "no sample_records". The bridge created
-                # later in main() is not assigned yet at this point.
-                bridge=provided_bridge,
-            )
-        )
-        base["entry_start_feasibility_initial"] = (
-            initial_entry_feasibility.to_metadata()
-        )
-        base["entry_steering_evidence_initial"] = initial_evidence_meta
-        if initial_verification.completed and initial_entry_feasibility.ok:
-            base["status"] = "PASS"
-            base["decision"] = AlignmentStage.COMPLETED
-            base["zero_motion_reason"] = (
-                "the restored real pose already satisfied every pre-defined "
-                "alignment threshold and the stable-stop check"
-            )
-            base["final_state"] = initial_state
-            base["final_measurement"] = initial_measurement.to_metadata()
-            base["final_verification"] = initial_verification.to_metadata()
-            base["collision_events"] = list(collision_events)
-            base["finished_utc"] = _utc_now()
-            _write_json(
-                out_dir / "alignment_state_final.json",
-                {
-                    "state": initial_state,
-                    "measurement": initial_measurement.to_metadata(),
-                    "verification": initial_verification.to_metadata(),
-                    "zero_motion": True,
-                },
-            )
-            _write_json(out_dir / "result.json", base)
-            return 0
-        if (
-            initial_verification.completed
-            and not initial_entry_feasibility.ok
-            and args.entry_recovery_max_attempts == 0
-        ):
-            return _refusal(
-                target=target,
-                decision=AlignmentStage.SAFE_STOP,
-                reason=(
-                    "Entry start is not feasible and recovery is disabled: "
-                    + ", ".join(initial_entry_feasibility.reasons)
-                ),
-                out_dir=out_dir,
-                base=base,
-                exit_code=3,
-                entry_authorization_id=authorization.entry_authorization_id,
-            )
-
         def _handle_kernel_execution(permit):
             context = permit.context
             experiment = _experiment_from_permit(permit)
@@ -5423,6 +10929,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 telemetry_context=_permit_transaction_provenance(
                     permit, run_id=out_dir.name, stage="alignment"
                 ),
+                operator_abort=context.get("operator_abort"),
             )
             return steering_telemetry.record_configuration(
                 result,
@@ -5454,48 +10961,847 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 "source": "fresh_carla_state_read",
             }
 
-        if provided_bridge is not None:
-            bridge = provided_bridge
+        def _ensure_kernel_runtime():
+            nonlocal bridge, host_client
+            host_auth_env: dict[str, str] = {}
+            if bridge is None:
+                if provided_bridge is not None:
+                    bridge = provided_bridge
+                else:
+                    # Normal Alignment must not depend on operator environment
+                    # variables; the process-local signer configuration is
+                    # shared with the Kernel Host this runner starts.
+                    authorization_key, authorization_key_id = (
+                        resolve_local_authorization_config()
+                    )
+                    bridge = CarlaExecutionBridge(
+                        _handle_kernel_execution,
+                        request_timeout_s=180.0,
+                        authorization_key=authorization_key,
+                        authorization_key_id=authorization_key_id,
+                        stop_verifier=_verify_fresh_stop,
+                    )
+                    bridge.start()
+                    host_auth_env = authorization_config_environment(
+                        authorization_key, authorization_key_id
+                    )
             bridge.set_handler(_handle_kernel_execution)
-        else:
-            # Normal Alignment must not depend on the experimental signer
-            # configuration; experiment mode above keeps the strict loader.
-            authorization_key, authorization_key_id = (
-                optional_authorization_config_from_env()
-            )
-            bridge = CarlaExecutionBridge(
-                _handle_kernel_execution,
-                request_timeout_s=180.0,
-                authorization_key=authorization_key,
-                authorization_key_id=authorization_key_id,
-                stop_verifier=_verify_fresh_stop,
-            )
-            bridge.start()
-        if provided_host is not None:
-            host_client = provided_host
-        else:
-            host_env = {
-                **os.environ.copy(),
-                "VLN_CARLA_EXEC_BRIDGE": bridge.endpoint,
-                "VLN_CARLA_EXEC_TOKEN": bridge.token,
-                "VLN_CARLA_EXEC_TIMEOUT_MS": str(
-                    args.kernel_exec_timeout_ms
-                ),
+            if host_client is None:
+                if provided_host is not None:
+                    host_client = provided_host
+                else:
+                    if not host_auth_env:
+                        authorization_key, authorization_key_id = (
+                            resolve_local_authorization_config()
+                        )
+                        host_auth_env = authorization_config_environment(
+                            authorization_key, authorization_key_id
+                        )
+                    host_env = {
+                        **os.environ.copy(),
+                        **host_auth_env,
+                        "VLN_CARLA_EXEC_BRIDGE": bridge.endpoint,
+                        "VLN_CARLA_EXEC_TOKEN": bridge.token,
+                        "VLN_CARLA_EXEC_TIMEOUT_MS": str(
+                            args.kernel_exec_timeout_ms
+                        ),
+                    }
+                    host_client = HostClient([args.kernel_host], env=host_env)
+            base["agent_kernel"] = {
+                "host_exe": args.kernel_host,
+                "bridge_endpoint": bridge.endpoint,
+                "capability_id": "parking.move",
+                "capability_provider": "vln.parking.carla",
+                "single_use_permits": True,
+                "token_recorded": False,
+                "execution_timeout_ms": args.kernel_exec_timeout_ms,
             }
-            host_client = HostClient([args.kernel_host], env=host_env)
-        base["agent_kernel"] = {
-            "host_exe": args.kernel_host,
-            "bridge_endpoint": bridge.endpoint,
-            "capability_id": "parking.move",
-            "capability_provider": "vln.parking.carla",
-            "single_use_permits": True,
-            "token_recorded": False,
-            "execution_timeout_ms": args.kernel_exec_timeout_ms,
+            if simulation_motion:
+                base["agent_kernel"].update(
+                    {
+                        "host_exe": None,
+                        "capability_id": SIMULATION_MOTION_CAPABILITY,
+                        "capability_provider": "vln.simulation_motion",
+                        "single_use_permits": False,
+                        "runtime_mode": "simulation_development",
+                        "simulation_motion": True,
+                        "production_evidence_allowed": False,
+                        "authorization_path": (
+                            "explicit simulation_development motion boundary "
+                            "(no Kernel session/permit/HMAC)"
+                        ),
+                    }
+                )
+
+        calibration_start_continuation = None
+        calibration_operator_abort = (
+            runtime.get("operator_abort")
+            if isinstance(runtime, Mapping)
+            else None
+        )
+        if calibration_start_request is not None:
+            _ensure_kernel_runtime()
+            if args.stop_after_calibration:
+                return _run_calibration_start_pose_only(
+                    session=session,
+                    ego=ego,
+                    target=target,
+                    binding=binding,
+                    request=calibration_start_request,
+                    authorization=authorization,
+                    out_dir=out_dir,
+                    base=base,
+                    host_client=host_client,
+                    bridge=bridge,
+                    collision_events=collision_events,
+                    operator_abort=calibration_operator_abort,
+                    alignment_handler=make_alignment_handler(
+                        session=session, ego=ego, out_dir=out_dir
+                    ),
+                    ensure_kernel_runtime=_ensure_kernel_runtime,
+                    capture_post_calibration_reobservation=bool(
+                        args.post_calibration_reobservation
+                    ),
+                )
+            continuation_record: dict = {}
+            continuation_code = _run_calibration_start_pose_only(
+                session=session,
+                ego=ego,
+                target=target,
+                binding=binding,
+                request=calibration_start_request,
+                authorization=authorization,
+                out_dir=out_dir,
+                base=base,
+                host_client=host_client,
+                bridge=bridge,
+                collision_events=collision_events,
+                operator_abort=calibration_operator_abort,
+                alignment_handler=make_alignment_handler(
+                    session=session, ego=ego, out_dir=out_dir
+                ),
+                ensure_kernel_runtime=_ensure_kernel_runtime,
+                continuation=continuation_record,
+            )
+            # Restore the production Alignment permit handler for subsequent
+            # rounds; calibration used the same driver via its own handler.
+            if bridge is not None:
+                bridge.set_handler(_handle_kernel_execution)
+            if continuation_code != 0:
+                return continuation_code
+            calibration_start_continuation = continuation_record
+        if (
+            calibration_start_continuation is None
+            and initial_verification.stage in (
+                AlignmentStage.REJECTED,
+                AlignmentStage.SAFE_STOP,
+            )
+        ):
+            return _refusal(
+                target=target,
+                decision=initial_verification.stage,
+                reason="initial verification: "
+                + ", ".join(initial_verification.reasons),
+                out_dir=out_dir,
+                base=base,
+                exit_code=3
+                if initial_verification.stage == AlignmentStage.SAFE_STOP
+                else 2,
+                entry_authorization_id=authorization.entry_authorization_id,
+            )
+        calibration_executed = False
+        acquisition = None
+        post_calibration_error = None
+        calibration_evidence_for_entry = None
+        calibration_meta_for_entry = None
+        if calibration_start_continuation is not None:
+            acquisition = (
+                calibration_start_continuation.get("acquisition") or {}
+            )
+            calibration_executed = bool(
+                calibration_start_continuation.get("calibration_executed")
+            )
+            post_calibration_error = calibration_start_continuation.get(
+                "post_error"
+            )
+            post_state = calibration_start_continuation.get("post_state")
+            post_measurement = calibration_start_continuation.get(
+                "post_measurement"
+            )
+            post_samples = (
+                calibration_start_continuation.get("post_samples") or []
+            )
+            post_verification = calibration_start_continuation.get(
+                "post_verification"
+            )
+            if (
+                not isinstance(post_state, Mapping)
+                or post_measurement is None
+                or post_verification is None
+            ):
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason="post_calibration_continuation_state_missing",
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=authorization.entry_authorization_id,
+                )
+            acquisition_evidence = (
+                acquisition.get("evidence")
+                if isinstance(acquisition, Mapping)
+                else None
+            )
+            acquisition_meta = (
+                acquisition.get("meta")
+                if isinstance(acquisition, Mapping)
+                else None
+            )
+            if not (
+                acquisition_evidence is not None
+                and isinstance(acquisition_meta, Mapping)
+                and acquisition_meta.get("population_scope")
+                == "calibration_only"
+            ):
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason="calibration_start_pose_evidence_unavailable",
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=authorization.entry_authorization_id,
+                )
+            calibration_evidence_for_entry = acquisition_evidence
+            calibration_meta_for_entry = acquisition_meta
+            base["pre_calibration_initial_state"] = initial_state
+            base["pre_calibration_initial_measurement"] = (
+                initial_measurement.to_metadata()
+            )
+            base["pre_calibration_initial_verification"] = (
+                initial_verification.to_metadata()
+            )
+            initial_state = dict(post_state)
+            initial_measurement = post_measurement
+            initial_samples = post_samples
+            initial_verification = post_verification
+            base["post_calibration_state"] = initial_state
+            base["post_calibration_measurement"] = (
+                initial_measurement.to_metadata()
+            )
+            base["post_calibration_verification"] = (
+                initial_verification.to_metadata()
+            )
+            base["initial_state"] = initial_state
+            base["initial_stability_samples"] = initial_samples
+            base["initial_measurement"] = initial_measurement.to_metadata()
+            base["initial_verification"] = initial_verification.to_metadata()
+            base["calibration_executed"] = bool(calibration_executed)
+            all_trace_poses = [
+                (
+                    initial_state["x"],
+                    initial_state["y"],
+                    initial_state["yaw_rad"],
+                )
+            ]
+            _write_json(
+                out_dir / "alignment_state_initial.json",
+                {
+                    "state": initial_state,
+                    "stability_samples": initial_samples,
+                    "measurement": initial_measurement.to_metadata(),
+                    "verification": initial_verification.to_metadata(),
+                    "post_calibration_refresh": True,
+                    "source": "fresh_carla_read_after_calibration",
+                },
+            )
+            if initial_verification.stage in (
+                AlignmentStage.REJECTED,
+                AlignmentStage.SAFE_STOP,
+            ):
+                return _refusal(
+                    target=target,
+                    decision=initial_verification.stage,
+                    reason="post-calibration verification: "
+                    + ", ".join(initial_verification.reasons),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=(
+                        3
+                        if initial_verification.stage
+                        == AlignmentStage.SAFE_STOP
+                        else 2
+                    ),
+                    entry_authorization_id=authorization.entry_authorization_id,
+                )
+        initial_probe_evidence = None
+        initial_probe_meta = {
+            "source": "unavailable",
+            "error": "calibration_start_pose_continuation",
         }
+        initial_probe_validity = None
+        if calibration_start_continuation is None:
+            initial_probe_evidence, initial_probe_meta = _fresh_steering_evidence(
+                out_dir=out_dir,
+                session=session,
+                ego=ego,
+                bridge=provided_bridge,
+            )
+            if initial_probe_evidence is not None:
+                initial_probe_validity = evaluate_steering_evidence_validity(
+                    initial_probe_evidence,
+                    mode=EVIDENCE_MODE_LIVE,
+                    expectation=_entry_expectation(session, ego),
+                )
+        base["steering_evidence_initial_probe"] = {
+            "evidence": initial_probe_meta,
+            "validity": (
+                None
+                if initial_probe_validity is None
+                else initial_probe_validity.to_metadata()
+            ),
+        }
+        if simulation_motion:
+            base["steering_calibration"] = {
+                "schema": "vln.carla.steering_evidence_acquisition.v1",
+                "status": "SKIPPED_SIMULATION_DEVELOPMENT",
+                "skipped": True,
+                "ok": True,
+                "calibration_executed": False,
+                "experiment_id": None,
+                "reasons": [
+                    "simulation_development_calibration_not_created"
+                ],
+                "runtime_mode": "simulation_development",
+                "simulation_development": True,
+                "production_evidence_allowed": False,
+            }
+            _write_json(
+                out_dir / "steering_calibration.json",
+                base["steering_calibration"],
+            )
+        if (
+            calibration_start_continuation is None
+            and not simulation_motion
+            and initial_verification.completed
+            and (
+                bool(args.stop_after_calibration)
+                or not (
+                    initial_probe_validity is not None
+                    and getattr(initial_probe_validity, "live_eligible", False)
+                )
+            )
+        ):
+            _ensure_kernel_runtime()
+            calibration_handler = make_alignment_handler(
+                session=session, ego=ego, out_dir=out_dir
+            )
+            try:
+                acquisition = _ensure_steering_evidence_for_entry(
+                    session=session,
+                    ego=ego,
+                    target=target,
+                    out_dir=out_dir,
+                    host_client=host_client,
+                    bridge=bridge,
+                    alignment_handler=calibration_handler,
+                    collision_events=collision_events,
+                    authorization=authorization,
+                    operator_abort=calibration_operator_abort,
+                    existing_evidence=initial_probe_evidence,
+                    existing_meta=initial_probe_meta,
+                    existing_validity=initial_probe_validity,
+                    evidence_was_probed=True,
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                acquisition = {
+                    "ok": False,
+                    "skipped": False,
+                    "record": {
+                        "schema": "vln.carla.steering_evidence_acquisition.v1",
+                        "status": "SAFE_STOP",
+                        "reasons": [
+                            "calibration_acquisition_exception:"
+                            f"{type(error).__name__}:{error}"
+                        ],
+                    },
+                }
+            base["steering_calibration"] = acquisition.get("record")
+            _write_json(
+                out_dir / "steering_calibration.json",
+                acquisition.get("record") or {},
+            )
+            if not acquisition.get("ok"):
+                calibration_reasons = list(
+                    (acquisition.get("record") or {}).get("reasons") or ()
+                )
+                failure_execution = (
+                    acquisition.get("record") or {}
+                ).get("execution")
+                try:
+                    failure_state = _calibration_failure_state_record(
+                        session=session,
+                        ego=ego,
+                        target=target,
+                        execution=failure_execution,
+                        bridge=bridge,
+                    )
+                except Exception as error:  # noqa: BLE001 - fail closed
+                    failure_state = {
+                        "schema": "vln.carla.post_calibration_failure_state.v1",
+                        "attempted": True,
+                        "ok": False,
+                        "stop_verified": False,
+                        "state": None,
+                        "measurement": None,
+                        "state_unavailable": True,
+                        "error": (
+                            "failure_state_record_exception:"
+                            f"{type(error).__name__}:{error}"
+                        ),
+                        "unresolved": True,
+                    }
+                base["post_calibration_failure_state"] = failure_state
+                if isinstance(failure_state.get("state"), Mapping):
+                    base["post_calibration_failure_state_pose"] = {
+                        "x": failure_state["state"].get("x"),
+                        "y": failure_state["state"].get("y"),
+                        "yaw_rad": failure_state["state"].get("yaw_rad"),
+                        "speed": failure_state["state"].get("speed"),
+                    }
+                failure_suffix = ""
+                if failure_state.get("attempted"):
+                    failure_suffix = (
+                        "; post_failure_state_ok="
+                        f"{failure_state.get('ok')}"
+                        "; stop_verified="
+                        f"{failure_state.get('stop_verified')}"
+                        "; state_unavailable="
+                        f"{failure_state.get('state_unavailable')}"
+                    )
+                    if failure_state.get("unresolved"):
+                        failure_suffix += "; unresolved=true"
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason=(
+                        "steering_calibration_evidence_unavailable:"
+                        + (
+                            ", ".join(str(item) for item in calibration_reasons)
+                            if calibration_reasons
+                            else "unknown"
+                        )
+                        + failure_suffix
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=authorization.entry_authorization_id,
+                )
+            # Restore the production Alignment handler for subsequent rounds;
+            # the calibration permit handler was the same production driver.
+            bridge.set_handler(_handle_kernel_execution)
+            calibration_executed = not bool(acquisition.get("skipped"))
+            acquisition_evidence = acquisition.get("evidence")
+            acquisition_meta = acquisition.get("meta")
+            if (
+                acquisition_evidence is not None
+                and isinstance(acquisition_meta, Mapping)
+                and acquisition_meta.get("population_scope")
+                == "calibration_only"
+            ):
+                calibration_evidence_for_entry = acquisition_evidence
+                calibration_meta_for_entry = acquisition_meta
+            if calibration_executed:
+                # Calibration may have moved the real vehicle.  Never reuse the
+                # pre-calibration pose/measurement/samples/verification: confirm
+                # stop, re-read CARLA, rebuild measurement/samples and
+                # re-evaluate Alignment before any Entry feasibility decision.
+                pre_calibration_state = dict(initial_state)
+                pre_calibration_measurement = initial_measurement.to_metadata()
+                pre_calibration_verification = initial_verification.to_metadata()
+                (
+                    post_measurement,
+                    post_state,
+                    post_samples,
+                    post_error,
+                ) = _post_calibration_alignment_state(
+                    session=session, ego=ego, target=target
+                )
+                post_calibration_error = post_error
+                base["post_calibration_state_refresh"] = {
+                    "source": "fresh_carla_read_after_calibration",
+                    "ok": post_error is None and post_measurement is not None,
+                    "error": post_error,
+                    "state_before": pre_calibration_state,
+                    "measurement_before": pre_calibration_measurement,
+                    "verification_before": pre_calibration_verification,
+                    "state_after": post_state,
+                    "measurement_after": (
+                        None
+                        if post_measurement is None
+                        else post_measurement.to_metadata()
+                    ),
+                }
+                if post_error is not None or post_measurement is None:
+                    return _refusal(
+                        target=target,
+                        decision=AlignmentStage.SAFE_STOP,
+                        reason=(
+                            "post_calibration_state_invalid:"
+                            + str(post_error or "measurement_unavailable")
+                        ),
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=3,
+                        entry_authorization_id=(
+                            authorization.entry_authorization_id
+                        ),
+                    )
+                base["pre_calibration_initial_state"] = pre_calibration_state
+                base["pre_calibration_initial_measurement"] = (
+                    pre_calibration_measurement
+                )
+                base["pre_calibration_initial_verification"] = (
+                    pre_calibration_verification
+                )
+                initial_measurement = post_measurement
+                initial_state = post_state
+                initial_samples = post_samples
+                initial_verification = verify_alignment(
+                    target,
+                    binding=binding,
+                    measurement=initial_measurement,
+                    collision_count=len(collision_events),
+                )
+                base["post_calibration_state"] = initial_state
+                base["post_calibration_measurement"] = (
+                    initial_measurement.to_metadata()
+                )
+                base["post_calibration_verification"] = (
+                    initial_verification.to_metadata()
+                )
+                base["initial_state"] = initial_state
+                base["initial_stability_samples"] = initial_samples
+                base["initial_measurement"] = initial_measurement.to_metadata()
+                base["initial_verification"] = (
+                    initial_verification.to_metadata()
+                )
+                all_trace_poses.append(
+                    (
+                        initial_state["x"],
+                        initial_state["y"],
+                        initial_state["yaw_rad"],
+                    )
+                )
+                _write_json(
+                    out_dir / "alignment_state_initial.json",
+                    {
+                        "state": initial_state,
+                        "stability_samples": initial_samples,
+                        "measurement": initial_measurement.to_metadata(),
+                        "verification": initial_verification.to_metadata(),
+                        "post_calibration_refresh": True,
+                        "source": "fresh_carla_read_after_calibration",
+                    },
+                )
+                if initial_verification.stage in (
+                    AlignmentStage.REJECTED,
+                    AlignmentStage.SAFE_STOP,
+                ):
+                    return _refusal(
+                        target=target,
+                        decision=initial_verification.stage,
+                        reason="post-calibration verification: "
+                        + ", ".join(initial_verification.reasons),
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=(
+                            3
+                            if initial_verification.stage
+                            == AlignmentStage.SAFE_STOP
+                            else 2
+                        ),
+                        entry_authorization_id=(
+                            authorization.entry_authorization_id
+                        ),
+                    )
+
+        if args.stop_after_calibration:
+            terminal_conditions, terminal_reasons = (
+                _calibration_terminal_conditions(
+                    acquisition=acquisition,
+                    post_state=initial_state,
+                    post_measurement=initial_measurement,
+                    post_verification=initial_verification,
+                    post_error=post_calibration_error,
+                    calibration_executed=calibration_executed,
+                    target=target,
+                )
+            )
+            if terminal_reasons:
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason=(
+                        "calibration_terminal_failed: "
+                        + ", ".join(terminal_reasons)
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=(
+                        authorization.entry_authorization_id
+                    ),
+                )
+            persisted_ok, persisted_reasons, persisted = (
+                _persist_calibration_terminal_artifacts(
+                    out_dir=out_dir,
+                    acquisition=acquisition,
+                    post_state=initial_state,
+                    post_measurement=initial_measurement,
+                    post_verification=initial_verification,
+                    terminal_conditions=terminal_conditions,
+                )
+            )
+            if not persisted_ok or persisted is None:
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason=(
+                        "calibration_terminal_persistence_failed: "
+                        + ", ".join(persisted_reasons)
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=(
+                        authorization.entry_authorization_id
+                    ),
+                )
+            base["collision_events"] = list(collision_events)
+            finalized_ok, finalized_reasons = (
+                _finalize_calibration_terminal_result(
+                    base=base,
+                    out_dir=out_dir,
+                    acquisition=acquisition,
+                    terminal_conditions=terminal_conditions,
+                    persisted=persisted,
+                    post_state=initial_state,
+                    post_measurement=initial_measurement,
+                    post_verification=initial_verification,
+                )
+            )
+            if not finalized_ok:
+                base.pop("terminal_state", None)
+                base.pop("calibration_terminal", None)
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason=(
+                        "calibration_terminal_result_failed: "
+                        + ", ".join(finalized_reasons)
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=(
+                        authorization.entry_authorization_id
+                    ),
+                )
+            return 0
+
+        production_reposition_result = None
+        if (
+            calibration_start_continuation is not None
+            and not initial_verification.completed
+        ):
+            _ensure_kernel_runtime()
+            production_reposition_result = (
+                _run_production_reposition_after_calibration(
+                    session=session,
+                    ego=ego,
+                    target=target,
+                    binding=binding,
+                    out_dir=out_dir,
+                    host_client=host_client,
+                    bridge=bridge,
+                    calibration_evidence=calibration_evidence_for_entry,
+                    calibration_meta=calibration_meta_for_entry,
+                    post_calibration_observation=(
+                        calibration_start_continuation.get(
+                            "post_calibration_observation"
+                        )
+                    ),
+                    calibration_start_request=calibration_start_request,
+                    collision_events=collision_events,
+                    operator_abort=calibration_operator_abort,
+                    ensure_kernel_runtime=_ensure_kernel_runtime,
+                    alignment_handler=_handle_kernel_execution,
+                )
+            )
+            base["production_reposition"] = _json_safe_state_record(
+                production_reposition_result["record"]
+            )
+            try:
+                _write_json(
+                    out_dir / "production_reposition.json",
+                    base["production_reposition"],
+                )
+            except Exception as error:  # noqa: BLE001 - report, never hide
+                persistence_error = f"{type(error).__name__}:{error}"
+                base.setdefault("persistence_errors", []).append(
+                    {
+                        "artifact": "production_reposition.json",
+                        "error": persistence_error,
+                    }
+                )
+                print(
+                    "production_reposition aggregate persistence failed: "
+                    + persistence_error,
+                    file=sys.stderr,
+                )
+            if not production_reposition_result.get("ok"):
+                return _refusal(
+                    target=target,
+                    decision=AlignmentStage.SAFE_STOP,
+                    reason=(
+                        "production_reposition_failed: "
+                        + str(production_reposition_result.get("reason"))
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    entry_authorization_id=(
+                        authorization.entry_authorization_id
+                    ),
+                )
+            relocated_target = production_reposition_result.get("target")
+            if relocated_target is not None:
+                target = relocated_target
+                try:
+                    base["alignment_terminal_target"] = target.to_metadata()
+                    base["target"] = target.to_metadata()
+                except Exception:  # noqa: BLE001
+                    pass
+            initial_state = production_reposition_result["state"]
+            initial_measurement = production_reposition_result["measurement"]
+            initial_samples = production_reposition_result["samples"]
+            initial_verification = production_reposition_result[
+                "verification"
+            ]
+            base["post_reposition_state"] = initial_state
+            base["post_reposition_measurement"] = (
+                initial_measurement.to_metadata()
+            )
+            base["post_reposition_verification"] = (
+                initial_verification.to_metadata()
+            )
+            base["initial_state"] = initial_state
+            base["initial_stability_samples"] = initial_samples
+            base["initial_measurement"] = initial_measurement.to_metadata()
+            base["initial_verification"] = (
+                initial_verification.to_metadata()
+            )
+            all_trace_poses.append(
+                (
+                    initial_state["x"],
+                    initial_state["y"],
+                    initial_state["yaw_rad"],
+                )
+            )
+            _write_json(
+                out_dir / "alignment_state_initial.json",
+                {
+                    "state": initial_state,
+                    "stability_samples": initial_samples,
+                    "measurement": initial_measurement.to_metadata(),
+                    "verification": initial_verification.to_metadata(),
+                    "post_reposition_refresh": True,
+                    "source": "fresh_carla_read_after_reposition",
+                },
+            )
+
+        initial_entry_feasibility, initial_evidence_meta = (
+            _evaluate_entry_feasibility_live(
+                target=target,
+                pose=(
+                    initial_state["x"],
+                    initial_state["y"],
+                    initial_state["yaw_rad"],
+                ),
+                out_dir=out_dir,
+                session=session,
+                ego=ego,
+                # The live bridge holds the real pre-Alignment transactions
+                # (path acquisition when the Approach runner was skipped);
+                # without it the initial evidence falls back to files that may
+                # not exist and claims "no sample_records". The bridge created
+                # later in main() is not assigned yet at this point.
+                bridge=bridge if bridge is not None else provided_bridge,
+                precomputed_evidence=calibration_evidence_for_entry,
+                precomputed_meta=calibration_meta_for_entry,
+            )
+        )
+        base["entry_start_feasibility_initial"] = (
+            initial_entry_feasibility.to_metadata()
+        )
+        base["entry_steering_evidence_initial"] = initial_evidence_meta
+        if initial_verification.completed and initial_entry_feasibility.ok:
+            base["status"] = "PASS"
+            base["decision"] = AlignmentStage.COMPLETED
+            base["calibration_executed"] = calibration_executed
+            base["zero_motion_reason"] = (
+                "post-calibration fresh measured pose satisfies every "
+                "pre-defined alignment threshold and the stable-stop check"
+                if calibration_executed
+                else (
+                    "the restored real pose already satisfied every "
+                    "pre-defined alignment threshold and the stable-stop check"
+                )
+            )
+            base["final_state"] = initial_state
+            base["final_measurement"] = initial_measurement.to_metadata()
+            base["final_verification"] = initial_verification.to_metadata()
+            base["collision_events"] = list(collision_events)
+            base["finished_utc"] = _utc_now()
+            _write_json(
+                out_dir / "alignment_state_final.json",
+                {
+                    "state": initial_state,
+                    "measurement": initial_measurement.to_metadata(),
+                    "verification": initial_verification.to_metadata(),
+                    "zero_motion": not calibration_executed,
+                    "calibration_executed": calibration_executed,
+                },
+            )
+            _write_json(out_dir / "result.json", base)
+            return 0
+        if (
+            initial_verification.completed
+            and not initial_entry_feasibility.ok
+            and args.entry_recovery_max_attempts == 0
+        ):
+            return _refusal(
+                target=target,
+                decision=AlignmentStage.SAFE_STOP,
+                reason=(
+                    "Entry start is not feasible and recovery is disabled: "
+                    + ", ".join(initial_entry_feasibility.reasons)
+                ),
+                out_dir=out_dir,
+                base=base,
+                exit_code=3,
+                entry_authorization_id=authorization.entry_authorization_id,
+            )
+
+        _ensure_kernel_runtime()
 
         budget = alignment_budget
         measurement = initial_measurement
         stop_reason = None
+        phase_safety_stop = False
         for round_index in range(1, args.max_rounds + 1):
             if not authorization.is_active(
                 task_id=TASK_ID,
@@ -5554,7 +11860,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 round_records.append(round_record)
                 break
             plan = route.plan
-            preflight = _preflight(session, ego, target, plan)
+            preflight = _preflight(session, ego, target, plan, budget=budget)
             round_record["safety_preflight"] = preflight
             if not preflight["ok"]:
                 stop_reason = "safety_preflight: " + ", ".join(preflight["reasons"])
@@ -5582,7 +11888,9 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 round_index=round_index,
                 baseline_collisions=len(collision_events),
                 collision_events=collision_events,
+                budget=budget,
                 experiment=experiment,
+                operator_abort=calibration_operator_abort,
             )
             base["kernel_executions"] += 1
             round_record["kernel"] = kernel_result["kernel"]
@@ -5635,25 +11943,35 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             all_trace_poses.append(
                 (post_state["x"], post_state["y"], post_state["yaw_rad"])
             )
+            stop_records = [
+                item
+                for item in execution.get("records", []) or []
+                if isinstance(item, Mapping)
+                and item.get("record_kind") == "dynamic_safety_stop"
+            ]
+            if stop_records:
+                round_record["dynamic_safety_stop_records"] = stop_records
             for record in execution.get("records", []) or []:
-                all_trace_poses.append(
-                    (
-                        float(record["x"]),
-                        float(record["y"]),
-                        math.radians(float(record["yaw_deg"])),
-                    )
-                )
+                all_trace_poses.append(_execution_record_trace_pose(record))
             improved, improvement_reasons = alignment_round_improved(
                 target,
                 phase=plan.phase,
                 before=before_round_measurement,
                 after=post_measurement,
             )
+            post_terminal_violations = measurement_terminal_violations(
+                target, post_measurement
+            )
             round_record["improvement"] = {
                 "ok": improved,
                 "reasons": list(improvement_reasons),
                 "before": before_round_measurement.to_metadata(),
                 "after": post_measurement.to_metadata(),
+            }
+            round_record["terminal_feasibility"] = {
+                "ok": not post_terminal_violations,
+                "reasons": list(post_terminal_violations),
+                "measurement_source": "fresh_observed_pose",
             }
             budget = budget.record_round(moved)
             round_record["budget_after"] = budget.to_metadata()
@@ -5662,6 +11980,83 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 out_dir / "alignment_rounds.json",
                 {"rounds": round_records},
             )
+            if execution.get("safety_stop") is True:
+                phase_safety_stop = True
+                stop_reason = "phase_safety_stop:" + str(
+                    execution.get("stop_reason") or "unknown"
+                )
+                break
+            if post_terminal_violations:
+                if (
+                    getattr(plan, "intermediate", False)
+                    and post_verification.stage
+                    not in (
+                        AlignmentStage.REJECTED,
+                        AlignmentStage.SAFE_STOP,
+                    )
+                ):
+                    # Intermediate waypoint: continue only if a concrete next
+                    # phase planned from the fresh observed pose revalidates
+                    # terminal convergence and production preflight.
+                    continuation_reasons: list[str] = []
+                    if round_index >= args.max_rounds:
+                        continuation_reasons.append("round_limit")
+                    elif not budget.can_start_round:
+                        continuation_reasons.append("budget_exhausted")
+                    else:
+                        next_route = plan_alignment_restage_round(
+                            target,
+                            post_measurement,
+                            budget=budget,
+                            round_index=round_index + 1,
+                            region_margin_m=args.region_margin_m,
+                            max_lateral_worsening_m=args.max_lateral_worsening_m,
+                        )
+                        if not next_route.ok:
+                            continuation_reasons.append(
+                                f"route_{next_route.status}:{next_route.reason}"
+                            )
+                        else:
+                            continuation_reasons.extend(
+                                plan_endpoint_admission_violations(
+                                    target,
+                                    next_route.plan,
+                                    budget=budget,
+                                )
+                            )
+                            if not continuation_reasons:
+                                next_preflight = _preflight(
+                                    session,
+                                    ego,
+                                    target,
+                                    next_route.plan,
+                                    budget=budget,
+                                )
+                                if not next_preflight["ok"]:
+                                    continuation_reasons.extend(
+                                        str(item)
+                                        for item in next_preflight["reasons"]
+                                    )
+                            round_record["intermediate_continuation"] = {
+                                "fresh_observed_pose": True,
+                                "next_route": next_route.to_metadata(),
+                                "reasons": list(continuation_reasons),
+                            }
+                    if continuation_reasons:
+                        stop_reason = (
+                            "post_phase_outside_terminal_tolerance: "
+                            + "; ".join(post_terminal_violations)
+                            + "; no_validated_continuation: "
+                            + "; ".join(continuation_reasons)
+                        )
+                        break
+                    measurement = post_measurement
+                    continue
+                stop_reason = (
+                    "post_phase_outside_terminal_tolerance: "
+                    + "; ".join(post_terminal_violations)
+                )
+                break
             if not improved:
                 stop_reason = "phase_did_not_improve: " + ", ".join(
                     improvement_reasons
@@ -5698,8 +12093,23 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             session=session,
             ego=ego,
             bridge=bridge,
+            precomputed_evidence=calibration_evidence_for_entry,
+            precomputed_meta=calibration_meta_for_entry,
         )
         base["entry_steering_evidence"] = final_evidence_meta
+        initial_entry_feasibility_meta = entry_feasibility.to_metadata()
+        initial_rejection_reasons = [
+            str(item) for item in (entry_feasibility.reasons or ())
+        ]
+        base["initial_entry_feasibility"] = initial_entry_feasibility_meta
+        base["initial_rejection_reasons"] = list(initial_rejection_reasons)
+        try:
+            _write_json(
+                out_dir / "initial_entry_feasibility.json",
+                initial_entry_feasibility_meta,
+            )
+        except Exception:  # noqa: BLE001 - evidence must not change flow
+            pass
         recovery_result = None
         recovery_trace_poses: list[tuple[float, float, float]] | None = None
         if final_verification.completed and not entry_feasibility.ok:
@@ -5727,11 +12137,123 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                     longitudinal_offsets=ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M,
                     heading_offsets_deg=ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG,
                     max_poses=105,
+                    operator_abort=calibration_operator_abort,
+                    stop_after_calibration=bool(args.stop_after_calibration),
+                    initial_entry_feasibility=(
+                        initial_entry_feasibility_meta
+                    ),
+                    initial_rejection_reasons=initial_rejection_reasons,
+                    forward_only_staging=bool(simulation_motion),
                 )
+                _merge_recovery_reporting_fields(
+                    base=base,
+                    recovery_result=recovery_result,
+                    initial_entry_feasibility=(
+                        initial_entry_feasibility_meta
+                    ),
+                    initial_rejection_reasons=initial_rejection_reasons,
+                )
+                recovery_calibration_record = (
+                    recovery_result.get("record") or {}
+                ).get("steering_calibration")
+                if recovery_calibration_record and not base.get(
+                    "steering_calibration"
+                ):
+                    base["steering_calibration"] = (
+                        recovery_calibration_record
+                    )
+                    if recovery_calibration_record.get(
+                        "calibration_executed"
+                    ) is True:
+                        base["calibration_executed"] = True
+                if (
+                    recovery_result.get("terminal_state")
+                    == "CALIBRATION_TERMINAL_FAILED"
+                ):
+                    base["entry_recovery"] = recovery_result["record"]
+                    base["reposition"] = recovery_result["record"]
+                    return _refusal(
+                        target=target,
+                        decision=AlignmentStage.SAFE_STOP,
+                        reason=str(
+                            recovery_result.get("reason")
+                            or "calibration_terminal_failed"
+                        ),
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=3,
+                        entry_authorization_id=(
+                            authorization.entry_authorization_id
+                        ),
+                    )
+                if (
+                    recovery_result.get("terminal_state")
+                    == "CALIBRATION_COMPLETE"
+                ):
+                    base["entry_recovery"] = recovery_result["record"]
+                    base["reposition"] = recovery_result["record"]
+                    base["steering_calibration"] = (
+                        recovery_result.get("steering_calibration")
+                        or base.get("steering_calibration")
+                    )
+                    base["collision_events"] = list(collision_events)
+                    finalized_ok, finalized_reasons = (
+                        _finalize_calibration_terminal_result(
+                            base=base,
+                            out_dir=out_dir,
+                            acquisition=recovery_result.get("acquisition"),
+                            terminal_conditions=recovery_result.get(
+                                "terminal_conditions"
+                            )
+                            or {},
+                            persisted=recovery_result.get("persisted") or {},
+                            post_state=recovery_result.get("state"),
+                            post_measurement=recovery_result.get(
+                                "measurement"
+                            ),
+                            post_verification=recovery_result.get(
+                                "post_verification"
+                            ),
+                        )
+                    )
+                    if not finalized_ok:
+                        base.pop("terminal_state", None)
+                        base.pop("calibration_terminal", None)
+                        return _refusal(
+                            target=target,
+                            decision=AlignmentStage.SAFE_STOP,
+                            reason=(
+                                "calibration_terminal_result_failed: "
+                                + ", ".join(finalized_reasons)
+                            ),
+                            out_dir=out_dir,
+                            base=base,
+                            exit_code=3,
+                            entry_authorization_id=(
+                                authorization.entry_authorization_id
+                            ),
+                        )
+                    return 0
                 base["entry_recovery"] = recovery_result["record"]
                 base["reposition"] = recovery_result["record"]
                 target = recovery_result.get("target", target)
                 base["relocated_alignment_target"] = target.to_metadata()
+                if (
+                    recovery_result.get("measurement") is None
+                    or not isinstance(recovery_result.get("state"), Mapping)
+                ):
+                    base["recovery_result"] = recovery_result.get("record")
+                    return _refusal(
+                        target=target,
+                        decision=AlignmentStage.SAFE_STOP,
+                        reason="recovery_post_calibration_state_unavailable",
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=3,
+                        entry_authorization_id=(
+                            authorization.entry_authorization_id
+                        ),
+                    )
                 final_measurement = recovery_result["measurement"]
                 final_state = recovery_result["state"]
                 final_samples = recovery_result["samples"]
@@ -5739,18 +12261,52 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 if recovery_result.get("entry_final") is not None:
                     entry_feasibility = recovery_result["entry_final"]
                 else:
-                    entry_feasibility, _ = _evaluate_entry_feasibility_live(
-                        target=target,
-                        pose=(
-                            final_state["x"],
-                            final_state["y"],
-                            final_state["yaw_rad"],
-                        ),
-                        out_dir=out_dir,
-                        session=session,
-                        ego=ego,
-                        bridge=bridge,
+                    recovery_record = recovery_result.get("record") or {}
+                    recovery_reason = str(
+                        recovery_record.get("reason")
+                        or recovery_result.get("reason")
+                        or ""
                     )
+                    deadline_aborted = _recovery_result_deadline_aborted(
+                        recovery_result
+                    )
+                    if deadline_aborted:
+                        # Deadline abort must not start a second unguarded
+                        # Entry feasibility/search pass. Fail closed with the
+                        # recovery abort reason and no fresh search.
+                        entry_feasibility = EntryStartFeasibility(
+                            ok=False,
+                            reasons=(
+                                recovery_reason
+                                or "telemetry_evidence_expired_during_recovery_search",
+                            ),
+                            required_steer_deg=None,
+                            max_steer_deg=None,
+                            route_length_m=None,
+                            min_obstacle_clearance_m=None,
+                            terminal_footprint_inside_bay=None,
+                            execution_ready=False,
+                            evidence_status="EXPIRED",
+                            evidence_provenance={
+                                "deadline_aborted": True,
+                                "recovery_reason": recovery_reason,
+                            },
+                        )
+                    else:
+                        entry_feasibility, _ = _evaluate_entry_feasibility_live(
+                            target=target,
+                            pose=(
+                                final_state["x"],
+                                final_state["y"],
+                                final_state["yaw_rad"],
+                            ),
+                            out_dir=out_dir,
+                            session=session,
+                            ego=ego,
+                            bridge=bridge,
+                            precomputed_evidence=calibration_evidence_for_entry,
+                            precomputed_meta=calibration_meta_for_entry,
+                        )
                 final_verification = verify_alignment(
                     target,
                     binding=binding,
@@ -5761,6 +12317,13 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                     stop_reason = (
                         "entry_feasibility_unrecovered: "
                         + str(recovery_result["reason"])
+                        + "; recovery_initial_reasons: "
+                        + ", ".join(
+                            str(item)
+                            for item in (
+                                base.get("initial_rejection_reasons") or ()
+                            )[:8]
+                        )
                     )
             else:
                 stop_reason = (
@@ -5804,6 +12367,7 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         base["final_measurement"] = final_measurement.to_metadata()
         base["final_verification"] = final_verification.to_metadata()
         base["entry_start_feasibility"] = entry_feasibility.to_metadata()
+        base["final_entry_feasibility"] = entry_feasibility.to_metadata()
         base["overall_improvement"] = {
             "ok": overall_ok,
             "reasons": list(overall_reasons),
@@ -5902,10 +12466,15 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             ),
             stable=final_measurement.stability.stable,
         )
-        base["status"] = "PASS" if success else "PARTIAL"
+        base["status"] = (
+            "PASS"
+            if success
+            else ("SAFE_STOP" if phase_safety_stop else "PARTIAL")
+        )
         base["decision"] = (
             AlignmentStage.SAFE_STOP
-            if not entry_gate_ok
+            if phase_safety_stop
+            or not entry_gate_ok
             or (recovery_result is not None and not recovery_result["ok"])
             else final_verification.stage
         )
@@ -5986,6 +12555,15 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             if initial_measurement is not None:
                 base["final_measurement"] = initial_measurement.to_metadata()
             base["collision_events"] = list(collision_events)
+        except Exception:
+            pass
+        try:
+            revoked = revoke_alignment_authorization(authorization, base["error"])
+            base["alignment_authorization"] = revoked.to_metadata()
+            _write_json(
+                out_dir / "alignment_authorization.json",
+                revoked.to_metadata(),
+            )
         except Exception:
             pass
         _write_json(out_dir / "result.json", base)

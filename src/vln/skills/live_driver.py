@@ -28,6 +28,12 @@ from vln.carla.scene_derived_planning import (
     SceneDerivedParkingPlan,
 )
 
+from .continuous_task_execution import (
+    ContinuousTaskResult,
+    RecoveryOutcome,
+    StageFailureReport,
+    run_continuous_task,
+)
 from .live_pipeline import (
     EventSink,
     LivePipelineResult,
@@ -37,11 +43,15 @@ from .live_pipeline import (
 from .kernel_dispatch import KernelSessionLink
 from .registry import SkillRegistry
 from .requirement_extraction import PlannerRequirementEvidence
+from .task_continuation import ContinuationDecision
 
 __all__ = [
     "LiveDriverAdapters",
+    "LiveDriverContinuousResult",
+    "LiveDriverRecovery",
     "LiveDriverResult",
     "LiveDriverScene",
+    "run_continuous_live_driver",
     "run_live_driver",
 ]
 
@@ -66,6 +76,7 @@ class LiveDriverScene:
     joint_candidate: Optional[Mapping[str, Any]] = None
     reobserve_request: Optional[Mapping[str, Any]] = None
     planner_evidence: Optional[PlannerRequirementEvidence] = None
+    wp2_r2_planning: Mapping[str, Any] = field(default_factory=dict)
     #: Optional execution-time revision source. The live front half performs
     #: binding/approach writes, which advance the Kernel context revision; the
     #: requirement evidence must carry the revision that is fresh *after* those
@@ -87,6 +98,8 @@ class LiveDriverScene:
             self.observation_revision_source
         ):
             raise TypeError("observation_revision_source must be callable")
+        if not isinstance(self.wp2_r2_planning, Mapping):
+            raise TypeError("wp2_r2_planning must be a mapping")
 
 
 @dataclass(frozen=True)
@@ -130,44 +143,69 @@ class LiveDriverResult:
     evidence: Mapping[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class LiveDriverRecovery:
+    """Recovery-branch capabilities for the continuous task loop.
+
+    All handlers are optional; a missing handler makes the loop defer the
+    task for that branch instead of fabricating a recovery. Each returns a
+    :class:`~vln.skills.continuous_task_execution.RecoveryOutcome`:
+
+    - ``reobserve(failure, decision)`` must acquire fresh evidence and report
+      the new observation revision;
+    - ``replan(failure, decision, excluded_candidate_ids)`` must re-run the
+      existing candidate generation/planning and return a fresh scene plan;
+    - ``recovery(failure, decision)`` runs the existing recovery skill (it
+      must confirm the measured vehicle pose itself);
+    - ``wait(failure, decision)`` is a bounded wait with the vehicle stopped.
+    """
+
+    reobserve: Optional[
+        Callable[[StageFailureReport, ContinuationDecision], RecoveryOutcome]
+    ] = None
+    replan: Optional[Callable[..., RecoveryOutcome]] = None
+    recovery: Optional[
+        Callable[[StageFailureReport, ContinuationDecision], RecoveryOutcome]
+    ] = None
+    wait: Optional[
+        Callable[[StageFailureReport, ContinuationDecision], RecoveryOutcome]
+    ] = None
+
+    def __post_init__(self) -> None:
+        for name in ("reobserve", "replan", "recovery", "wait"):
+            value = getattr(self, name)
+            if value is not None and not callable(value):
+                raise TypeError(f"{name} must be callable or None")
+
+
+@dataclass(frozen=True)
+class LiveDriverContinuousResult:
+    """The continuous task loop outcome plus live-half evidence.
+
+    ``pipeline`` is the last executed pass's result (``None`` only if the
+    loop failed before any pass completed); ``task`` is the loop-level
+    outcome whose ``parking_completed`` still comes only from the completion
+    gate.
+    """
+
+    task: ContinuousTaskResult
+    pipeline: Optional[LivePipelineResult]
+    evidence: Mapping[str, Any] = field(default_factory=dict)
+
+
 def _blocked_plan(plan: SceneDerivedParkingPlan, reason: str) -> SceneDerivedParkingPlan:
     reasons = tuple(dict.fromkeys((reason, *plan.reasons)))
     return replace(plan, status=STATUS_BLOCKED, reasons=reasons)
 
 
-def run_live_driver(
+def _front_half(
     instruction: str,
-    *,
     adapters: LiveDriverAdapters,
-    registry: SkillRegistry,
-    link: KernelSessionLink,
-    runner: Any,
-) -> LiveDriverResult:
-    """Run one live instruction through the production pipeline.
-
-    ``adapters`` is the CARLA-bound half; this function never touches CARLA.
-    The returned evidence names every live-half artifact (binding, approach
-    plan, blocked reason) that the caller archives in the Episode.
-    """
-
-    if not isinstance(adapters, LiveDriverAdapters):
-        raise TypeError("adapters must be LiveDriverAdapters")
-    if not isinstance(registry, SkillRegistry):
-        raise TypeError("registry must be a SkillRegistry")
-    if not isinstance(link, KernelSessionLink):
-        raise TypeError("link must be a KernelSessionLink")
+    evidence: dict[str, Any],
+):
+    """Build the injected ``plan_scene`` front half shared by both entries."""
 
     scene = adapters.scene
-    evidence: dict[str, Any] = {
-        "schema": "vln.skill.live_driver.v1",
-        "scene_id": scene.scene_id,
-        "observation_revision": scene.observation_revision,
-        "plan_status": scene.plan.status,
-        "plan": scene.plan.to_metadata(),
-        "binding": None,
-        "approach_plan": None,
-        "blocked_reason": None,
-    }
 
     def _scene(
         plan: SceneDerivedParkingPlan,
@@ -194,6 +232,7 @@ def run_live_driver(
             reobserve_request=scene.reobserve_request,
             observation=scene.observation,
             grounding=scene.grounding,
+            wp2_r2_planning=scene.wp2_r2_planning,
         )
 
     def plan_scene(
@@ -253,6 +292,47 @@ def run_live_driver(
         evidence["upstream"] = {key: dict(value) for key, value in upstream.items()}
         return _scene(scene.plan, upstream)
 
+    return plan_scene
+
+
+def _initial_evidence(scene: LiveDriverScene) -> dict[str, Any]:
+    return {
+        "schema": "vln.skill.live_driver.v1",
+        "scene_id": scene.scene_id,
+        "observation_revision": scene.observation_revision,
+        "plan_status": scene.plan.status,
+        "plan": scene.plan.to_metadata(),
+        "binding": None,
+        "approach_plan": None,
+        "blocked_reason": None,
+    }
+
+
+def run_live_driver(
+    instruction: str,
+    *,
+    adapters: LiveDriverAdapters,
+    registry: SkillRegistry,
+    link: KernelSessionLink,
+    runner: Any,
+) -> LiveDriverResult:
+    """Run one live instruction through the production pipeline.
+
+    ``adapters`` is the CARLA-bound half; this function never touches CARLA.
+    The returned evidence names every live-half artifact (binding, approach
+    plan, blocked reason) that the caller archives in the Episode.
+    """
+
+    if not isinstance(adapters, LiveDriverAdapters):
+        raise TypeError("adapters must be LiveDriverAdapters")
+    if not isinstance(registry, SkillRegistry):
+        raise TypeError("registry must be a SkillRegistry")
+    if not isinstance(link, KernelSessionLink):
+        raise TypeError("link must be a KernelSessionLink")
+
+    evidence = _initial_evidence(adapters.scene)
+    plan_scene = _front_half(instruction, adapters, evidence)
+
     result = run_live_pipeline(
         instruction,
         understand_task=adapters.understand_task,
@@ -271,3 +351,79 @@ def run_live_driver(
     evidence["pipeline_status"] = result.status
     evidence["parking_completed"] = result.parking_completed
     return LiveDriverResult(pipeline=result, evidence=evidence)
+
+
+def run_continuous_live_driver(
+    instruction: str,
+    *,
+    adapters: LiveDriverAdapters,
+    registry: SkillRegistry,
+    link: KernelSessionLink,
+    runner: Any,
+    recovery_adapters: Optional[LiveDriverRecovery] = None,
+    max_attempts: int = 4,
+    initial_task_state: Optional[str] = None,
+    resume_prior_state: Any = None,
+) -> LiveDriverContinuousResult:
+    """Run the live instruction as one continuous in-process task loop.
+
+    Same adapters and the same real production execution path as
+    :func:`run_live_driver`; the single pass is replaced by the bounded
+    continuous loop of
+    :func:`vln.skills.continuous_task_execution.run_continuous_task`. A
+    recoverable stage failure no longer ends the task: the loop classifies it
+    with the production task-continuation controller, runs the matching
+    recovery-branch capability from ``recovery_adapters`` and re-enters the
+    pipeline preserving completed stages through the runtime ``prior_state``.
+    Without recovery adapters the loop degenerates to one pass that defers
+    recoverable failures instead of silently terminating them.
+    """
+
+    if not isinstance(adapters, LiveDriverAdapters):
+        raise TypeError("adapters must be LiveDriverAdapters")
+    if not isinstance(registry, SkillRegistry):
+        raise TypeError("registry must be a SkillRegistry")
+    if not isinstance(link, KernelSessionLink):
+        raise TypeError("link must be a KernelSessionLink")
+    if recovery_adapters is not None and not isinstance(
+        recovery_adapters, LiveDriverRecovery
+    ):
+        raise TypeError("recovery_adapters must be a LiveDriverRecovery")
+
+    recovery_adapters = recovery_adapters or LiveDriverRecovery()
+    evidence = _initial_evidence(adapters.scene)
+    plan_scene = _front_half(instruction, adapters, evidence)
+
+    task_result = run_continuous_task(
+        instruction,
+        understand_task=adapters.understand_task,
+        plan_scene=plan_scene,
+        registry=registry,
+        link=link,
+        runner=runner,
+        after_approach=adapters.after_approach,
+        final_verify=adapters.final_verify,
+        completion_gate=adapters.completion_gate,
+        reobserve=recovery_adapters.reobserve,
+        replan=recovery_adapters.replan,
+        recovery=recovery_adapters.recovery,
+        wait=recovery_adapters.wait,
+        events=adapters.events,
+        task_id=adapters.task_id,
+        initial_task_state=initial_task_state,
+        resume_prior_state=resume_prior_state,
+        require_refinement=adapters.require_refinement,
+        max_attempts=max_attempts,
+    )
+    evidence["pipeline_status"] = (
+        None
+        if task_result.last_pipeline is None
+        else task_result.last_pipeline.status
+    )
+    evidence["parking_completed"] = task_result.parking_completed
+    evidence["continuous_task"] = task_result.to_metadata()
+    return LiveDriverContinuousResult(
+        task=task_result,
+        pipeline=task_result.last_pipeline,
+        evidence=evidence,
+    )

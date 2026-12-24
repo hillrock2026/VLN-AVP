@@ -588,6 +588,8 @@ class StepDecision:
     step_travelled_m: float
     done: bool
     done_reason: Optional[str]
+    step_max_distance_m: Optional[float] = None
+    step_remaining_distance_m: Optional[float] = None
 
     def to_metadata(self) -> dict:
         return {
@@ -597,6 +599,16 @@ class StepDecision:
             "speed_cap_mps": self.speed_cap_mps,
             "step_elapsed_s": round(self.step_elapsed_s, 6),
             "step_travelled_m": round(self.step_travelled_m, 6),
+            "step_max_distance_m": (
+                None
+                if self.step_max_distance_m is None
+                else round(self.step_max_distance_m, 6)
+            ),
+            "step_remaining_distance_m": (
+                None
+                if self.step_remaining_distance_m is None
+                else round(self.step_remaining_distance_m, 6)
+            ),
             "done": self.done,
             "done_reason": self.done_reason,
         }
@@ -709,6 +721,7 @@ class SteeringExperimentRuntime:
                 step_elapsed < float(step.max_sim_seconds)
                 and step_travelled < float(step.max_distance_m)
             ):
+                step_max_distance = float(step.max_distance_m)
                 return StepDecision(
                     self._step_index,
                     step.step_id,
@@ -718,6 +731,10 @@ class SteeringExperimentRuntime:
                     step_travelled,
                     False,
                     None,
+                    step_max_distance_m=step_max_distance,
+                    step_remaining_distance_m=max(
+                        0.0, step_max_distance - step_travelled
+                    ),
                 )
             self._step_index += 1
             self._step_start_elapsed_s = elapsed

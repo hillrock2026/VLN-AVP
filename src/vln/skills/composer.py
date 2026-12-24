@@ -1400,6 +1400,54 @@ class SkillComposer:
                 for node in nodes
             ]
 
+        entry_binding = planning.entry_candidate_binding
+        if entry_binding is not None:
+            binding_metadata = entry_binding.to_metadata()
+            entry_binding_nodes = {
+                "enter_bay",
+                "verify_entry",
+                "refine_pose",
+            }
+            updated_nodes = []
+            for node in nodes:
+                node_metadata = dict(node.metadata)
+                if (
+                    node.node_id in entry_binding_nodes
+                    or node.skill_id == "vln.motion.entry"
+                ):
+                    node_metadata.update(
+                        {
+                            "entry_candidate_binding": binding_metadata,
+                            "entry_candidate_binding_id": (
+                                entry_binding.binding_id
+                            ),
+                            "entry_candidate_binding_feasibility_state": (
+                                entry_binding.feasibility_state
+                            ),
+                        }
+                    )
+                node_inputs = node.inputs
+                contract = registry.try_get(node.skill_id)
+                if (
+                    contract is not None
+                    and contract.input_port("entry_candidate_binding") is not None
+                    and node.binding("entry_candidate_binding") is None
+                ):
+                    node_inputs = (
+                        *node_inputs,
+                        InputBinding.literal(
+                            "entry_candidate_binding", binding_metadata
+                        ),
+                    )
+                updated_nodes.append(
+                    replace(
+                        node,
+                        metadata=node_metadata,
+                        inputs=node_inputs,
+                    )
+                )
+            nodes = updated_nodes
+
         # -- graph ------------------------------------------------------
         node_ids = tuple(node.node_id for node in nodes)
         depended_on = {dependency for node in nodes for dependency in node.depends_on}
@@ -1559,6 +1607,28 @@ class SkillComposer:
                     if planning.candidate_contract is None
                     else planning.candidate_contract.to_metadata(
                         include_geometry=False
+                    )
+                ),
+                "entry_candidate_binding_id": (
+                    None
+                    if planning.entry_candidate_binding is None
+                    else planning.entry_candidate_binding.binding_id
+                ),
+                "entry_candidate_id": (
+                    None
+                    if planning.entry_candidate_binding is None
+                    else planning.entry_candidate_binding.candidate_id
+                ),
+                "entry_candidate_feasibility_state": (
+                    None
+                    if planning.entry_candidate_binding is None
+                    else planning.entry_candidate_binding.feasibility_state
+                ),
+                "entry_candidate_execution_ready": (
+                    None
+                    if planning.entry_candidate_binding is None
+                    else bool(
+                        planning.entry_candidate_binding.execution_ready
                     )
                 ),
                 "kernel_authorization_granted": False,

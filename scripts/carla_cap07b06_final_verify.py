@@ -88,6 +88,87 @@ LIVE_PROBE_HEIGHTS = (0.5, 1.0)
 FINAL_COLLISION_ROLE = "vln_cap07b06_collision"
 
 
+class _SimulationCompletionDecision:
+    """Simulation terminal decision: never the production PARKING_COMPLETED."""
+
+    def __init__(
+        self,
+        *,
+        result,
+        inputs,
+        actor_id: int,
+        verification_passed: bool,
+    ) -> None:
+        self.decision = (
+            "SIMULATION_PARKING_COMPLETED"
+            if verification_passed
+            else "SIMULATION_NOT_COMPLETED"
+        )
+        self.parking_completed = False
+        self.simulation_parking_completed = bool(verification_passed)
+        self.task_id = inputs.task_id
+        self.bay_id = inputs.bay_id
+        self.slot_node_id = inputs.slot_node_id
+        self.vehicle_actor_id = actor_id
+        self.verifier_result_sha256 = result.result_sha256
+        self.verification_frame = getattr(result, "verification_frame", None)
+        self.checks = dict(getattr(result, "checks", {}) or {})
+        self.failed_checks = tuple(getattr(result, "failed_checks", ()) or ())
+        self.reasons = (
+            ()
+            if verification_passed
+            else ("simulation_final_verification_failed",)
+        )
+        self.decision_id = "sim-" + hashlib.sha256(
+            json.dumps(
+                {
+                    "verifier_result_sha256": result.result_sha256,
+                    "task_id": inputs.task_id,
+                    "bay_id": inputs.bay_id,
+                    "slot_node_id": inputs.slot_node_id,
+                    "actor_id": actor_id,
+                    "decision": self.decision,
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()[:32]
+        self.task_state = {
+            "task_id": inputs.task_id,
+            "stage": self.decision,
+            "decision": self.decision,
+            "parking_completed": False,
+            "simulation_parking_completed": bool(verification_passed),
+            "production_completion_emitted": False,
+            "runtime_mode": "simulation_development",
+            "vehicle_actor_id": actor_id,
+            "bay_id": inputs.bay_id,
+            "slot_node_id": inputs.slot_node_id,
+        }
+
+    def to_metadata(self) -> dict:
+        return {
+            "schema": "vln.simulation.completion_gate.v1",
+            "runtime_mode": "simulation_development",
+            "simulation_development": True,
+            "production_evidence_allowed": False,
+            "production_completion_emitted": False,
+            "decision": self.decision,
+            "decision_id": self.decision_id,
+            "parking_completed": False,
+            "simulation_parking_completed": self.simulation_parking_completed,
+            "task_id": self.task_id,
+            "bay_id": self.bay_id,
+            "slot_node_id": self.slot_node_id,
+            "vehicle_actor_id": self.vehicle_actor_id,
+            "verifier_result_sha256": self.verifier_result_sha256,
+            "verification_frame": self.verification_frame,
+            "checks": dict(self.checks),
+            "failed_checks": list(self.failed_checks),
+            "reasons": list(self.reasons),
+            "task_state": dict(self.task_state),
+        }
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -462,6 +543,8 @@ def _run_final_verification(
     kwargs: dict,
     refine_outcome: dict,
     out_dir: Path,
+    *,
+    simulation_motion: bool = False,
 ) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -671,34 +754,63 @@ def _run_final_verification(
             failed_checks=list(result.failed_checks),
         )
         verifier_span.set_status("ok" if verification_passed else "error")
-    gate = ParkingCompletionGate(tolerances)
-    request = CompletionRequest(
-        source=CompletionSource.FINAL_PARKING_VERIFIER,
-        verifier_result=result,
-        task_id=inputs.task_id,
-        bay_id=inputs.bay_id,
-        slot_node_id=inputs.slot_node_id,
-        vehicle_actor_id=actor_id,
-        current_frame=vehicle.frame,
-        now=inputs.now,
-    )
-    with span(
-        "verification.completion_gate",
-        metadata={
-            "task_id": request.task_id,
-            "bay_id": request.bay_id,
-            "vehicle_actor_id": request.vehicle_actor_id,
-        },
-    ) as gate_span:
-        decision = gate.submit(request)
-        gate_span.set(
-            decision=decision.decision,
-            parking_completed=decision.parking_completed,
-            failed_checks=list(decision.failed_checks or ()),
+    if simulation_motion:
+        request = None
+        decision = _SimulationCompletionDecision(
+            result=result,
+            inputs=inputs,
+            actor_id=actor_id,
+            verification_passed=bool(verification_passed),
         )
-        gate_span.set_status(
-            "ok" if decision.parking_completed else "error"
+        with span(
+            "verification.simulation_completion_gate",
+            metadata={
+                "task_id": inputs.task_id,
+                "bay_id": inputs.bay_id,
+                "vehicle_actor_id": actor_id,
+                "runtime_mode": "simulation_development",
+            },
+        ) as gate_span:
+            gate_span.set(
+                decision=decision.decision,
+                parking_completed=False,
+                simulation_parking_completed=(
+                    decision.simulation_parking_completed
+                ),
+                failed_checks=list(decision.failed_checks),
+            )
+            gate_span.set_status(
+                "ok" if decision.simulation_parking_completed else "error"
+            )
+    else:
+        gate = ParkingCompletionGate(tolerances)
+        request = CompletionRequest(
+            source=CompletionSource.FINAL_PARKING_VERIFIER,
+            verifier_result=result,
+            task_id=inputs.task_id,
+            bay_id=inputs.bay_id,
+            slot_node_id=inputs.slot_node_id,
+            vehicle_actor_id=actor_id,
+            current_frame=vehicle.frame,
+            now=inputs.now,
         )
+        with span(
+            "verification.completion_gate",
+            metadata={
+                "task_id": request.task_id,
+                "bay_id": request.bay_id,
+                "vehicle_actor_id": request.vehicle_actor_id,
+            },
+        ) as gate_span:
+            decision = gate.submit(request)
+            gate_span.set(
+                decision=decision.decision,
+                parking_completed=decision.parking_completed,
+                failed_checks=list(decision.failed_checks or ()),
+            )
+            gate_span.set_status(
+                "ok" if decision.parking_completed else "error"
+            )
 
     carla_state = {
         "map": session.world.get_map().name,
@@ -811,21 +923,33 @@ def _run_final_verification(
     _write_json(out_dir / "kernel_correlations.json", kernel_correlations)
     _write_json(out_dir / "final_verification_inputs.json", inputs_metadata)
     _write_json(out_dir / "final_verification_result.json", result.to_metadata())
-    _write_json(
-        out_dir / "completion_gate_request.json",
-        {
-            "source": request.source,
-            "task_id": request.task_id,
-            "bay_id": request.bay_id,
-            "slot_node_id": request.slot_node_id,
-            "vehicle_actor_id": request.vehicle_actor_id,
-            "current_frame": request.current_frame,
-            "now": request.now,
-            "has_verifier_result": True,
-            "verifier_result_sha256": result.result_sha256,
-        },
-    )
-    _write_json(out_dir / "completion_gate_decision.json", decision.to_metadata())
+    if simulation_motion:
+        _write_json(
+            out_dir / "simulation_completion_gate.json",
+            {
+                **decision.to_metadata(),
+                "verifier_result_sha256": result.result_sha256,
+            },
+        )
+    else:
+        _write_json(
+            out_dir / "completion_gate_request.json",
+            {
+                "source": request.source,
+                "task_id": request.task_id,
+                "bay_id": request.bay_id,
+                "slot_node_id": request.slot_node_id,
+                "vehicle_actor_id": request.vehicle_actor_id,
+                "current_frame": request.current_frame,
+                "now": request.now,
+                "has_verifier_result": True,
+                "verifier_result_sha256": result.result_sha256,
+            },
+        )
+        _write_json(
+            out_dir / "completion_gate_decision.json",
+            decision.to_metadata(),
+        )
     _write_json(
         out_dir / "task_state.json",
         {
@@ -838,11 +962,29 @@ def _run_final_verification(
             "slot_node_id": decision.slot_node_id,
             "gate_decision_id": decision.decision_id,
             "verifier_result_sha256": decision.verifier_result_sha256,
+            **(
+                {
+                    "simulation_parking_completed": getattr(
+                        decision, "simulation_parking_completed", False
+                    ),
+                    "runtime_mode": "simulation_development",
+                    "production_completion_emitted": False,
+                }
+                if simulation_motion
+                else {}
+            ),
         },
     )
     return {
         "decision": decision.decision,
         "parking_completed": decision.parking_completed,
+        "simulation_parking_completed": bool(
+            getattr(decision, "simulation_parking_completed", False)
+        ),
+        "production_completion_emitted": not simulation_motion,
+        "runtime_mode": (
+            "simulation_development" if simulation_motion else "production_execution"
+        ),
         "final_parking_verified": result.verification_passed,
         "pose_ready": pose_ready,
         "verifier": result.to_metadata(),
@@ -874,8 +1016,14 @@ def _run_final_verification(
             "kernel_correlations.json",
             "final_verification_inputs.json",
             "final_verification_result.json",
-            "completion_gate_request.json",
-            "completion_gate_decision.json",
+            *(
+                ["simulation_completion_gate.json"]
+                if simulation_motion
+                else [
+                    "completion_gate_request.json",
+                    "completion_gate_decision.json",
+                ]
+            ),
             "task_state.json",
         ],
     }

@@ -378,8 +378,18 @@ def test_integration_reaches_candidates_graph_and_validator() -> None:
         for reason in result.reasons
     )
     assert result.requirement_composition.graph is None
+    assert not any(
+        reason.startswith("APPROACH_VERDICT_NOT_SELECTED_BY_SCENE_COMPOSER")
+        for reason in result.reasons
+    )
     assert result.scene_graph_result is not None
     assert result.scene_graph_result.composition.graph is not None
+    assert (
+        result.scene_graph_result.composition.selected_skills.get(
+            "plan_approach"
+        )
+        == "vln.approach.endpoint_feasibility"
+    )
     assert result.graph_validation is not None
     assert result.graph_validation.ok is False
     assert "INPUT_MISSING" in result.graph_validation.error_codes()

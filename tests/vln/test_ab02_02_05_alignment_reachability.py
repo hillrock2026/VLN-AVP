@@ -140,7 +140,9 @@ def test_region_margin_rejects_the_boundary_reverse_phase_before_execution() -> 
         round_index=1,
     )
     assert unmargined.status == AlignmentRouteStatus.SELECTED
-    assert unmargined.plan.phase == AlignmentPhase.REVERSE_ALIGN
+    # The reverse terminal pose is infeasible under the production terminal
+    # gate; the valid alternative is the forward phase.
+    assert unmargined.plan.phase == AlignmentPhase.FORWARD_TO_STAGING
 
     margined = plan_alignment_round(
         target,

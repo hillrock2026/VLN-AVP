@@ -86,6 +86,7 @@ def build_after_entry_bundle(
     geometry_probe: Optional[str],
     entry_result_path: Optional[str] = None,
     captured_at_utc: Optional[str] = None,
+    entry_candidate_binding: Optional[Mapping[str, Any]] = None,
 ) -> dict:
     """Build the real after-Entry bundle from the Entry executor callback."""
 
@@ -123,6 +124,29 @@ def build_after_entry_bundle(
         "occupancy": occupancy_payload,
         "geometry_probe": geometry_probe,
         "entry_result_path": entry_result_path,
+        "entry_candidate_binding": (
+            None
+            if entry_candidate_binding is None
+            else {
+                "binding_id": entry_candidate_binding.get("binding_id"),
+                "candidate_id": entry_candidate_binding.get("candidate_id"),
+                "route_hash": entry_candidate_binding.get("route_hash"),
+                "feasibility_state": entry_candidate_binding.get(
+                    "feasibility_state"
+                ),
+                "execution_ready": entry_candidate_binding.get(
+                    "execution_ready"
+                ),
+                "staging_pose": entry_candidate_binding.get("staging_pose"),
+                "target_pose": entry_candidate_binding.get("target_pose"),
+                "target_heading_rad": entry_candidate_binding.get(
+                    "target_heading_rad"
+                ),
+                "stop_conditions": entry_candidate_binding.get(
+                    "stop_conditions"
+                ),
+            }
+        ),
         "provenance": {
             "source": "real Entry executor callback",
             "entry_motion": "Agent-Kernel parking.move feedback",

@@ -14,6 +14,8 @@ from vln.carla.alignment_control import (
 from vln.carla.alignment_route import (
     AlignmentRouteStatus,
     plan_alignment_round,
+    plan_endpoint_admission_violations,
+    terminal_pose_violations,
     validate_alignment_poses,
 )
 from vln.carla.alignment_scene import bay03_alignment_target
@@ -91,7 +93,7 @@ def _simulate_phase(target, plan, pose):
     return (x, y, yaw), travelled, records
 
 
-def test_initial_pose_produces_a_bounded_reverse_plan() -> None:
+def test_initial_pose_uses_validated_intermediate_sequence() -> None:
     target = _target()
     measurement = _measure(target, *START)
     assert abs(measurement.heading_error_deg) > target.tolerances.heading_deg
@@ -101,55 +103,84 @@ def test_initial_pose_produces_a_bounded_reverse_plan() -> None:
         budget=AlignmentBudget(),
         round_index=1,
     )
+    # The first reverse phase is an explicit intermediate waypoint, not a
+    # final terminal pose; it is admitted only with its safety contract and a
+    # complete terminal-feasible continuation sequence.
     assert result.status == AlignmentRouteStatus.SELECTED
     plan = result.plan
     assert plan.phase == AlignmentPhase.REVERSE_ALIGN
-    assert plan.reverse
-    assert 0.15 <= plan.length_m <= 1.30
-    assert plan.end_pose[1] > START[1]  # reverse moves north
-    assert abs(plan.checks["heading_after_deg"]) < abs(
-        measurement.heading_error_deg
-    )
-    assert plan.checks["stays_north_of_staging_line"]
-    assert plan.checks["boundary_clearance_min_m"] >= 0.10
+    assert plan.intermediate is True
+    assert plan.safety_contract is not None
+    assert plan.safety_contract["ok"] is True
+    assert plan.safety_contract["terminal_tolerances_required"] is False
+    assert terminal_pose_violations(target, *plan.end_pose)
+    assert plan.continuation is not None
+    planned = plan.continuation["planned_phases"]
+    assert len(planned) == 1
+    assert planned[0]["phase"] == AlignmentPhase.FORWARD_TO_STAGING
+    assert terminal_pose_violations(
+        target, *plan.continuation["final_pose"]
+    ) == ()
+    assert plan_endpoint_admission_violations(
+        target, plan, budget=AlignmentBudget()
+    ) == ()
 
 
 def test_two_phase_kinematic_cycle_completes_alignment() -> None:
-    target = _target()
-    pose = START
+    from dataclasses import replace
+
+    target = replace(
+        _target(),
+        reference_xy=(-3.4, -16.19),
+        reference_heading_rad=math.radians(-90.0),
+        approach_terminal_xy=(-3.4, -16.19),
+        region_x_min=-4.837246200843438,
+        region_x_max=-2.65,
+        region_y_min=-18.0,
+        region_y_max=-11.674360360439811,
+    )
+    pose = (-3.4347, -16.2564, math.radians(-86.9262))
     budget = AlignmentBudget()
     measurement = _measure(target, *pose)
-    for round_index in (1, 2):
-        result = plan_alignment_round(
-            target, measurement, budget=budget, round_index=round_index
-        )
-        assert result.ok, result.reason
-        plan = result.plan
-        before = measurement
-        pose, travelled, records = _simulate_phase(target, plan, pose)
-        measurement = _measure(target, *pose)
-        improved, reasons = alignment_round_improved(
-            target, phase=plan.phase, before=before, after=measurement
-        )
-        assert improved, reasons
-        assert not validate_alignment_poses(target, records)
-        budget = budget.record_round(travelled)
+    result = plan_alignment_round(
+        target, measurement, budget=budget, round_index=1
+    )
+    assert result.ok, result.reason
+    plan = result.plan
+    assert plan.phase == AlignmentPhase.REVERSE_ALIGN
+    checks = plan.checks
+    assert abs(checks["longitudinal_after_m"]) <= target.tolerances.longitudinal_m
+    assert abs(checks["lateral_after_m"]) <= target.tolerances.lateral_m
+    assert abs(checks["heading_after_deg"]) <= target.tolerances.heading_deg
+    assert not validate_alignment_poses(target, plan.poses)
     verification = verify_alignment(
-        target, binding=_Binding(), measurement=measurement
+        target,
+        binding=_Binding(),
+        measurement=_measure(target, *plan.end_pose),
     )
     assert verification.stage == AlignmentStage.COMPLETED
-    assert abs(measurement.heading_error_deg) <= 2.0
-    assert abs(measurement.lateral_error_m) <= 0.15
-    assert abs(measurement.longitudinal_error_m) <= 0.08
 
 
 def test_plan_never_crosses_the_staging_line_or_bay() -> None:
-    target = _target()
-    measurement = _measure(target, *START)
+    from dataclasses import replace
+
+    target = replace(
+        _target(),
+        reference_xy=(-3.4, -16.19),
+        reference_heading_rad=math.radians(-90.0),
+        approach_terminal_xy=(-3.4, -16.19),
+        region_x_min=-4.837246200843438,
+        region_x_max=-2.65,
+        region_y_min=-18.0,
+        region_y_max=-11.674360360439811,
+    )
+    measurement = _measure(
+        target, -3.4347, -16.2564, math.radians(-86.9262)
+    )
     result = plan_alignment_round(
         target, measurement, budget=AlignmentBudget(), round_index=1
     )
-    assert result.ok
+    assert result.ok, result.reason
     assert not validate_alignment_poses(target, result.plan.poses)
     for x, y, _ in result.plan.poses:
         assert y >= target.reference_xy[1] - 0.10

@@ -2020,12 +2020,26 @@ def _planning_evidence_from_plan(
     the validator.
     """
 
+    entry_binding = None
+    raw_binding = None
+    if isinstance(plan.entry_audit, Mapping):
+        raw_binding = plan.entry_audit.get("entry_candidate_binding")
+    if raw_binding is not None:
+        try:
+            from vln.skills.entry_candidate_binding import (
+                EntryCandidateBinding,
+            )
+
+            entry_binding = EntryCandidateBinding.from_metadata(raw_binding)
+        except Exception:  # noqa: BLE001 - invalid binding fails validator
+            entry_binding = None
     joint_plan = plan.joint_plan
     candidate = _candidate_for_plan(plan)
     if candidate is None:
         return PlanningEvidence(
             candidate_contract=contract,
             candidate_source=source,
+            entry_candidate_binding=entry_binding,
         )
     if plan.selected is None:
         verdict = PlanVerdict(
@@ -2050,6 +2064,7 @@ def _planning_evidence_from_plan(
             connectors={candidate.connector_planner: verdict},
             candidate_contract=contract,
             candidate_source=source,
+            entry_candidate_binding=entry_binding,
         )
     feasible = tuple(item for item in joint_plan.candidates if item.feasible)
     verdict = PlanVerdict(
@@ -2073,6 +2088,7 @@ def _planning_evidence_from_plan(
         joint=source,
         candidate_contract=contract,
         candidate_source=source,
+        entry_candidate_binding=entry_binding,
     )
 
 

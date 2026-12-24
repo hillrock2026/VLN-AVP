@@ -167,8 +167,16 @@ class TargetRegionSpec:
 
     def grid_shape(self) -> tuple[tuple[float, float], int, int]:
         x_min, x_max, y_min, y_max = self.bounds_m()
-        nx = int(math.floor((x_max - x_min) / self.resolution_m)) + 1
-        ny = int(math.floor((y_max - y_min) / self.resolution_m)) + 1
+        # Floating-point span division can land just below an integer (for
+        # example 14.4 / 0.4 == 35.99999999999999) and silently drop a
+        # requested boundary column. Tolerance keeps grid centres that lie on
+        # the requested bound without changing the cell lattice.
+        nx = int(
+            math.floor((x_max - x_min) / self.resolution_m + 1e-9)
+        ) + 1
+        ny = int(
+            math.floor((y_max - y_min) / self.resolution_m + 1e-9)
+        ) + 1
         if nx * ny > _MAX_CELLS:
             raise ValueError(
                 f"target region is too large for one capture: {nx * ny} cells"

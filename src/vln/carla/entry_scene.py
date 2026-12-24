@@ -348,6 +348,7 @@ def _selected_entry_route(
     recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
     recovery_closed_loop_evidence: Any = None,
     include_alignment_replan: bool = True,
+    planning_only: bool = False,
 ):
     """Return the selected validated Entry route, or the rejected profile.
 
@@ -393,6 +394,8 @@ def _selected_entry_route(
         recovery_evidence_expectation=recovery_evidence_expectation,
         recovery_closed_loop_evidence=recovery_closed_loop_evidence,
         include_alignment_replan=bool(include_alignment_replan),
+        planning_only=bool(planning_only),
+        include_planning_directions=bool(planning_only),
     )
     selection_metadata = selection.to_metadata()
     if selection.status == ENTRY_SELECTION_SELECTED and selection.selected is not None:
@@ -402,9 +405,43 @@ def _selected_entry_route(
         # downstream READY_FOR_EXECUTION check cannot silently drop it.
         audit["execution_ready"] = bool(selection.execution_ready)
         audit["reachability"] = selection.selected_reachability
+        audit["summary_route_source"] = (
+            (selection.selected.audit or {}).get("route_source")
+            or getattr(selection.selected.route, "source", None)
+            or "SELECTED_ROUTE"
+        )
+        audit["returned_route_source"] = getattr(
+            selection.selected.route, "source", None
+        )
+        audit["returned_route_selected"] = True
+        audit["reachability_counts"] = selection_metadata.get(
+            "reachability_counts"
+        ) or {}
         if not selection.execution_ready:
             audit["execution_reasons"] = list(
                 (selection.selected_reachability or {}).get("reasons") or ()
+            )
+        try:
+            from vln.skills.entry_candidate_binding import (
+                build_entry_candidate_binding,
+            )
+
+            binding = build_entry_candidate_binding(
+                selection.selected.route,
+                audit,
+                task_id=task_id,
+                pose_state={
+                    "x": float(actual_pose[0]),
+                    "y": float(actual_pose[1]),
+                    "yaw_rad": float(actual_pose[2]),
+                },
+                pose_source="entry_route_selector.actual_pose",
+                budget=budget,
+            )
+            audit["entry_candidate_binding"] = binding.to_metadata()
+        except Exception as error:  # noqa: BLE001 - binding evidence only
+            audit["entry_candidate_binding_error"] = (
+                f"{type(error).__name__}: {error}"
             )
         return selection.selected.route, audit
     audit = dict(fixed_audit)
@@ -415,6 +452,14 @@ def _selected_entry_route(
     audit["candidate_selection"] = selection_metadata
     audit["execution_ready"] = False
     audit["reachability"] = selection.selected_reachability
+    # Never present the fixed profile route as a selected result when no
+    # candidate was selected; keep it as an explicitly labelled fallback.
+    audit["summary_route_source"] = "NONE_UNSELECTED"
+    audit["returned_route_source"] = getattr(fixed_route, "source", None)
+    audit["returned_route_selected"] = False
+    audit["reachability_counts"] = selection_metadata.get(
+        "reachability_counts"
+    ) or {}
     return fixed_route, audit
 
 
@@ -431,6 +476,7 @@ def build_east11_entry_route_selected(
     recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
     recovery_closed_loop_evidence: Any = None,
     include_alignment_replan: bool = True,
+    planning_only: bool = False,
 ) -> tuple[EntryRoute, dict]:
     """Descriptor-driven selected Entry route for the measured east11 target."""
 
@@ -469,6 +515,7 @@ def build_east11_entry_route_selected(
         recovery_evidence_expectation=recovery_evidence_expectation,
         recovery_closed_loop_evidence=recovery_closed_loop_evidence,
         include_alignment_replan=bool(include_alignment_replan),
+        planning_only=bool(planning_only),
     )
 
 
@@ -485,6 +532,7 @@ def build_bay03_entry_route_selected(
     recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
     recovery_closed_loop_evidence: Any = None,
     include_alignment_replan: bool = True,
+    planning_only: bool = False,
 ) -> tuple[EntryRoute, dict]:
     """Selected production Entry route for the bay-03 bound target."""
 
@@ -515,6 +563,7 @@ def build_bay03_entry_route_selected(
         recovery_evidence_expectation=recovery_evidence_expectation,
         recovery_closed_loop_evidence=recovery_closed_loop_evidence,
         include_alignment_replan=bool(include_alignment_replan),
+        planning_only=bool(planning_only),
     )
 
 
@@ -531,6 +580,7 @@ def build_bay11_entry_route_selected(
     recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
     recovery_closed_loop_evidence: Any = None,
     include_alignment_replan: bool = True,
+    planning_only: bool = False,
 ) -> tuple[EntryRoute, dict]:
     """Selected production Entry route for the bay-11 bound target."""
 
@@ -561,6 +611,7 @@ def build_bay11_entry_route_selected(
         recovery_evidence_expectation=recovery_evidence_expectation,
         recovery_closed_loop_evidence=recovery_closed_loop_evidence,
         include_alignment_replan=bool(include_alignment_replan),
+        planning_only=bool(planning_only),
     )
 
 
@@ -587,6 +638,7 @@ def select_profile_entry_route(
     recovery_evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
     recovery_closed_loop_evidence: Any = None,
     include_alignment_replan: bool = True,
+    planning_only: bool = False,
 ) -> tuple[EntryRoute, dict]:
     """Selected production Entry route for a resolved target profile.
 
@@ -622,4 +674,5 @@ def select_profile_entry_route(
         recovery_evidence_expectation=recovery_evidence_expectation,
         recovery_closed_loop_evidence=recovery_closed_loop_evidence,
         include_alignment_replan=bool(include_alignment_replan),
+        planning_only=bool(planning_only),
     )

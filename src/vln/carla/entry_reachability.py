@@ -28,7 +28,7 @@ statement about the evidence, never that a real execution already happened.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, Mapping, Optional, Sequence
@@ -55,6 +55,8 @@ __all__ = [
     "EVIDENCE_MODE_LIVE",
     "EVIDENCE_MODE_OFFLINE",
     "evaluate_steering_evidence_validity",
+    "PostExecutionSupportBound",
+    "evaluate_post_execution_support",
     "CLOSED_LOOP_ANALYSIS_SCHEMA",
     "closed_loop_evidence_from_analysis",
     "GEOMETRY_STATUSES",
@@ -67,6 +69,21 @@ __all__ = [
     "STATUS_INFEASIBLE",
     "evaluate_entry_reachability",
     "curvature_summary",
+    "DIRECTIONAL_EVIDENCE_SCHEMA",
+    "MOTION_FORWARD",
+    "MOTION_REVERSE",
+    "TURN_LEFT",
+    "TURN_RIGHT",
+    "TURN_STRAIGHT",
+    "TURN_UNKNOWN",
+    "DIRECTION_KEYS",
+    "MIN_DIRECTIONAL_INDEPENDENT_MANEUVERS",
+    "DirectionalEvidenceEntry",
+    "DirectionalSteeringEvidence",
+    "direction_key",
+    "directional_evidence_from_samples",
+    "resolve_directional_support",
+    "directional_required_steer_support",
 ]
 
 # Layer statuses (kept separate so geometry can never be read as execution).
@@ -146,6 +163,28 @@ EVIDENCE_QUALITY_MISSING = "MISSING"
 
 EVIDENCE_MODE_LIVE = "live"
 EVIDENCE_MODE_OFFLINE = "offline"
+
+# Directional steering evidence (CAP-SIM-LOOP-13-C1-R3).
+# Direction is derived from the *actual* motion response (vehicle yaw change
+# while moving forward), never from the sign of the steering command alone.
+DIRECTIONAL_EVIDENCE_SCHEMA = "vln.carla.directional_steering_evidence.v1"
+MOTION_FORWARD = "FORWARD"
+MOTION_REVERSE = "REVERSE"
+TURN_LEFT = "LEFT"
+TURN_RIGHT = "RIGHT"
+TURN_STRAIGHT = "STRAIGHT"
+TURN_UNKNOWN = "UNKNOWN"
+DIRECTION_KEYS = {
+    (MOTION_FORWARD, TURN_LEFT): "forward_left",
+    (MOTION_FORWARD, TURN_RIGHT): "forward_right",
+    (MOTION_REVERSE, TURN_LEFT): "reverse_left",
+    (MOTION_REVERSE, TURN_RIGHT): "reverse_right",
+}
+#: Directional qualification reuses the unchanged global policy thresholds
+#: (min sample count, min high-command samples, min support envelope and
+#: freshness) and additionally requires at least two independent bounded
+#: maneuvers per direction. Thresholds are never lowered here.
+MIN_DIRECTIONAL_INDEPENDENT_MANEUVERS = 2
 
 #: The policy id is written into the evidence record so a consumer cannot
 #: silently reinterpret a historical measurement under a newer rule.
@@ -298,6 +337,15 @@ class ClosedLoopEvidence:
     #: Auditable per-phase qualification (forward-only, identity, freshness and
     #: completeness) that produced this record.
     phase_qualification: Optional[dict] = None
+    #: Median command_interval.interval_sim_seconds of the contributing paired
+    #: samples when available. Used only to bound telemetry exposure time; a
+    #: missing value does not fabricate a measurement.
+    sample_interval_s: Optional[float] = None
+    #: Direction-resolved steering evidence derived from the same raw
+    #: calibration population. When present it is authoritative: consumers must
+    #: resolve LEFT/RIGHT (and forward/reverse) support per direction and never
+    #: fall back to the pooled envelope for a directional demand.
+    directional_evidence: Optional[Any] = None
 
     def __post_init__(self) -> None:
         if self.quality not in (
@@ -333,6 +381,10 @@ class ClosedLoopEvidence:
             self.phase_qualification, Mapping
         ):
             raise ValueError("phase_qualification must be a mapping or None")
+        if self.sample_interval_s is not None:
+            value = float(self.sample_interval_s)
+            if not math.isfinite(value) or value <= 0.0:
+                raise ValueError("sample_interval_s must be positive finite")
 
     @property
     def is_real(self) -> bool:
@@ -380,6 +432,758 @@ def _analysis_quantile(sorted_values: Sequence[float], q: float) -> float:
     )
 
 
+@dataclass(frozen=True)
+class DirectionalEvidenceEntry:
+    """One direction-resolved steering evidence record (diagnostic-friendly)."""
+
+    direction_key: str
+    motion_mode: str
+    turn_direction: str
+    status: str
+    qualified: bool
+    reasons: tuple[str, ...] = ()
+    total_records: int = 0
+    usable_records: int = 0
+    high_command_samples: int = 0
+    independent_maneuvers: int = 0
+    maneuver_ids: tuple[str, ...] = ()
+    complete_maneuver_ids: tuple[str, ...] = ()
+    partial_maneuver_ids: tuple[str, ...] = ()
+    steering_command_distribution: Mapping[str, Any] = field(
+        default_factory=dict
+    )
+    max_abs_command: Optional[float] = None
+    response_ratio_low: Optional[float] = None
+    response_ratio_median: Optional[float] = None
+    response_ratio_high: Optional[float] = None
+    support_envelope_deg: Optional[float] = None
+    p10_support_deg: Optional[float] = None
+    freshness_ok: bool = False
+    age_s: Optional[float] = None
+    oldest_age_s: Optional[float] = None
+    timestamp_missing_count: int = 0
+    max_age_s: Optional[float] = None
+    captured_at: Optional[str] = None
+    source_id: str = ""
+    source_episode_id: Optional[str] = None
+    source_telemetry_ref: Optional[str] = None
+    qualification_policy: Optional[str] = None
+    note: Optional[str] = None
+
+    def to_metadata(self) -> dict:
+        def _r(value: Optional[float], digits: int = 6) -> Optional[float]:
+            return None if value is None else round(float(value), digits)
+
+        return {
+            "schema": "vln.carla.directional_evidence_entry.v1",
+            "direction_key": self.direction_key,
+            "motion_mode": self.motion_mode,
+            "turn_direction": self.turn_direction,
+            "status": self.status,
+            "qualified": bool(self.qualified),
+            "reasons": list(self.reasons),
+            "total_records": int(self.total_records),
+            "usable_records": int(self.usable_records),
+            "independent_maneuvers": int(self.independent_maneuvers),
+            "maneuver_ids": list(self.maneuver_ids),
+            "complete_maneuver_ids": list(self.complete_maneuver_ids),
+            "partial_maneuver_ids": list(self.partial_maneuver_ids),
+            "steering_command_distribution": dict(
+                self.steering_command_distribution
+            ),
+            "max_abs_command": _r(self.max_abs_command),
+            "high_command_samples": int(self.high_command_samples),
+            "response_ratio_low": _r(self.response_ratio_low),
+            "response_ratio_median": _r(self.response_ratio_median),
+            "response_ratio_high": _r(self.response_ratio_high),
+            "support_envelope_deg": _r(self.support_envelope_deg, 4),
+            "p10_support_deg": _r(self.p10_support_deg, 4),
+            "freshness_ok": bool(self.freshness_ok),
+            "age_s": _r(self.age_s, 3),
+            "oldest_age_s": _r(self.oldest_age_s, 3),
+            "timestamp_missing_count": int(self.timestamp_missing_count),
+            "max_age_s": _r(self.max_age_s, 3),
+            "captured_at": self.captured_at,
+            "source_id": self.source_id,
+            "source_episode_id": self.source_episode_id,
+            "source_telemetry_ref": self.source_telemetry_ref,
+            "qualification_policy": self.qualification_policy,
+            "note": self.note,
+        }
+
+
+@dataclass(frozen=True)
+class DirectionalSteeringEvidence:
+    """LEFT / RIGHT / POOLED steering evidence from the same raw records."""
+
+    entries: Mapping[str, DirectionalEvidenceEntry] = field(default_factory=dict)
+    schema: str = DIRECTIONAL_EVIDENCE_SCHEMA
+    source_id: str = ""
+    source_episode_id: Optional[str] = None
+    source_telemetry_ref: Optional[str] = None
+    captured_at: Optional[str] = None
+    policy_id: str = STEERING_EVIDENCE_VALIDITY_POLICY_ID
+    notes: tuple[str, ...] = ()
+
+    def entry(
+        self, motion_mode: str, turn_direction: str
+    ) -> Optional[DirectionalEvidenceEntry]:
+        motion = str(motion_mode or "").strip().upper()
+        turn = str(turn_direction or "").strip().upper()
+        key = DIRECTION_KEYS.get((motion, turn))
+        if key is None:
+            return None
+        value = self.entries.get(key)
+        if isinstance(value, DirectionalEvidenceEntry):
+            return value
+        return None
+
+    def to_metadata(self) -> dict:
+        entries = {}
+        for key in (
+            "forward_left",
+            "forward_right",
+            "reverse_left",
+            "reverse_right",
+            "pooled",
+        ):
+            entry = self.entries.get(key)
+            entries[key] = (
+                entry.to_metadata()
+                if isinstance(entry, DirectionalEvidenceEntry)
+                else None
+            )
+        return {
+            "schema": self.schema,
+            "source_id": self.source_id,
+            "source_episode_id": self.source_episode_id,
+            "source_telemetry_ref": self.source_telemetry_ref,
+            "captured_at": self.captured_at,
+            "policy_id": self.policy_id,
+            "entries": entries,
+            "notes": list(self.notes),
+        }
+
+
+def direction_key(
+    motion_mode: Optional[str], turn_direction: Optional[str]
+) -> Optional[str]:
+    motion = str(motion_mode or "").strip().upper()
+    turn = str(turn_direction or "").strip().upper()
+    return DIRECTION_KEYS.get((motion, turn))
+
+
+def _directional_sample_numbers(
+    sample: Mapping[str, Any],
+) -> tuple[Optional[float], Optional[float]]:
+    values = sample.get("values")
+    if not isinstance(values, Mapping):
+        return None, None
+    steer = _num((values.get("steer_reference") or {}).get("value"))
+    yaw_implied = _num(
+        (values.get("yaw_implied_steer_ratio") or {}).get("value")
+    )
+    return steer, yaw_implied
+
+
+def _directional_entry(
+    samples: Sequence[Mapping[str, Any]],
+    *,
+    motion_mode: str,
+    turn_direction: str,
+    direction_name: str,
+    policy: SteeringEvidenceValidityPolicy,
+    now_utc: datetime,
+    min_high_command: float,
+    source_id: str,
+    source_episode_id: Optional[str],
+    source_telemetry_ref: Optional[str],
+    include_all: bool = False,
+) -> DirectionalEvidenceEntry:
+    selected: list[Mapping[str, Any]] = []
+    for sample in samples:
+        if not isinstance(sample, Mapping):
+            continue
+        physics = sample.get("physics")
+        physics = physics if isinstance(physics, Mapping) else {}
+        usable = sample.get("usable")
+        usable = usable if isinstance(usable, Mapping) else {}
+        flags = set(sample.get("flags") or ())
+        if usable.get("steer_response") is not True:
+            continue
+        if "DIRECTION_INCONSISTENT" in flags:
+            continue
+        if sample.get("status") not in (None, "VALID"):
+            continue
+        if physics.get("direction_consistency") == "INCONSISTENT":
+            continue
+        if not include_all:
+            if physics.get("motion_direction") != motion_mode:
+                continue
+            if turn_direction != TURN_UNKNOWN:
+                yaw_direction = physics.get("yaw_direction")
+                expected = (
+                    "POSITIVE" if turn_direction == TURN_LEFT else "NEGATIVE"
+                )
+                if yaw_direction != expected:
+                    continue
+            elif motion_mode == MOTION_FORWARD and physics.get(
+                "yaw_direction"
+            ) not in ("POSITIVE", "NEGATIVE", "NEUTRAL", None):
+                continue
+        selected.append(sample)
+
+    ratios: list[float] = []
+    high_ratios: list[float] = []
+    commands: list[float] = []
+    maneuvers: set[str] = set()
+    partial_maneuvers: set[str] = set()
+    received_times: list[datetime] = []
+    timestamp_missing_count = 0
+    for sample in selected:
+        steer, yaw_implied = _directional_sample_numbers(sample)
+        if steer is not None:
+            commands.append(abs(float(steer)))
+        if (
+            steer is None
+            or yaw_implied is None
+            or abs(steer) <= 1e-9
+        ):
+            continue
+        ratio = abs(yaw_implied) / abs(steer)
+        if not math.isfinite(ratio) or ratio <= 0.0:
+            continue
+        ratios.append(ratio)
+        if abs(steer) >= float(min_high_command) - 1e-12:
+            high_ratios.append(ratio)
+        experiment = sample.get("experiment")
+        provenance = sample.get("provenance")
+        step_id = None
+        request_id = None
+        if isinstance(experiment, Mapping) and experiment.get("step_id"):
+            step_id = str(experiment.get("step_id"))
+        if isinstance(provenance, Mapping) and provenance.get("request_id"):
+            request_id = str(provenance.get("request_id"))
+        if step_id and request_id:
+            maneuver_id = f"{request_id}:{step_id}"
+        elif step_id:
+            maneuver_id = step_id
+        else:
+            maneuver_id = request_id
+        maneuver_key = maneuver_id or "unknown_maneuver"
+        maneuvers.add(maneuver_key)
+        step_completion = None
+        if isinstance(experiment, Mapping):
+            step_completion = experiment.get("step_completion")
+        if step_completion is None and isinstance(provenance, Mapping):
+            step_completion = provenance.get("step_completion")
+        if str(step_completion or "").strip().upper() == "PARTIAL":
+            partial_maneuvers.add(maneuver_key)
+        if isinstance(provenance, Mapping):
+            text = provenance.get("received_utc")
+            parsed_time = None
+            if isinstance(text, str) and text.strip():
+                try:
+                    parsed_time = _parse_captured_at(text)
+                except (TypeError, ValueError):
+                    parsed_time = None
+            if parsed_time is None:
+                timestamp_missing_count += 1
+            else:
+                received_times.append(parsed_time)
+        else:
+            timestamp_missing_count += 1
+
+    complete_maneuvers = maneuvers - partial_maneuvers
+    captured_at = (
+        max(received_times).isoformat() if received_times else None
+    )
+    freshness_ok = False
+    age_s: Optional[float] = None
+    oldest_age_s: Optional[float] = None
+    if received_times:
+        newest_age = (now_utc - max(received_times).astimezone(timezone.utc)).total_seconds()
+        oldest_age = (now_utc - min(received_times).astimezone(timezone.utc)).total_seconds()
+        age_s = newest_age
+        oldest_age_s = oldest_age
+        freshness_ok = bool(
+            timestamp_missing_count == 0
+            and newest_age >= -float(policy.max_future_skew_s)
+            and oldest_age >= -float(policy.max_future_skew_s)
+            and newest_age <= float(policy.max_age_s)
+            and oldest_age <= float(policy.max_age_s)
+        )
+
+    reasons: list[str] = []
+    low = median = high = support = None
+    if not selected or not ratios:
+        status = "UNKNOWN"
+        reasons.append("directional_samples_missing")
+    else:
+        high_sorted = sorted(high_ratios)
+        low = (
+            _analysis_quantile(high_sorted, 0.10)
+            if high_sorted
+            else None
+        )
+        median = (
+            _analysis_quantile(high_sorted, 0.50)
+            if high_sorted
+            else None
+        )
+        high = (
+            _analysis_quantile(high_sorted, 0.90)
+            if high_sorted
+            else None
+        )
+        if low is not None:
+            model = SteeringModel.from_production()
+            support = (
+                low
+                * model.max_steer_deg
+                * model.command_limit
+            )
+        if captured_at is None:
+            reasons.append("directional_captured_at_missing")
+        elif not freshness_ok:
+            reasons.append(
+                f"directional_evidence_not_fresh:age_s={age_s}"
+                f";oldest_age_s={oldest_age_s}"
+                f";missing_timestamp_samples={timestamp_missing_count}"
+            )
+        if len(ratios) < int(policy.min_sample_count):
+            reasons.append(
+                "directional_usable_samples_insufficient:"
+                f"{len(ratios)}<{int(policy.min_sample_count)}"
+            )
+        if len(high_ratios) < int(policy.min_high_command_samples):
+            reasons.append(
+                "directional_high_command_samples_insufficient:"
+                f"{len(high_ratios)}<{int(policy.min_high_command_samples)}"
+            )
+        if support is None or support < float(
+            policy.min_support_envelope_deg
+        ) - 1e-9:
+            reasons.append(
+                "directional_support_envelope_insufficient:"
+                f"{support}<{float(policy.min_support_envelope_deg)}"
+            )
+        if len(complete_maneuvers) < MIN_DIRECTIONAL_INDEPENDENT_MANEUVERS:
+            reasons.append(
+                "directional_independent_maneuvers_insufficient:"
+                f"{len(complete_maneuvers)}<{MIN_DIRECTIONAL_INDEPENDENT_MANEUVERS}"
+            )
+        if not reasons:
+            status = "QUALIFIED"
+        elif any("not_fresh" in item or "captured_at_missing" in item for item in reasons) and all(
+            not item.startswith(("directional_usable", "directional_high", "directional_support", "directional_independent"))
+            for item in reasons
+        ):
+            status = "EXPIRED"
+        else:
+            status = "INSUFFICIENT"
+
+    # Steering command sign distribution is diagnostic only; direction is
+    # always classified from the actual motion/yaw records above.
+    signs = []
+    for sample in selected:
+        steer, _ = _directional_sample_numbers(sample)
+        if steer is not None:
+            signs.append(1 if steer > 1e-9 else (-1 if steer < -1e-9 else 0))
+    distribution = {
+        "count": len(commands),
+        "min_abs": min(commands) if commands else None,
+        "max_abs": max(commands) if commands else None,
+        "median_abs": (
+            _analysis_quantile(sorted(commands), 0.50)
+            if commands
+            else None
+        ),
+        "high_command_count": len(high_ratios),
+        "high_command_threshold": float(min_high_command),
+        "command_sign_counts": {
+            "positive": sum(1 for s in signs if s > 0),
+            "negative": sum(1 for s in signs if s < 0),
+            "zero": sum(1 for s in signs if s == 0),
+        },
+    }
+
+    return DirectionalEvidenceEntry(
+        direction_key=direction_name,
+        motion_mode=motion_mode,
+        turn_direction=turn_direction,
+        status=status,
+        qualified=status == "QUALIFIED",
+        reasons=tuple(dict.fromkeys(reasons)),
+        total_records=len(selected),
+        usable_records=len(ratios),
+        high_command_samples=len(high_ratios),
+        independent_maneuvers=len(complete_maneuvers),
+        maneuver_ids=tuple(sorted(maneuvers)),
+        complete_maneuver_ids=tuple(sorted(complete_maneuvers)),
+        partial_maneuver_ids=tuple(sorted(partial_maneuvers)),
+        steering_command_distribution=distribution,
+        max_abs_command=max(commands) if commands else None,
+        response_ratio_low=low,
+        response_ratio_median=median,
+        response_ratio_high=high,
+        support_envelope_deg=support,
+        p10_support_deg=support,
+        freshness_ok=freshness_ok,
+        age_s=age_s,
+        oldest_age_s=oldest_age_s,
+        timestamp_missing_count=timestamp_missing_count,
+        max_age_s=float(policy.max_age_s),
+        captured_at=captured_at,
+        source_id=source_id,
+        source_episode_id=source_episode_id,
+        source_telemetry_ref=source_telemetry_ref,
+        qualification_policy=policy.policy_id,
+        note=(
+            "direction classified from actual motion/yaw records; "
+            "steering command signs reported for diagnostics only"
+        ),
+    )
+
+
+def directional_evidence_from_samples(
+    samples: Sequence[Mapping[str, Any]],
+    *,
+    all_samples: Optional[Sequence[Mapping[str, Any]]] = None,
+    policy: Optional[SteeringEvidenceValidityPolicy] = None,
+    now_utc: Optional[datetime] = None,
+    min_high_command: float = 0.6,
+    source_id: str = "paired_telemetry_analysis",
+    source_episode_id: Optional[str] = None,
+    source_telemetry_ref: Optional[str] = None,
+) -> DirectionalSteeringEvidence:
+    """Build LEFT / RIGHT / POOLED evidence from real telemetry samples.
+
+    ``samples`` must be the already-qualified forward population (the same
+    population the pooled closed-loop envelope consumes).  Direction is
+    classified by the measured yaw direction (POSITIVE=LEFT, NEGATIVE=RIGHT
+    for forward motion), never by steering command sign.  Reverse directions
+    remain UNKNOWN because the recorder contract leaves the physical reverse
+    steering sign unmeasured.
+    """
+
+    policy = policy or DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY
+    now = datetime.now(timezone.utc) if now_utc is None else now_utc
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    else:
+        now = now.astimezone(timezone.utc)
+    source_samples = tuple(
+        item for item in samples if isinstance(item, Mapping)
+    )
+    entries: dict[str, DirectionalEvidenceEntry] = {}
+    for motion, turn, key in (
+        (MOTION_FORWARD, TURN_LEFT, "forward_left"),
+        (MOTION_FORWARD, TURN_RIGHT, "forward_right"),
+    ):
+        entries[key] = _directional_entry(
+            source_samples,
+            motion_mode=motion,
+            turn_direction=turn,
+            direction_name=key,
+            policy=policy,
+            now_utc=now,
+            min_high_command=min_high_command,
+            source_id=source_id,
+            source_episode_id=source_episode_id,
+            source_telemetry_ref=source_telemetry_ref,
+        )
+    entries["pooled"] = _directional_entry(
+        source_samples,
+        motion_mode=MOTION_FORWARD,
+        turn_direction=TURN_UNKNOWN,
+        direction_name="pooled",
+        policy=policy,
+        now_utc=now,
+        min_high_command=min_high_command,
+        source_id=source_id,
+        source_episode_id=source_episode_id,
+        source_telemetry_ref=source_telemetry_ref,
+        include_all=True,
+    )
+    # Reverse steering sign is unmeasured by the recorder contract: report the
+    # raw reverse counts for traceability but never claim reverse support.
+    reverse_pool = tuple(
+        item
+        for item in (all_samples if all_samples is not None else source_samples)
+        if isinstance(item, Mapping)
+        and isinstance(item.get("physics"), Mapping)
+        and item["physics"].get("motion_direction") == MOTION_REVERSE
+    )
+    reverse_usable = 0
+    reverse_commands: list[float] = []
+    reverse_maneuvers: set[str] = set()
+    for sample in reverse_pool:
+        usable = sample.get("usable")
+        if isinstance(usable, Mapping) and usable.get("steer_response") is True:
+            steer, yaw_implied = _directional_sample_numbers(sample)
+            if steer is not None:
+                reverse_commands.append(abs(float(steer)))
+            if steer is not None and yaw_implied is not None and abs(steer) > 1e-9:
+                reverse_usable += 1
+            experiment = sample.get("experiment")
+            provenance = sample.get("provenance")
+            step_id = (
+                str(experiment.get("step_id"))
+                if isinstance(experiment, Mapping) and experiment.get("step_id")
+                else None
+            )
+            request_id = (
+                str(provenance.get("request_id"))
+                if isinstance(provenance, Mapping) and provenance.get("request_id")
+                else None
+            )
+            if step_id and request_id:
+                reverse_maneuvers.add(f"{request_id}:{step_id}")
+            elif step_id:
+                reverse_maneuvers.add(step_id)
+            elif request_id:
+                reverse_maneuvers.add(request_id)
+    for turn, key in (
+        (TURN_LEFT, "reverse_left"),
+        (TURN_RIGHT, "reverse_right"),
+    ):
+        entries[key] = DirectionalEvidenceEntry(
+            direction_key=key,
+            motion_mode=MOTION_REVERSE,
+            turn_direction=turn,
+            status="UNKNOWN",
+            qualified=False,
+            reasons=(
+                "reverse_steering_sign_unmeasured",
+                "reverse_direction_not_classified_from_unverified_sign",
+            ),
+            total_records=len(reverse_pool),
+            usable_records=reverse_usable,
+            high_command_samples=sum(
+                1 for value in reverse_commands if value >= float(min_high_command)
+            ),
+            independent_maneuvers=len(reverse_maneuvers),
+            maneuver_ids=tuple(sorted(reverse_maneuvers)),
+            steering_command_distribution={
+                "count": len(reverse_commands),
+                "max_abs": max(reverse_commands) if reverse_commands else None,
+            },
+            max_abs_command=max(reverse_commands) if reverse_commands else None,
+            freshness_ok=False,
+            max_age_s=float(policy.max_age_s),
+            source_id=source_id,
+            source_episode_id=source_episode_id,
+            source_telemetry_ref=source_telemetry_ref,
+            qualification_policy=policy.policy_id,
+            note=(
+                "recorder contract leaves physical reverse steering sign "
+                "unmeasured; reverse left/right support is UNKNOWN"
+            ),
+        )
+    pooled_captured = entries["pooled"].captured_at
+    return DirectionalSteeringEvidence(
+        entries=entries,
+        source_id=source_id,
+        source_episode_id=source_episode_id,
+        source_telemetry_ref=source_telemetry_ref,
+        captured_at=pooled_captured,
+        policy_id=policy.policy_id,
+        notes=(
+            "forward direction derived from actual yaw change while moving "
+            "forward; pooled entry is diagnostic and must not be used for a "
+            "directional demand",
+        ),
+    )
+
+
+def resolve_directional_support(
+    evidence: Any,
+    motion_mode: Optional[str],
+    turn_direction: Optional[str],
+) -> dict:
+    """Resolve the authoritative support for one motion/turn direction."""
+
+    motion = str(motion_mode or "").strip().upper()
+    turn = str(turn_direction or "").strip().upper()
+    key = DIRECTION_KEYS.get((motion, turn))
+    base = {
+        "direction_key": key,
+        "motion_mode": motion,
+        "turn_direction": turn,
+        "status": LAYER_UNKNOWN,
+        "qualified": False,
+        "support_envelope_deg": None,
+        "support_upper_envelope_deg": None,
+        "reasons": (),
+        "record": None,
+    }
+    if key is None:
+        base["reasons"] = ("direction_not_specified",)
+        return base
+    directional = getattr(evidence, "directional_evidence", None)
+    if directional is None and isinstance(evidence, Mapping):
+        directional = evidence.get("directional_evidence")
+    if directional is None:
+        base["reasons"] = ("directional_evidence_absent",)
+        return base
+    entry: Any
+    if isinstance(directional, DirectionalSteeringEvidence):
+        entry = directional.entry(motion, turn)
+    elif isinstance(directional, Mapping):
+        entries = directional.get("entries")
+        entry = entries.get(key) if isinstance(entries, Mapping) else directional.get(key)
+    else:
+        entry = None
+    if entry is None:
+        base["reasons"] = ("directional_entry_missing",)
+        return base
+    if isinstance(entry, DirectionalEvidenceEntry):
+        status = entry.status
+        support = entry.support_envelope_deg
+        qualified = entry.qualified
+        reasons = entry.reasons
+        ratio_high = entry.response_ratio_high
+        record_meta = entry.to_metadata()
+    elif isinstance(entry, Mapping):
+        status = str(entry.get("status") or "UNKNOWN")
+        support = _num(entry.get("support_envelope_deg"))
+        qualified = bool(entry.get("qualified") is True and status == "QUALIFIED")
+        reasons = tuple(str(item) for item in entry.get("reasons") or ())
+        ratio_high = _num(entry.get("response_ratio_high"))
+        record_meta = dict(entry)
+    else:
+        base["reasons"] = ("directional_entry_invalid",)
+        return base
+    model = SteeringModel.from_production()
+    upper = (
+        None
+        if ratio_high is None
+        else ratio_high * model.max_steer_deg * model.command_limit
+    )
+    base.update(
+        {
+            "status": status,
+            "qualified": bool(qualified),
+            "support_envelope_deg": (
+                None if support is None else round(float(support), 4)
+            ),
+            "support_upper_envelope_deg": (
+                None if upper is None else round(float(upper), 4)
+            ),
+            "reasons": tuple(reasons),
+            "record": record_meta,
+        }
+    )
+    return base
+
+
+def directional_required_steer_support(
+    evidence: Any,
+    *,
+    motion_mode: Optional[str],
+    turn_direction: Optional[str],
+    required_steer_deg: Optional[float],
+    model: Optional[SteeringModel] = None,
+) -> dict:
+    """Compare one direction's steering demand with that direction's evidence.
+
+    Returns ``status`` in {FEASIBLE, UNKNOWN, INFEASIBLE}.  A zero/near-zero
+    demand needs no directional steering support.  Missing or unqualified
+    directional evidence never falls back to the pooled envelope.
+    """
+
+    if required_steer_deg is None:
+        return {
+            "status": LAYER_UNKNOWN,
+            "direction_key": None,
+            "required_steer_deg": None,
+            "support_envelope_deg": None,
+            "reasons": ("directional_required_steer_unavailable",),
+            "resolution": None,
+        }
+    try:
+        demand = float(required_steer_deg)
+    except (TypeError, ValueError):
+        return {
+            "status": LAYER_UNKNOWN,
+            "direction_key": None,
+            "required_steer_deg": None,
+            "support_envelope_deg": None,
+            "reasons": ("directional_required_steer_invalid",),
+            "resolution": None,
+        }
+    motion = str(motion_mode or "").strip().upper()
+    turn = str(turn_direction or "").strip().upper()
+    key = DIRECTION_KEYS.get((motion, turn))
+    if demand <= 1e-9:
+        return {
+            "status": LAYER_FEASIBLE,
+            "direction_key": key,
+            "required_steer_deg": round(demand, 4),
+            "support_envelope_deg": 0.0,
+            "reasons": (),
+            "resolution": None,
+        }
+    resolution = resolve_directional_support(evidence, motion, turn)
+    if not resolution.get("qualified") or resolution.get(
+        "support_envelope_deg"
+    ) is None:
+        reasons = list(resolution.get("reasons") or ())
+        if not reasons:
+            reasons = ["directional_evidence_not_qualified"]
+        if resolution.get("status") == "ABSENT":
+            reason = f"directional_evidence_absent:{key}"
+        else:
+            reason = (
+                f"directional_evidence_{str(resolution.get('status')).lower()}:"
+                f"{key}:" + ",".join(str(item) for item in reasons[:3])
+            )
+        return {
+            "status": LAYER_UNKNOWN,
+            "direction_key": key,
+            "required_steer_deg": round(demand, 4),
+            "support_envelope_deg": resolution.get("support_envelope_deg"),
+            "reasons": (reason,),
+            "resolution": resolution,
+        }
+    support = float(resolution["support_envelope_deg"])
+    upper = resolution.get("support_upper_envelope_deg")
+    upper_value = support if upper is None else max(float(upper), support)
+    if demand <= support + 1e-9:
+        return {
+            "status": LAYER_FEASIBLE,
+            "direction_key": key,
+            "required_steer_deg": round(demand, 4),
+            "support_envelope_deg": round(support, 4),
+            "reasons": (),
+            "resolution": resolution,
+        }
+    if demand > upper_value + 1e-9:
+        return {
+            "status": LAYER_INFEASIBLE,
+            "direction_key": key,
+            "required_steer_deg": round(demand, 4),
+            "support_envelope_deg": round(support, 4),
+            "reasons": (
+                "directional_required_steer_exceeds_observed_response:"
+                f"{key}:{demand:.3f}>{upper_value:.3f}",
+            ),
+            "resolution": resolution,
+        }
+    return {
+        "status": LAYER_UNKNOWN,
+        "direction_key": key,
+        "required_steer_deg": round(demand, 4),
+        "support_envelope_deg": round(support, 4),
+        "reasons": (
+            "directional_required_steer_inside_evidence_gap:"
+            f"{key}:{support:.3f}<{demand:.3f}<={upper_value:.3f}",
+        ),
+        "resolution": resolution,
+    }
+
+
 def closed_loop_evidence_from_analysis(
     report: Mapping[str, Any],
     *,
@@ -419,6 +1223,7 @@ def closed_loop_evidence_from_analysis(
     samples = report.get("sample_records")
     if not isinstance(samples, Sequence) or not samples:
         raise ValueError("report has no sample_records")
+    all_report_samples = tuple(report.get("sample_records") or ())
     phase_qualification: Optional[dict] = None
     if require_forward_phases:
         from vln.carla.steering_response_analysis import (
@@ -477,6 +1282,7 @@ def closed_loop_evidence_from_analysis(
     ratios: list[float] = []
     high_ratios: list[float] = []
     speeds: list[float] = []
+    sample_intervals: list[float] = []
     max_command = 0.0
     usable_count = 0
     for sample in samples:
@@ -506,6 +1312,11 @@ def closed_loop_evidence_from_analysis(
         )
         if speed is not None and speed > 0.0:
             speeds.append(speed)
+        interval = _num(
+            (values.get("sample_interval_s") or {}).get("value")
+        )
+        if interval is not None and interval > 0.0:
+            sample_intervals.append(interval)
     if usable_count < int(min_usable_samples):
         raise ValueError(
             f"paired usable samples insufficient: {usable_count}"
@@ -530,7 +1341,7 @@ def closed_loop_evidence_from_analysis(
     speed_range = (
         (min(speeds), max(speeds)) if speeds else (0.0, 0.0)
     )
-    return ClosedLoopEvidence(
+    evidence = ClosedLoopEvidence(
         source_id="paired_telemetry_analysis",
         provenance=tuple(
             dict.fromkeys((*source_files, source_telemetry_ref))
@@ -568,7 +1379,32 @@ def closed_loop_evidence_from_analysis(
         measurement_method=measurement_method,
         support_envelope_deg=support,
         phase_qualification=phase_qualification,
+        sample_interval_s=(
+            round(_analysis_quantile(sorted(sample_intervals), 0.50), 6)
+            if sample_intervals
+            else None
+        ),
     )
+    directional_now = (
+        datetime.now(timezone.utc)
+        if now_utc is None
+        else (
+            now_utc.replace(tzinfo=timezone.utc)
+            if now_utc.tzinfo is None
+            else now_utc.astimezone(timezone.utc)
+        )
+    )
+    directional = directional_evidence_from_samples(
+        samples,
+        all_samples=all_report_samples,
+        policy=DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+        now_utc=directional_now,
+        min_high_command=min_high_command,
+        source_id=evidence.source_id,
+        source_episode_id=source_episode_id,
+        source_telemetry_ref=source_telemetry_ref,
+    )
+    return replace(evidence, directional_evidence=directional)
 
 
 #: Derived from the real CAP-16-01-04 run-01 Entry records. The archive holds
@@ -846,6 +1682,243 @@ def evaluate_steering_evidence_validity(
     )
 
 
+#: One-sided 90% normal quantile used for the finite-sample lower confidence
+#: bound on the observed high-command response ratio. This is an explicit
+#: confidence choice, not a measured steering reserve.
+_POST_EXECUTION_QUANTILE = 0.10
+_POST_EXECUTION_QUANTILE_Z = 1.2815515655446004
+#: Production synchronous telemetry cadence used only when the evidence did
+#: not record its own median sample interval.
+_DEFAULT_TELEMETRY_SAMPLE_INTERVAL_S = 0.05
+
+
+@dataclass(frozen=True)
+class PostExecutionSupportBound:
+    """Conservative lower bound of closed-loop support after planned motion.
+
+    The bound is derived from the supplied response evidence, its freshness
+    validity, and the planned maneuver's steering-command profile/duration. It
+    does not subtract a fixed per-episode angle: the reserve is the larger of
+    the observed lower-tail dispersion and the finite-sample quantile
+    uncertainty, scaled by the planned command load and bounded by the planned
+    high-command exposure relative to the observed telemetry exposure.
+    """
+
+    available: bool
+    baseline_support_deg: Optional[float] = None
+    support_lower_deg: Optional[float] = None
+    support_upper_deg: Optional[float] = None
+    required_steer_deg: Optional[float] = None
+    support_margin_deg: Optional[float] = None
+    degradation_reserve_deg: Optional[float] = None
+    lower_tail_dispersion_deg: Optional[float] = None
+    quantile_uncertainty_deg: Optional[float] = None
+    command_load: Optional[float] = None
+    duration_factor: Optional[float] = None
+    maneuver_profile: Mapping[str, Any] = field(default_factory=dict)
+    evidence_timestamp: Optional[str] = None
+    evidence_source_id: Optional[str] = None
+    evidence_source_episode_id: Optional[str] = None
+    evidence_provenance: tuple[str, ...] = ()
+    evidence_validity: Optional[dict] = None
+    reasons: tuple[str, ...] = ()
+    basis: str = ""
+
+    def to_metadata(self) -> dict:
+        def _r(value: Optional[float], digits: int = 4) -> Optional[float]:
+            return None if value is None else round(float(value), digits)
+
+        return {
+            "schema": "vln.carla.post_execution_support_bound.v1",
+            "available": bool(self.available),
+            "baseline_support_deg": _r(self.baseline_support_deg),
+            "support_lower_deg": _r(self.support_lower_deg),
+            "support_upper_deg": _r(self.support_upper_deg),
+            "supported_steering_bounds_deg": {
+                "lower": _r(self.support_lower_deg),
+                "upper": _r(self.support_upper_deg),
+            },
+            "required_steer_deg": _r(self.required_steer_deg),
+            "support_margin_deg": _r(self.support_margin_deg),
+            "degradation_reserve_deg": _r(self.degradation_reserve_deg),
+            "lower_tail_dispersion_deg": _r(self.lower_tail_dispersion_deg),
+            "quantile_uncertainty_deg": _r(self.quantile_uncertainty_deg),
+            "command_load": _r(self.command_load, 6),
+            "duration_factor": _r(self.duration_factor, 6),
+            "maneuver_profile": dict(self.maneuver_profile),
+            "evidence_timestamp": self.evidence_timestamp,
+            "evidence_source_id": self.evidence_source_id,
+            "evidence_source_episode_id": self.evidence_source_episode_id,
+            "evidence_provenance": list(self.evidence_provenance),
+            "evidence_validity": self.evidence_validity,
+            "reasons": list(self.reasons),
+            "basis": self.basis,
+        }
+
+
+def evaluate_post_execution_support(
+    evidence: Any,
+    *,
+    required_steer_deg: Optional[float],
+    maneuver_profile: Optional[Mapping[str, Any]] = None,
+    evidence_validity: Any = None,
+) -> PostExecutionSupportBound:
+    """Lower-bound closed-loop support after a planned Restaging maneuver.
+
+    Missing/unknown evidence or an unquantifiable maneuver profile yields an
+    unavailable bound; callers must not claim ``FEASIBLE_CLOSED_LOOP`` then.
+    """
+
+    def _unavailable(reason: str, **kwargs: Any) -> PostExecutionSupportBound:
+        return PostExecutionSupportBound(
+            available=False,
+            required_steer_deg=(
+                float(required_steer_deg)
+                if type(required_steer_deg) in (int, float)
+                and math.isfinite(float(required_steer_deg))
+                else None
+            ),
+            maneuver_profile=dict(maneuver_profile or {}),
+            evidence_timestamp=kwargs.get("evidence_timestamp"),
+            evidence_source_id=kwargs.get("evidence_source_id"),
+            evidence_source_episode_id=kwargs.get("evidence_source_episode_id"),
+            evidence_provenance=tuple(kwargs.get("evidence_provenance") or ()),
+            evidence_validity=kwargs.get("evidence_validity"),
+            reasons=(reason,),
+            basis="fail_closed: post-execution support lower bound unavailable",
+        )
+
+    if evidence is None:
+        return _unavailable("post_execution_support_evidence_missing")
+    quality = getattr(evidence, "quality", None)
+    provenance = tuple(
+        str(item) for item in (getattr(evidence, "provenance", ()) or ())
+    )
+    meta = {
+        "evidence_timestamp": getattr(evidence, "captured_at", None),
+        "evidence_source_id": getattr(evidence, "source_id", None),
+        "evidence_source_episode_id": getattr(evidence, "source_episode_id", None),
+        "evidence_provenance": provenance,
+        "evidence_validity": (
+            None
+            if evidence_validity is None
+            else getattr(evidence_validity, "to_metadata", lambda: None)()
+        ),
+    }
+    if quality is not None and quality != EVIDENCE_QUALITY_REAL:
+        return _unavailable("post_execution_support_evidence_not_real", **meta)
+    if evidence_validity is not None:
+        if getattr(evidence_validity, "live_eligible", False) is not True:
+            validity_reasons = tuple(
+                str(item)
+                for item in (getattr(evidence_validity, "reasons", ()) or ())
+            )
+            return _unavailable(
+                "post_execution_support_evidence_not_live_eligible:"
+                + ",".join(validity_reasons or ("live_eligible_false",)),
+                **meta,
+            )
+    support_raw = _num(getattr(evidence, "support_envelope_deg", None))
+    low_raw = _num(getattr(evidence, "response_ratio_low", None))
+    if support_raw is None or support_raw <= 0.0 or low_raw is None or low_raw <= 0.0:
+        return _unavailable("post_execution_support_envelope_unavailable", **meta)
+    if type(required_steer_deg) not in (int, float) or not math.isfinite(
+        float(required_steer_deg)
+    ):
+        return _unavailable("post_execution_candidate_steer_unavailable", **meta)
+    required_steer = float(required_steer_deg)
+    if not isinstance(maneuver_profile, Mapping) or not maneuver_profile:
+        return _unavailable("post_execution_maneuver_profile_missing", **meta)
+    duration_s = _num(maneuver_profile.get("predicted_duration_s"))
+    if duration_s is None or duration_s <= 0.0:
+        return _unavailable("post_execution_maneuver_duration_unavailable", **meta)
+    n_high = getattr(evidence, "high_command_sample_count", None)
+    if type(n_high) is not int or n_high <= 0:
+        return _unavailable("post_execution_high_command_sample_count_unavailable", **meta)
+
+    model = SteeringModel.from_production()
+    commandable = float(model.max_commandable_steer_deg)
+    baseline = float(support_raw)
+    q_low = float(low_raw)
+    q_med = _num(getattr(evidence, "response_ratio_median", None))
+    q_high = _num(getattr(evidence, "response_ratio_high", None))
+    if q_med is not None and q_med >= q_low:
+        lower_dispersion_ratio = max(0.0, q_med - q_low)
+    elif q_high is not None and q_high > q_low:
+        lower_dispersion_ratio = 0.5 * (q_high - q_low)
+    else:
+        lower_dispersion_ratio = 0.0
+    lower_tail_dispersion_deg = lower_dispersion_ratio * commandable
+    quantile_uncertainty_deg = (
+        _POST_EXECUTION_QUANTILE_Z
+        * baseline
+        * math.sqrt(
+            _POST_EXECUTION_QUANTILE
+            * (1.0 - _POST_EXECUTION_QUANTILE)
+            / float(n_high)
+        )
+    )
+    uncertainty_reserve_deg = max(
+        lower_tail_dispersion_deg, quantile_uncertainty_deg
+    )
+
+    profile_steer = _num(maneuver_profile.get("max_required_steer_deg"))
+    profile_demand = max(required_steer, profile_steer or 0.0)
+    command_load = max(0.0, min(1.0, profile_demand / baseline))
+    sample_interval = _num(getattr(evidence, "sample_interval_s", None))
+    if sample_interval is None or sample_interval <= 0.0:
+        sample_interval = _DEFAULT_TELEMETRY_SAMPLE_INTERVAL_S
+    observed_exposure_s = max(1.0, float(n_high) * float(sample_interval))
+    high_command_time = _num(maneuver_profile.get("high_command_time_s"))
+    if high_command_time is None:
+        # Unknown high-command content: count the full planned duration.
+        high_command_time = duration_s
+    if high_command_time > 0.0:
+        duration_factor = 0.5 + 0.5 * (
+            high_command_time / (high_command_time + observed_exposure_s)
+        )
+    else:
+        duration_factor = 0.5
+    degradation_reserve_deg = (
+        uncertainty_reserve_deg * command_load * duration_factor
+    )
+    support_lower = baseline - degradation_reserve_deg
+    if support_lower <= 0.0:
+        return _unavailable("post_execution_support_lower_nonpositive", **meta)
+    support_upper = (
+        q_high * commandable
+        if q_high is not None and q_high > 0.0
+        else baseline
+    )
+    return PostExecutionSupportBound(
+        available=True,
+        baseline_support_deg=baseline,
+        support_lower_deg=support_lower,
+        support_upper_deg=support_upper,
+        required_steer_deg=required_steer,
+        support_margin_deg=support_lower - required_steer,
+        degradation_reserve_deg=degradation_reserve_deg,
+        lower_tail_dispersion_deg=lower_tail_dispersion_deg,
+        quantile_uncertainty_deg=quantile_uncertainty_deg,
+        command_load=command_load,
+        duration_factor=duration_factor,
+        maneuver_profile=dict(maneuver_profile),
+        evidence_timestamp=meta["evidence_timestamp"],
+        evidence_source_id=meta["evidence_source_id"],
+        evidence_source_episode_id=meta["evidence_source_episode_id"],
+        evidence_provenance=provenance,
+        evidence_validity=meta["evidence_validity"],
+        reasons=(),
+        basis=(
+            "baseline support_envelope_deg minus bounded degradation reserve; "
+            "reserve = max(observed lower-tail dispersion, one-sided 90% "
+            "finite-sample p10 quantile uncertainty) * command_load * "
+            "duration_factor(planned high-command exposure vs observed "
+            "high-command sample exposure); no per-episode angle constant"
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class EntryReachability:
     geometric_status: str
@@ -868,11 +1941,16 @@ class EntryReachability:
     support_envelope_deg: Optional[float]
     reasons: tuple[str, ...]
     evidence_refs: tuple[str, ...]
+    support_upper_envelope_deg: Optional[float] = None
     sampling_resolution_ok: bool = True
     coarse_turn_segments: int = 0
     windowed_max_curvature_m1: Optional[float] = None
     vertex_max_curvature_m1: Optional[float] = None
     evidence_validity: Optional[dict] = None
+    required_steer_by_direction_deg: Optional[dict] = None
+    directional_support: Optional[dict] = None
+    directional_demands: Optional[dict] = None
+    directional_evidence_scope: Optional[str] = None
 
     @property
     def execution_ready(self) -> bool:
@@ -917,9 +1995,32 @@ class EntryReachability:
                 self.vertex_max_curvature_m1, 6
             ),
             "support_envelope_deg": _round(self.support_envelope_deg, 4),
+            "support_upper_envelope_deg": _round(
+                self.support_upper_envelope_deg, 4
+            ),
+            "supported_steering_bounds_deg": {
+                "lower": _round(self.support_envelope_deg, 4),
+                "upper": _round(self.support_upper_envelope_deg, 4),
+            },
             "reasons": list(self.reasons),
             "evidence_refs": list(self.evidence_refs),
             "evidence_validity": self.evidence_validity,
+            "required_steer_by_direction_deg": (
+                None
+                if self.required_steer_by_direction_deg is None
+                else dict(self.required_steer_by_direction_deg)
+            ),
+            "directional_support": (
+                None
+                if self.directional_support is None
+                else dict(self.directional_support)
+            ),
+            "directional_demands": (
+                None
+                if self.directional_demands is None
+                else dict(self.directional_demands)
+            ),
+            "directional_evidence_scope": self.directional_evidence_scope,
         }
 
 
@@ -1044,6 +2145,10 @@ def _curvature_summary_impl(
         for s in sample_positions
     ]
     windowed_max = max((abs(value) for value in values), default=0.0)
+    windowed_left = max((value for value in values if value > 0.0), default=0.0)
+    windowed_right = max(
+        (-value for value in values if value < 0.0), default=0.0
+    )
     worst_index = max(range(len(values)), key=lambda i: abs(values[i]))
     variation = max(
         (
@@ -1055,6 +2160,49 @@ def _curvature_summary_impl(
     turn = turn_metrics(points)
     turn_radius = turn.get("min_radius_m")
     vertex_max = 0.0 if not turn_radius else 1.0 / float(turn_radius)
+    # Signed vertex curvature for per-direction steering demand.
+    vertex_left = 0.0
+    vertex_right = 0.0
+    for index in range(1, len(points) - 1):
+        previous = points[index - 1]
+        current = points[index]
+        following = points[index + 1]
+        incoming = math.atan2(
+            current[1] - previous[1], current[0] - previous[0]
+        )
+        outgoing = math.atan2(
+            following[1] - current[1], following[0] - current[0]
+        )
+        delta = wrap_angle(outgoing - incoming)
+        if abs(delta) <= 1e-9:
+            continue
+        ax = math.hypot(
+            current[0] - previous[0], current[1] - previous[1]
+        )
+        bx = math.hypot(
+            following[0] - current[0], following[1] - current[1]
+        )
+        cx = math.hypot(
+            following[0] - previous[0], following[1] - previous[1]
+        )
+        if ax <= 1e-9 or bx <= 1e-9 or cx <= 1e-9:
+            continue
+        area2 = abs(
+            (current[0] - previous[0]) * (following[1] - previous[1])
+            - (current[1] - previous[1]) * (following[0] - previous[0])
+        )
+        if area2 <= 1e-12:
+            continue
+        radius = (ax * bx * cx) / (2.0 * area2)
+        if not math.isfinite(radius) or radius <= 1e-9:
+            continue
+        curvature = 1.0 / radius
+        if delta > 0.0:
+            vertex_left = max(vertex_left, curvature)
+        else:
+            vertex_right = max(vertex_right, curvature)
+    left_max = max(windowed_left, vertex_left)
+    right_max = max(windowed_right, vertex_right)
     # Conservative local demand upper bound (CAP-16-02-03-01 P3-2).
     max_abs = max(windowed_max, vertex_max)
     # Sampling resolution: a long chord across a real turn can hide curvature.
@@ -1087,6 +2235,12 @@ def _curvature_summary_impl(
         "windowed_max_abs_curvature_m1": round(windowed_max, 6),
         "vertex_max_abs_curvature_m1": round(vertex_max, 6),
         "max_abs_curvature_m1": round(max_abs, 6),
+        "windowed_left_max_abs_curvature_m1": round(windowed_left, 6),
+        "windowed_right_max_abs_curvature_m1": round(windowed_right, 6),
+        "vertex_left_max_abs_curvature_m1": round(vertex_left, 6),
+        "vertex_right_max_abs_curvature_m1": round(vertex_right, 6),
+        "left_max_abs_curvature_m1": round(left_max, 6),
+        "right_max_abs_curvature_m1": round(right_max, 6),
         "signed_curvature_at_max": round(values[worst_index], 6),
         "min_curvature_radius_m": (
             None if max_abs <= 1e-9 else round(1.0 / max_abs, 4)
@@ -1147,6 +2301,7 @@ def evaluate_entry_reachability(
     closed_loop_evidence: Optional[ClosedLoopEvidence] = None,
     curvature_step_m: float = 0.10,
     evidence_validity: Optional[SteeringEvidenceValidity] = None,
+    motion_directions: Optional[Sequence[str]] = None,
 ) -> EntryReachability:
     """Evaluate all five layers for one Entry route.
 
@@ -1224,6 +2379,30 @@ def evaluate_entry_reachability(
     max_curvature = float(summary["max_abs_curvature_m1"])
     required_steer = model.required_steer_deg(max_curvature)
     required_command = model.required_command(required_steer)
+    left_curvature = float(summary.get("left_max_abs_curvature_m1") or 0.0)
+    right_curvature = float(summary.get("right_max_abs_curvature_m1") or 0.0)
+    required_left = (
+        0.0 if left_curvature <= 1e-9 else model.required_steer_deg(left_curvature)
+    )
+    required_right = (
+        0.0 if right_curvature <= 1e-9 else model.required_steer_deg(right_curvature)
+    )
+    directions = tuple(
+        str(item or "").strip().upper()
+        for item in (motion_directions or ("FORWARD",))
+        if str(item or "").strip()
+    ) or ("FORWARD",)
+    has_reverse = any(item == MOTION_REVERSE for item in directions)
+    directional = getattr(evidence, "directional_evidence", None)
+    if directional is None and isinstance(evidence, Mapping):
+        directional = evidence.get("directional_evidence")
+    directional_support: Optional[dict] = None
+    directional_demands: dict = {
+        "motion_directions": list(directions),
+        "forward_left_required_steer_deg": round(required_left, 4),
+        "forward_right_required_steer_deg": round(required_right, 4),
+    }
+    directional_scope: Optional[str] = None
     sampling_consistent = bool(summary["sampling_consistent"])
     sampling_resolution_ok = bool(summary.get("sampling_resolution_ok", True))
     coarse_turn_segments = int(summary.get("coarse_turn_segments") or 0)
@@ -1271,7 +2450,106 @@ def evaluate_entry_reachability(
         closed_reasons = tuple(
             f"closed_loop_{reason}" for reason in evidence_validity.reasons
         ) or ("closed_loop_evidence_invalid",)
+        directional_scope = "EVIDENCE_INVALID"
+    elif has_reverse:
+        # The recorder contract leaves the physical reverse steering sign
+        # unmeasured; a reverse route cannot inherit forward directional
+        # evidence or the pooled envelope.
+        closed_status = LAYER_UNKNOWN
+        support = None
+        closed_reasons = (
+            "reverse_directional_steering_evidence_unknown:"
+            "reverse_steering_sign_unmeasured",
+        )
+        directional_scope = "REVERSE_UNVERIFIED"
+        directional_support = {
+            "status": LAYER_UNKNOWN,
+            "reasons": list(closed_reasons),
+            "direction_key": "reverse",
+        }
+    elif directional is not None:
+        directional_scope = "DIRECTIONAL"
+        statuses: list[str] = []
+        support_resolutions: dict = {}
+        directional_reasons: list[str] = []
+        feasible_supports: list[float] = []
+        for turn, key, required in (
+            (TURN_LEFT, "forward_left", required_left),
+            (TURN_RIGHT, "forward_right", required_right),
+        ):
+            resolution = directional_required_steer_support(
+                evidence,
+                motion_mode=MOTION_FORWARD,
+                turn_direction=turn,
+                required_steer_deg=required,
+                model=model,
+            )
+            directional_demands[key] = {
+                "required_steer_deg": round(required, 4),
+                "status": resolution["status"],
+                "support_envelope_deg": resolution.get(
+                    "support_envelope_deg"
+                ),
+                "reasons": list(resolution.get("reasons") or ()),
+            }
+            support_resolutions[key] = {
+                "status": resolution["status"],
+                "qualified": bool(
+                    (resolution.get("resolution") or {}).get("qualified")
+                ),
+                "support_envelope_deg": (resolution.get("resolution") or {}).get(
+                    "support_envelope_deg"
+                ),
+                "support_upper_envelope_deg": (
+                    resolution.get("resolution") or {}
+                ).get("support_upper_envelope_deg"),
+                "reasons": list(
+                    (resolution.get("resolution") or {}).get("reasons") or ()
+                ),
+            }
+            if required > 1e-9:
+                statuses.append(resolution["status"])
+                directional_reasons.extend(
+                    str(item) for item in (resolution.get("reasons") or ())
+                )
+                if (
+                    resolution["status"] == LAYER_FEASIBLE
+                    and resolution.get("support_envelope_deg") is not None
+                ):
+                    feasible_supports.append(
+                        float(resolution["support_envelope_deg"])
+                    )
+        directional_support = {
+            "schema": "vln.carla.directional_support_audit.v1",
+            "resolutions": support_resolutions,
+            "demands": {
+                key: value
+                for key, value in directional_demands.items()
+                if key.startswith("forward_")
+            },
+        }
+        if not statuses:
+            # Straight route: zero steering demand, no directional support is
+            # being substituted. The pooled envelope is used only for the
+            # zero-demand sanity check.
+            closed_status, support, closed_reasons = _closed_loop_status(
+                required_steer, model, evidence
+            )
+            directional_scope = "NO_STEERING_DEMAND"
+        elif any(status == LAYER_INFEASIBLE for status in statuses):
+            closed_status = LAYER_INFEASIBLE
+            support = min(feasible_supports) if feasible_supports else None
+            closed_reasons = tuple(dict.fromkeys(directional_reasons))
+        elif any(status == LAYER_UNKNOWN for status in statuses):
+            closed_status = LAYER_UNKNOWN
+            support = min(feasible_supports) if feasible_supports else None
+            closed_reasons = tuple(dict.fromkeys(directional_reasons))
+        else:
+            closed_status = LAYER_FEASIBLE
+            support = min(feasible_supports) if feasible_supports else 0.0
+            closed_reasons = ()
     else:
+        directional_scope = "ABSENT_LEGACY"
         closed_status, support, closed_reasons = _closed_loop_status(
             required_steer, model, evidence
         )
@@ -1297,6 +2575,21 @@ def evaluate_entry_reachability(
         confidence = "EVIDENCE_BACKED"
 
     evidence_refs = tuple(evidence.provenance) if evidence is not None else ()
+    support_upper = None
+    if (
+        support is not None
+        and evidence is not None
+        and getattr(evidence, "quality", None) == EVIDENCE_QUALITY_REAL
+    ):
+        high_ratio = getattr(evidence, "response_ratio_high", None)
+        if type(high_ratio) in (int, float) and math.isfinite(float(high_ratio)):
+            upper_value = (
+                float(high_ratio)
+                * model.max_steer_deg
+                * model.command_limit
+            )
+            if upper_value >= float(support) - 1e-9:
+                support_upper = upper_value
     return EntryReachability(
         geometric_status=geometric_status,
         physical_steering_status=physical_status,
@@ -1318,6 +2611,9 @@ def evaluate_entry_reachability(
         route_length_m=summary.get("route_length_m"),
         sampling_consistent=sampling_consistent,
         support_envelope_deg=None if support is None else round(support, 4),
+        support_upper_envelope_deg=(
+            None if support_upper is None else round(support_upper, 4)
+        ),
         reasons=tuple(dict.fromkeys(reasons)),
         evidence_refs=evidence_refs,
         sampling_resolution_ok=sampling_resolution_ok,
@@ -1329,4 +2625,11 @@ def evaluate_entry_reachability(
         evidence_validity=(
             None if evidence_validity is None else evidence_validity.to_metadata()
         ),
+        required_steer_by_direction_deg={
+            "forward_left": round(required_left, 4),
+            "forward_right": round(required_right, 4),
+        },
+        directional_support=directional_support,
+        directional_demands=directional_demands,
+        directional_evidence_scope=directional_scope,
     )

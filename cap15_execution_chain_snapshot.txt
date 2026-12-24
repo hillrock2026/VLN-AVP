@@ -1,0 +1,1150 @@
+========== GIT BASELINE ==========
+/home/gaosong/workspace/Agentic_Program/VLN-AVP
+cap-learn-04-trajectory-to-skill
+cb262eaf2f5004b3112339ac485d979e9f869962
+ M src/vln/carla/north_w6_required_region_capture.py
+ M src/vln/learning/trajectory_skills/__init__.py
+ M src/vln/learning/trajectory_skills/cli.py
+ M src/vln/learning/trajectory_skills/expressions.py
+ M src/vln/learning/trajectory_skills/ingest.py
+ M src/vln/learning/trajectory_skills/schema.py
+ M src/vln/learning/trajectory_skills/validation.py
+ M tests/vln/test_learn04_trajectory_skill_learning.py
+?? "-files --others --exclude-standard"
+?? artifacts/
+?? cap15_03_03_fix_git_state.txt
+?? cap15_03_04_02_01_git_state.txt
+?? cap15_06_03_01_carla_python_runtime_check.txt
+?? cap15_06_03_01_carla_runtime_resolution_check.txt
+?? cap15_06_03_02_stage_a_r2_result_summary.txt
+?? cap15_06_03_02_stage_a_r2_stdout.txt
+?? cap15_execution_chain_snapshot.txt
+?? configs/ab02_02_04_w4_bay11_joint.json
+?? configs/ab02_02_05_near_staging_bay11_joint.json
+?? configs/ab03_06_w7_yaw90.json
+?? configs/ab03_07_baseline_run04.json
+?? configs/ab03_07_baseline_run04_r2.json
+?? configs/ab03_07_w4_bay11.json
+?? configs/ab03_07_w4_bay11_scenario.json
+?? configs/ab03_08_02a_w7_ahead.json
+?? configs/ab03_08_02a_w7_ahead_r1.json
+?? configs/ab03_08_03a_start03_heading_r1.json
+?? configs/ab03_08_03a_w7_ahead_nominal.json
+?? configs/ab03_08_03a_w7_ahead_nominal_r1.json
+?? configs/cap15_05_06_01a_w7_bay03_intent_consistent.json
+?? configs/cap_learn_02_02_acquisition.json
+?? configs/cap_learn_02_02_acquisition_declared.json
+?? configs/cap_learn_02_02_acquisition_declared_start2.json
+?? configs/cap_learn_02_02_smoke.json
+?? configs/cap_learn_02_02_w7_bay03_yaw100.json
+?? docs/CAP-15-AUTO-SKILL-DEMO-01A-UNSEEN-SCENE-BOOTSTRAP.md
+?? docs/M1-VLN-AVP-CAP-13-01-02-REVIEW.md
+?? docs/evidence/ab-01/
+?? docs/evidence/ab-02-02-02a/
+?? docs/evidence/ab-02-02-03/
+?? docs/evidence/ab-02-02-04/
+?? docs/evidence/ab-02-02-05/
+?? docs/evidence/ab-02-02-06/
+?? docs/evidence/ab-02-02-08/
+?? docs/evidence/ab-02-02-09/
+?? docs/evidence/ab-02-02-10-02/
+?? docs/evidence/ab-02-02-10-03/
+?? docs/evidence/ab-02/
+?? docs/evidence/ab-03-01-01/
+?? docs/evidence/ab-03-01-02/
+?? docs/evidence/ab-03-02-01/
+?? docs/evidence/ab-03-02-02/
+?? docs/evidence/ab-03-02-03/
+?? docs/evidence/ab-03-02-04/
+?? docs/evidence/ab-03-02-05/
+?? docs/evidence/ab-03-03-02/
+?? docs/evidence/ab-03-03-03-01/
+?? docs/evidence/ab-03-03-04/
+?? docs/evidence/ab-03-03-05/
+?? docs/evidence/c2-01/
+?? docs/evidence/cap-08a-01/
+?? docs/evidence/cap-08b-01-attempt1-arg-validation/
+?? docs/evidence/cap-08b-01-attempt2-stopped-before-model/
+?? docs/evidence/cap-08b-01-attempt3-stale-floor/
+?? docs/evidence/cap-08b-01-attempt4-real-model-arbitration-bug/
+?? docs/evidence/cap-08b-01/
+?? docs/evidence/cap-08b-02/
+?? docs/evidence/cap-08c-01-attempt1-keyerror/
+?? docs/evidence/cap-08c-01-attempt2-session-mismatch/
+?? docs/evidence/cap-08c-01-preflight/
+?? docs/evidence/cap-08c-01/
+?? docs/evidence/cap-12-03-07-02/
+?? docs/evidence/cap-12-03-07-03-03-01/
+?? docs/evidence/cap-12-03-07-03-03-02/
+?? docs/evidence/cap-12-03-07-03-03-03a/
+?? docs/evidence/cap-12-03-07-03-03-03b/
+?? docs/evidence/cap-12-03-07-03-03-03c/03b-merged-run-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_capture_r1/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_inventory/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_merged_r1/
+?? docs/evidence/cap-12-demo-01/
+?? docs/evidence/cap-12-demo-02/
+?? docs/evidence/cap-13-01-01/
+?? docs/evidence/cap-13-01-02/
+?? docs/evidence/cap-14-01/
+?? docs/evidence/cap-15-02-01/
+?? docs/evidence/cap-15-02-02/
+?? docs/evidence/cap-15-02-03/
+?? docs/evidence/cap-15-02-04-01/
+?? docs/evidence/cap-15-02-04-02b/
+?? docs/evidence/cap-15-04-02/
+?? docs/evidence/cap-15-04-03/
+?? docs/evidence/cap-15-05-02/
+?? docs/evidence/cap-15-05-03/
+?? docs/evidence/cap-15-05-05-02/
+?? docs/evidence/cap-15-05-06-01b/
+?? docs/evidence/cap-15-06-03-02/
+?? docs/evidence/cap-15-06-03-04/
+?? docs/evidence/cap-15-06-03-05/
+?? docs/evidence/cap-15-06-03-06/
+?? docs/evidence/cap-15-06-03-07/
+?? docs/evidence/cap-15-07-01/
+?? docs/evidence/cap-15-07-02a/
+?? docs/evidence/cap-15-07-02b/
+?? docs/evidence/cap-15-07-03-01/
+?? docs/evidence/cap-15-auto-skill-demo-01a/
+?? docs/evidence/cap-15-auto-skill-demo-01b/
+?? docs/evidence/cap-15-demo-01-03/
+?? docs/evidence/cap07a/
+?? docs/evidence/cap07b-01-w4-4096/
+?? docs/evidence/cap07b-01-w6/
+?? docs/evidence/cap07b-01/
+?? docs/evidence/carla-01a/
+?? docs/evidence/carla-01b/
+?? docs/evidence/carla-01c/
+?? docs/evidence/carla-01d/
+?? docs/evidence/carla-01e/
+?? docs/evidence/carla-02-regression-01b-nominal/
+?? docs/evidence/carla-02-regression-01b-obstacle/
+?? docs/evidence/carla-02-run2/
+?? docs/evidence/carla-02-run3/
+?? docs/evidence/carla-02-run4/
+?? docs/evidence/carla-02-run5/
+?? docs/evidence/carla-02-run6/
+?? docs/evidence/carla-02-safety-auth-fail/
+?? docs/evidence/carla-02-safety-intent-reject/
+?? docs/evidence/carla-02/
+?? docs/evidence/carla-03a-regression-01b-nominal/
+?? docs/evidence/carla-03a-regression-01b-obstacle/
+?? docs/evidence/carla-03a-run2/
+?? docs/evidence/carla-03a-run3/
+?? docs/evidence/carla-03a/
+?? docs/evidence/carla-03b-regression-01b-nominal/
+?? docs/evidence/carla-03b-regression-01b-obstacle/
+?? docs/evidence/carla-03b-routeA-w4-goal/
+?? docs/evidence/carla-03b-routeB-w6-w9-run2/
+?? docs/evidence/carla-03b-routeB-w6-w9/
+?? docs/evidence/carla-03b-routeC-w4-w9/
+?? docs/evidence/carla-03b-routeC-w8-goal-run2/
+?? docs/evidence/carla-03b-routeC-w8-goal-run3/
+?? docs/evidence/carla-03b-routeC-w8-goal-run4/
+?? docs/evidence/carla-03b-routeC-w8-goal-run5/
+?? docs/evidence/carla-03b-routeC-w8-goal/
+?? docs/evidence/carla-03b/
+?? docs/evidence/carla-04a02-direct/
+?? docs/evidence/carla-04a02-goalA-final/
+?? docs/evidence/carla-04a02-goalA-final2/
+?? docs/evidence/carla-04a02-goalA-negative-red/
+?? docs/evidence/carla-04a02-goalA-negative2/
+?? docs/evidence/carla-04a02-goalA-run2/
+?? docs/evidence/carla-04a02-goalA-run3/
+?? docs/evidence/carla-04a02-goalA-run4/
+?? docs/evidence/carla-04a02-goalA/
+?? docs/evidence/carla-04a02-goalB-final/
+?? docs/evidence/carla-04a02-goalB-final2/
+?? docs/evidence/carla-04a02-goalB-run1/
+?? docs/evidence/carla-04b-goalA-far-final/
+?? docs/evidence/carla-04b-goalA-far-final2/
+?? docs/evidence/carla-04b-goalA-far-final3/
+?? docs/evidence/carla-04b-goalA-far-run1/
+?? docs/evidence/carla-04b-goalA-far-run2/
+?? docs/evidence/carla-04b-goalA-far-run3/
+?? docs/evidence/carla-04b-goalA-far-run4/
+?? docs/evidence/carla-04b-goalA-far-run5/
+?? docs/evidence/carla-04b-goalB-far-final/
+?? docs/evidence/carla-04b-goalB-far-final2/
+?? docs/evidence/carla-04b-goalB-far-final3/
+?? docs/evidence/carla-04b-goalB-far-final4/
+?? docs/evidence/carla-04b-goalB-far/
+?? docs/evidence/carla-04b-goalB-fork-direct/
+?? docs/evidence/carla-04b-goalB-fork-final/
+?? docs/evidence/carla-04b-goalB-fork-final2/
+?? docs/evidence/carla-04b-goalB-fork/
+?? docs/evidence/carla-04b-negative-wrong-target-final/
+?? docs/evidence/carla-04b-negative-wrong-target-final2/
+?? docs/evidence/carla-04b-negative-wrong-target/
+?? docs/evidence/carla-04b-preflight/
+?? docs/evidence/carla-04b-verification.json
+?? docs/evidence/carla-04c-multipoint-run1/
+?? docs/evidence/carla-04c-multipoint-run2/
+?? docs/evidence/carla-04c-multipoint-run3/
+?? docs/evidence/carla-04c-multipoint-run4/
+?? docs/evidence/carla-04c-negative-identity/
+?? docs/evidence/carla-04c-negative-j2-conflict/
+?? docs/evidence/carla-04c-negative-unreachable-precheck.txt
+?? docs/evidence/carla-04c-preflight/
+?? docs/evidence/carla-04c-regression-goalB-fork/
+?? docs/evidence/carla-04c-verification.json
+?? docs/evidence/carla-04d-preflight/
+?? docs/evidence/carla-04d-recovery-run1/
+?? docs/evidence/carla-04d-recovery-run2/
+?? docs/evidence/carla-04d-recovery-run3/
+?? docs/evidence/carla-04d-recovery-run4/
+?? docs/evidence/carla-04d-recovery-run5/
+?? docs/evidence/carla-04d-recovery-run6/
+?? docs/evidence/carla-04d-recovery-run7/
+?? docs/evidence/carla-04d-recovery-run8/
+?? docs/evidence/carla-04d-recovery-run9/
+?? docs/evidence/carla-04d-verification.json
+?? docs/evidence/carla-05a-preflight/
+?? docs/evidence/carla-05a-recovery-east-run1/
+?? docs/evidence/carla-05a-recovery-east-upstream-run1/
+?? docs/evidence/carla-05a-recovery-north-control-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run2/
+?? docs/evidence/carla-05b-preflight/
+?? docs/evidence/carla-05b-recovery-a-run1/
+?? docs/evidence/carla-05b-recovery-a-run2/
+?? docs/evidence/carla-05b-recovery-a-upstream-run1/
+?? docs/evidence/carla-05b-recovery-a-upstream-run2/
+?? docs/evidence/carla-05b-recovery-b-run1/
+?? docs/evidence/carla-05b-recovery-c-run1/
+?? docs/evidence/carla-05b-recovery-c-run2/
+?? docs/evidence/carla-06-preflight/
+?? docs/evidence/carla-07b/
+?? docs/evidence/carla-07c/
+?? docs/evidence/carla-07d/
+?? docs/evidence/carla-demo-01-medium-preflight/
+?? docs/evidence/carla-demo-01-preflight/
+?? docs/evidence/carla-demo-01/
+?? docs/evidence/carla-demo-02/
+?? docs/evidence/carla-demo-03/
+?? docs/evidence/carla-demo-04/
+?? docs/evidence/carla-demo-04b/
+?? docs/evidence/carla-demo-05a/
+?? docs/evidence/carla-demo-05b/
+?? docs/evidence/carla-demo-06a/
+?? docs/evidence/carla-demo-07a/
+?? docs/evidence/carla-demo-07b/
+?? docs/evidence/carla-demo-08a/
+?? docs/evidence/post-04-01-geo-01/
+?? docs/evidence/post-04-01-real-02/
+?? docs/evidence/vln-avp-cap-08c-02-demo-attempt1-binding-model-error/
+?? docs/evidence/vln-avp-cap-08c-02-demo/
+?? docs/evidence/vln-avp-cap-09a-03/
+?? docs/evidence/vln-avp-cap-10a-01/
+?? docs/evidence/vln-avp-cap-10b-01a/
+?? docs/evidence/vln-avp-cap-10b-01b/
+?? docs/evidence/vln-avp-cap-10b-01c/
+?? docs/evidence/vln-avp-cap-10b-02/
+?? docs/evidence/vln-avp-cap-11a-03/
+?? docs/evidence/vln-avp-cap-11a-04/
+?? docs/evidence/vln-avp-cap-11a-post-01a/
+?? docs/evidence/vln-avp-cap-11a-post-02/
+?? docs/evidence/vln-avp-cap-11a/
+?? docs/evidence/vln-avp-cap-11b-01-real-01/
+?? docs/evidence/vln-avp-cap-12-01-02/
+?? docs/evidence/vln-avp-cap-12-01-03/
+?? docs/evidence/vln-avp-cap-12-01-04b-real-01/
+?? docs/evidence/vln-avp-cap-12-02-01/
+?? docs/evidence/vln-avp-cap-12-02-02/
+?? docs/evidence/vln-avp-cap-12-02-03/
+?? docs/evidence/vln-avp-cap-12-03-01/
+?? docs/evidence/vln-avp-cap-12-03-02-02/
+?? docs/evidence/vln-avp-cap-12-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03/
+?? docs/evidence/vln-avp-cap-12-03-04-02-02/
+?? docs/evidence/vln-avp-cap-12-03-04-02-03/
+?? docs/evidence/vln-avp-cap-12-03-05-01/
+?? docs/evidence/vln-avp-cap-12-03-05-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-01-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-02/
+?? docs/evidence/vln-avp-parking-compilation/
+?? docs/evidence/vln-avp-post-04-01-real-01/
+?? docs/evidence/vln-carla-cap-01/
+?? docs/evidence/vln-carla-cap-02a/
+?? docs/evidence/vln-carla-cap-02b/
+?? docs/evidence/vln-carla-cap-02c/
+?? docs/evidence/vln-carla-cap-03/
+?? docs/evidence/vln-carla-cap-04/
+?? docs/evidence/vln-carla-cap-05/
+?? docs/evidence/vln-carla-cap-06/
+?? docs/evidence/vln-carla-cap-07b-02-attempt1-missing-raw/
+?? docs/evidence/vln-carla-cap-07b-02-attempt2-preexisting-actors/
+?? docs/evidence/vln-carla-cap-07b-02/
+?? docs/evidence/vln-carla-cap-07b-03-attempt1-understeer/
+?? docs/evidence/vln-carla-cap-07b-03/
+?? docs/evidence/vln-carla-cap-07b-04-attempt1-corridor/
+?? docs/evidence/vln-carla-cap-07b-04-attempt2-arc-residual/
+?? docs/evidence/vln-carla-cap-07b-04-attempt3-terminal-reverse/
+?? docs/evidence/vln-carla-cap-07b-04-attempt4-terminal-verifier/
+?? docs/evidence/vln-carla-cap-07b-04/
+?? docs/evidence/vln-carla-cap-07b-05-attempt1-handoff-leftover/
+?? docs/evidence/vln-carla-cap-07b-05-attempt2-phase-floor/
+?? docs/evidence/vln-carla-cap-07b-05/
+?? docs/evidence/vln-carla-cap-07b-06-attempt1-runner-nameerror/
+?? docs/evidence/vln-carla-cap-07b-06/
+?? docs/evidence/vln-carla-cap-08c-01-attempt1-missing-decision/
+?? docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context/
+?? docs/evidence/vln-carla-cap-08c-01/
+?? docs/evidence/vln-carla-demo-09a/
+?? docs/evidence/vln-carla-demo-10a/
+?? docs/evidence/vln-carla-perf-03-r2/
+?? docs/evidence/vln-carla-perf-03/
+?? docs/evidence/vln-carla-perf-05/
+?? docs/evidence/vln-carla-perf-06/
+?? docs/evidence/vln-perf-01/
+?? docs/evidence/vln-perf-02/
+?? docs/learning/
+?? images/
+?? scripts/ab01_scene_composition.py
+?? scripts/ab02_02_02a_area_discovery.py
+?? scripts/ab02_02_02a_capture_videos.py
+?? scripts/ab02_02_03_capture_start_footprint.py
+?? scripts/ab02_02_03_joint_planning.py
+?? scripts/ab02_02_05_joint_planning.py
+?? scripts/ab02_02_06_preflight.py
+?? scripts/ab02_capture_joint_corridor.py
+?? scripts/ab02_joint_planning.py
+?? scripts/ab02_live_ego_joint.py
+?? scripts/ab03_03_02_real_probe.py
+?? scripts/ab03_06_experiment.py
+?? scripts/build_parking_compilation.py
+?? scripts/cap12030703303i0302_capture.py
+?? scripts/cap12030703303i0302_reevaluate.py
+?? scripts/cap130102_graph_parking.py
+?? scripts/cap15_02_03_scene_derived_planner_validation.py
+?? scripts/cap15_auto_skill_demo01a_scene_bootstrap.py
+?? scripts/carla_ab03_01_01_scene_snapshot.py
+?? scripts/carla_ab03_01_02_scene_geometry.py
+?? scripts/carla_ab03_02_01_scene_constraints.py
+?? scripts/carla_ab03_02_02_runtime_association.py
+?? scripts/carla_ab03_02_03_task_understanding.py
+?? scripts/carla_ab03_02_04_target_grounding.py
+?? scripts/carla_ab03_02_05_planner_adapter.py
+?? scripts/carla_cap15_02_04_01_live_scene_planning.py
+?? scripts/carla_cap15_05_04_entry_clearance_validation.py
+?? src/vln/carla/active_observation.py
+?? src/vln/carla/alignment_reachability.py
+?? src/vln/carla/auto_task_understanding.py
+?? src/vln/carla/automatic_target_grounding.py
+?? src/vln/carla/candidate_bay_consistency.py
+?? src/vln/carla/connector_topology_planning.py
+?? src/vln/carla/directional_usability.py
+?? src/vln/carla/dynamic_hit_attribution.py
+?? src/vln/carla/entry_clearance.py
+?? src/vln/carla/joint_execution.py
+?? src/vln/carla/joint_parking.py
+?? src/vln/carla/live_bay_geometry.py
+?? src/vln/carla/live_candidate_grounding.py
+?? src/vln/carla/live_planning.py
+?? src/vln/carla/live_scene_planning.py
+?? src/vln/carla/measured_entry_geometry.py
+?? src/vln/carla/mid_obstacle.py
+?? src/vln/carla/planner_adapter.py
+?? src/vln/carla/planner_observation_requirements.py
+?? src/vln/carla/production_entry_adaptation.py
+?? src/vln/carla/runtime_floor_evidence.py
+?? src/vln/carla/runtime_occupancy.py
+?? src/vln/carla/runtime_scene_state.py
+?? src/vln/carla/scene_bootstrap.py
+?? src/vln/carla/scene_constraints.py
+?? src/vln/carla/scene_derived_planning.py
+?? src/vln/carla/scene_entry_maneuvers.py
+?? src/vln/carla/scene_geometry.py
+?? src/vln/carla/scene_snapshot.py
+?? src/vln/carla/scene_target_geometry.py
+?? src/vln/carla/target_profiles.py
+?? src/vln/carla/target_region_capture.py
+?? src/vln/carla/targeted_observation.py
+?? src/vln/experiment/
+?? src/vln/learning/trajectory_skills/behavior_discovery.py
+?? src/vln/learning/trajectory_skills/candidate_generation.py
+?? src/vln/learning/trajectory_skills/contract_validation.py
+?? src/vln/learning/trajectory_skills/features.py
+?? src/vln/skills/
+?? tests/integration/test_cap13_01_02_kernel_session.py
+?? tests/integration/test_cap15_demo01_02_kernel_motion_real_kernel.py
+?? tests/vln/test_ab01_planner_driven_composition.py
+?? tests/vln/test_ab02_02_04_target_profiles.py
+?? tests/vln/test_ab02_02_05_alignment_reachability.py
+?? tests/vln/test_ab02_02_06_joint_alignment_margin.py
+?? tests/vln/test_ab02_02_08_entry_terminal_recovery.py
+?? tests/vln/test_ab02_02_09_adaptive_refinement.py
+?? tests/vln/test_ab02_02_10_03_trajectory_residual_floor.py
+?? tests/vln/test_ab02_joint_parking.py
+?? tests/vln/test_ab03_02_02_runtime_association.py
+?? tests/vln/test_ab03_02_03_task_understanding.py
+?? tests/vln/test_ab03_02_04_target_grounding.py
+?? tests/vln/test_ab03_02_05_planner_adapter.py
+?? tests/vln/test_ab03_03_01_planner_graph.py
+?? tests/vln/test_ab03_03_02_production_context.py
+?? tests/vln/test_ab03_03_04_live_planning.py
+?? tests/vln/test_ab03_03_05_active_observation.py
+?? tests/vln/test_ab03_06_experiment.py
+?? tests/vln/test_ab03_08_02a_w7_ahead.py
+?? tests/vln/test_cap13_01_02_kernel_dispatch.py
+?? tests/vln/test_cap13_02_03_01_scene_pipeline.py
+?? tests/vln/test_cap13_02_03_02_runner_integration.py
+?? tests/vln/test_cap13_02_03_03_01_runtime_occupancy.py
+?? tests/vln/test_cap13_02_03_03_02_01_live_observation.py
+?? tests/vln/test_cap13_02_03_03_02_02_01_graph_update.py
+?? tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py
+?? tests/vln/test_cap13_02_03_03_02_02_03_01a_post_approach_obstacle.py
+?? tests/vln/test_cap13_02_03_03_02_02_03_02_dynamic_replan.py
+?? tests/vln/test_cap13_02_03_03_02_02_03_runtime_dynamic.py
+?? tests/vln/test_cap13_skill_framework.py
+?? tests/vln/test_cap14_01_replay_handoff.py
+?? tests/vln/test_cap15_02_01_live_bay_geometry.py
+?? tests/vln/test_cap15_02_02_measured_entry_directional.py
+?? tests/vln/test_cap15_02_03_scene_derived_planning.py
+?? tests/vln/test_cap15_02_04_01_live_scene_planning.py
+?? tests/vln/test_cap15_02_04_02_live_candidate_grounding.py
+?? tests/vln/test_cap15_02_04_02b_occupancy_evidence.py
+?? tests/vln/test_cap15_03_01_requirement_extraction.py
+?? tests/vln/test_cap15_03_02_skill_composition.py
+?? tests/vln/test_cap15_03_03_parameter_instantiation.py
+?? tests/vln/test_cap15_03_04_01_production_dispatch.py
+?? tests/vln/test_cap15_03_04_02_01_incremental_execution.py
+?? tests/vln/test_cap15_03_04_02_02_entry_wiring.py
+?? tests/vln/test_cap15_03_04_02_02_production_entry_adaptation.py
+?? tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py
+?? tests/vln/test_cap15_04_02a_live_candidate_grounding.py
+?? tests/vln/test_cap15_05_01_vehicle_envelope_occupancy.py
+?? tests/vln/test_cap15_05_03_runtime_floor_evidence.py
+?? tests/vln/test_cap15_05_04_entry_clearance.py
+?? tests/vln/test_cap15_05_05_01_live_candidate_grounding.py
+?? tests/vln/test_cap15_05_06_01a_w7_intent_consistency.py
+?? tests/vln/test_cap15_05_06_02_targeted_observation.py
+?? tests/vln/test_cap15_06_03_03_candidate_bay_consistency.py
+?? tests/vln/test_cap15_06_03_05_planner_observation_requirements.py
+?? tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py
+?? tests/vln/test_cap15_06_03_07_lateral_observation.py
+?? tests/vln/test_cap15_07_01_ego_self_exclusion.py
+?? tests/vln/test_cap15_07_02a_entry_ego_self.py
+?? tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py
+?? tests/vln/test_cap15_07_03_01_bidirectional_entry.py
+?? tests/vln/test_cap15_demo01_02_kernel_motion_binding.py
+?? tests/vln/test_cap15_demo01_03_live_driver.py
+?? tests/vln/test_cap15_demo01_live_pipeline.py
+?? tests/vln/test_cap15_demo01a_scene_bootstrap.py
+?? tests/vln/test_cap15_entry_clearance_evidence_fix.py
+?? tests/vln/test_connector_topology_planning.py
+?? tests/vln/test_learn02_02_production_mode.py
+?? tests/vln/test_learn02_03_canonical_normalization.py
+?? tests/vln/test_learn02_04_01_behavior_discovery.py
+?? tests/vln/test_learn02_04_02_01_contract_candidates.py
+?? tests/vln/test_learn02_04_02_02_contract_validation.py
+?? tests/vln/test_learn05_acquisition.py
+?? tests/vln/test_refinement_obstacle_input.py
+?? tests/vln/test_scene_constraints.py
+?? tests/vln/test_scene_geometry.py
+?? tests/vln/test_scene_snapshot.py
+?? tests/vln/test_scene_target_geometry.py
+453
+========== CAP-15 EXECUTION FILES ==========
+tests/vln/test_ab02_joint_parking.py:41:    SkillGraphValidator,
+tests/vln/test_ab02_joint_parking.py:260:    validation = SkillGraphValidator(
+tests/vln/test_ab02_joint_parking.py:282:    mismatch = SkillGraphValidator(
+tests/vln/test_ab02_joint_parking.py:432:    validation = SkillGraphValidator(
+tests/vln/test_ab03_03_01_planner_graph.py:5:``SkillComposer``/``SkillGraphValidator`` and the real CAP-13 graph runtime
+tests/vln/test_ab03_03_01_planner_graph.py:54:from vln.skills.graph import SkillGraph, SkillNode
+tests/vln/test_ab03_03_01_planner_graph.py:60:from vln.skills.session_runtime import GraphSessionRunner
+tests/vln/test_ab03_03_01_planner_graph.py:61:from vln.skills.validator import SkillGraphValidator
+tests/vln/test_ab03_03_01_planner_graph.py:680:    graph = SkillGraph(
+tests/vln/test_ab03_03_01_planner_graph.py:694:    validation = SkillGraphValidator(
+tests/vln/test_ab03_03_01_planner_graph.py:699:    runner = GraphSessionRunner(registry)
+tests/integration/test_cap13_01_02_kernel_session.py:5:    graph motion node -> KernelMotionDelegate/KernelSessionLink
+tests/integration/test_cap13_01_02_kernel_session.py:29:    KernelMotionDelegate,
+tests/integration/test_cap13_01_02_kernel_session.py:301:    delegate = KernelMotionDelegate(link, stage, stage_name="entry")
+tests/integration/test_cap15_demo01_02_kernel_motion_real_kernel.py:3:``build_kernel_dispatch_delegate`` is a real :class:`KernelMotionDelegate` whose
+tests/vln/test_learn02_04_02_02_contract_validation.py:4:``SkillGraphValidator``. Negative tests mutate a copy of one real candidate or
+tests/vln/test_learn02_04_02_02_contract_validation.py:298:# Negative graph tests use the real SkillGraph / Validator
+tests/vln/test_cap15_03_03_parameter_instantiation.py:46:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_03_parameter_instantiation.py:163:        skill_id: KernelMotionDelegate(
+tests/vln/test_cap15_03_03_parameter_instantiation.py:353:    assert result.status == InstantiationStatus.READY_FOR_EXECUTION
+tests/vln/test_cap15_03_03_parameter_instantiation.py:387:    assert result.status == InstantiationStatus.READY_FOR_EXECUTION
+tests/vln/test_cap15_03_03_parameter_instantiation.py:592:    assert result.status == InstantiationStatus.READY_FOR_EXECUTION
+tests/vln/test_cap15_03_03_parameter_instantiation.py:814:    assert result.status != InstantiationStatus.READY_FOR_EXECUTION
+tests/vln/test_cap15_03_02_skill_composition.py:1:"""CAP-15-03-02: requirement extraction -> skill selection -> SkillGraph.
+tests/vln/test_cap15_03_02_skill_composition.py:53:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_02_skill_composition.py:210:        skill_id: KernelMotionDelegate(
+tests/vln/test_cap15_demo01_live_pipeline.py:7:``GraphSessionRunner`` -> ``KernelMotionDelegate``) with a controlled,
+tests/vln/test_cap15_demo01_live_pipeline.py:27:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_demo01_live_pipeline.py:39:from vln.skills.session_runtime import GraphSessionRunner
+tests/vln/test_cap15_demo01_live_pipeline.py:86:        delegates[skill_id] = KernelMotionDelegate(link, _stage, stage_name=skill_id)
+tests/vln/test_cap15_demo01_live_pipeline.py:94:        runner=GraphSessionRunner(registry, link=link),
+tests/vln/test_cap15_demo01_live_pipeline.py:295:# 3. Dynamic requirements + SkillGraph generation
+tests/vln/test_cap13_02_03_03_02_02_03_02_dynamic_replan.py:36:from vln.skills.graph import SkillGraph
+tests/vln/test_cap13_02_03_03_02_02_03_02_dynamic_replan.py:343:    graph = SkillGraph.from_dict(
+tests/vln/test_cap13_02_03_03_02_02_03_02_dynamic_replan.py:470:        start : text.index("runner = GraphSessionRunner(", start)
+tests/vln/test_cap13_02_03_03_02_02_01_graph_update.py:26:from vln.skills.graph import SkillGraph, SkillNode
+tests/vln/test_cap13_02_03_03_02_02_01_graph_update.py:54:from vln.skills.validator import NodeReadiness, SkillGraphValidator, ValidationResult
+tests/vln/test_cap13_02_03_03_02_02_01_graph_update.py:81:    validation = SkillGraphValidator(
+tests/vln/test_cap13_02_03_03_02_02_01_graph_update.py:447:    graph = SkillGraph(
+tests/vln/test_ab01_planner_driven_composition.py:28:    SkillGraphValidator,
+tests/vln/test_ab01_planner_driven_composition.py:107:    return SkillGraphValidator(
+tests/vln/test_ab01_planner_driven_composition.py:342:        validation = SkillGraphValidator(
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:7::class:`GraphSessionRunner`.
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:23:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:36:    GraphSessionRunner,
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:146:        delegates[skill_id] = KernelMotionDelegate(
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:166:    runner = GraphSessionRunner(registry, link=link)
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:660:        assert isinstance(contract.implementation, KernelMotionDelegate)
+tests/vln/test_cap15_03_04_02_02_production_entry_adaptation.py:48:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_04_02_02_production_entry_adaptation.py:177:        skill_id: KernelMotionDelegate(
+tests/vln/test_cap15_03_01_requirement_extraction.py:79:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_01_requirement_extraction.py:391:        skill_id: KernelMotionDelegate(
+tests/vln/test_ab03_03_02_production_context.py:51:from vln.skills.graph import SkillGraph, SkillNode
+tests/vln/test_ab03_03_02_production_context.py:52:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_ab03_03_02_production_context.py:58:from vln.skills.session_runtime import GraphSessionRunner
+tests/vln/test_ab03_03_02_production_context.py:59:from vln.skills.validator import SkillGraphValidator
+tests/vln/test_ab03_03_02_production_context.py:235:            executors[skill_id] = KernelMotionDelegate(
+tests/vln/test_ab03_03_02_production_context.py:582:    runner = GraphSessionRunner(registry)
+tests/vln/test_ab03_03_02_production_context.py:610:    runner = GraphSessionRunner(registry)
+tests/vln/test_ab03_03_02_production_context.py:631:    runner = GraphSessionRunner(registry)
+tests/vln/test_ab03_03_02_production_context.py:674:        assert isinstance(contract.implementation, KernelMotionDelegate)
+tests/vln/test_ab03_03_02_production_context.py:679:        assert isinstance(contract.implementation, KernelMotionDelegate)
+tests/vln/test_ab03_03_02_production_context.py:1002:    validation = SkillGraphValidator(
+tests/vln/test_ab03_03_02_production_context.py:1027:    validation = SkillGraphValidator(
+src/vln/carla/scene_bootstrap.py:793:        "- no target coordinate, bay id or fixed SkillGraph introduced;",
+tests/vln/test_cap15_03_04_01_production_dispatch.py:6:contracts carry real :class:`KernelMotionDelegate` executors, so the dispatch
+tests/vln/test_cap15_03_04_01_production_dispatch.py:19:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_04_01_production_dispatch.py:103:    """Duck-typed GraphSessionRunner: records the hand-off, runs nothing."""
+tests/vln/test_cap15_03_04_01_production_dispatch.py:135:        skill_id: KernelMotionDelegate(
+tests/vln/test_cap15_03_04_01_production_dispatch.py:229:    assert instantiation.status == InstantiationStatus.READY_FOR_EXECUTION
+tests/vln/test_cap15_03_04_01_production_dispatch.py:693:        "vln.motion.approach": KernelMotionDelegate(
+tests/vln/test_cap15_03_04_01_production_dispatch.py:754:    assert insufficient.status != InstantiationStatus.READY_FOR_EXECUTION
+tests/vln/test_cap15_03_04_01_production_dispatch.py:780:        assert isinstance(contract.implementation, KernelMotionDelegate)
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:7:``dispatch_instantiated_graph`` -> ``GraphSessionRunner``.
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:18:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:36:from vln.skills.session_runtime import GraphSessionRunner
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:153:        delegates[skill_id] = KernelMotionDelegate(
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:269:    runner = GraphSessionRunner(registry, link=link)
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:357:        assert isinstance(contract.implementation, KernelMotionDelegate)
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:507:    runner = GraphSessionRunner(registry, link=link)
+tests/vln/test_cap13_01_02_kernel_dispatch.py:24:    SkillGraph,
+tests/vln/test_cap13_01_02_kernel_dispatch.py:25:    SkillGraphValidator,
+tests/vln/test_cap13_01_02_kernel_dispatch.py:35:    KernelMotionDelegate,
+tests/vln/test_cap13_01_02_kernel_dispatch.py:48:    GraphSessionRunner,
+tests/vln/test_cap13_01_02_kernel_dispatch.py:465:            "vln.motion.entry": KernelMotionDelegate(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:472:    assert isinstance(contract.implementation, KernelMotionDelegate)
+tests/vln/test_cap13_01_02_kernel_dispatch.py:509:    before = SkillGraphValidator(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:519:            executors[skill_id] = KernelMotionDelegate(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:526:    after = SkillGraphValidator(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:574:    validation = SkillGraphValidator(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:612:    return SkillGraphValidator(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:634:    graph = SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:637:    state = GraphSessionRunner(registry).run(graph, _validation_for(registry, graph), {})
+tests/vln/test_cap13_01_02_kernel_dispatch.py:675:    graph = SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:680:    runner = GraphSessionRunner(registry, state_path=state_path)
+tests/vln/test_cap13_01_02_kernel_dispatch.py:686:    resumed = GraphSessionRunner(registry).run(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:710:        {"vln.motion.entry": KernelMotionDelegate(link, stage, stage_name="entry")},
+tests/vln/test_cap13_01_02_kernel_dispatch.py:734:    state = GraphSessionRunner(registry, link=link).run(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:750:            "vln.motion.entry": KernelMotionDelegate(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:777:    state = GraphSessionRunner(registry, link=link).run(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:811:    return SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:871:    graph = SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:875:    state = GraphSessionRunner(registry, budget=RecoveryBudget(max_reobserve=1)).run(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:936:    graph = SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:943:    state = GraphSessionRunner(registry).run(graph, _validation_for(registry, graph), {})
+tests/vln/test_cap13_01_02_kernel_dispatch.py:956:    graph = SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:963:    state = GraphSessionRunner(registry).run(graph, _validation_for(registry, graph), {})
+tests/vln/test_cap13_01_02_kernel_dispatch.py:985:    graph = SkillGraph(
+tests/vln/test_cap13_01_02_kernel_dispatch.py:992:    state = GraphSessionRunner(registry).run(graph, _validation_for(registry, graph), {})
+tests/vln/test_cap13_02_03_02_runner_integration.py:24:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap13_02_03_02_runner_integration.py:31:from vln.skills.validator import SkillGraphValidator
+tests/vln/test_cap13_02_03_02_runner_integration.py:132:    validation = SkillGraphValidator(
+tests/vln/test_cap13_02_03_02_runner_integration.py:248:            executors[node.skill_id] = KernelMotionDelegate(
+tests/vln/test_cap13_02_03_02_runner_integration.py:258:    validation = SkillGraphValidator(
+tests/vln/test_cap15_demo01_03_live_driver.py:5:instantiation, ``execute_incremental_graph``, ``GraphSessionRunner`` and the
+tests/vln/test_cap15_demo01_03_live_driver.py:6:attached ``KernelMotionDelegate`` executors against a controlled Kernel host.
+tests/vln/test_cap15_demo01_03_live_driver.py:20:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_demo01_03_live_driver.py:32:from vln.skills.session_runtime import GraphSessionRunner
+tests/vln/test_cap15_demo01_03_live_driver.py:71:        delegates[skill_id] = KernelMotionDelegate(link, _stage, stage_name=skill_id)
+tests/vln/test_cap15_demo01_03_live_driver.py:77:        runner=GraphSessionRunner(registry, link=link),
+tests/vln/test_cap13_02_03_01_scene_pipeline.py:50:from vln.skills.validator import SkillGraphValidator
+tests/vln/test_cap13_02_03_01_scene_pipeline.py:161:    return SkillGraphValidator(
+src/vln/skills/production_context.py:1:"""AB-03-03-02: real production objects -> GraphSessionRunner context.
+src/vln/skills/production_context.py:23:from .graph import BindingKind, SkillGraph
+src/vln/skills/production_context.py:149:    graph: SkillGraph,
+src/vln/skills/production_context.py:173:    if not isinstance(graph, SkillGraph):
+src/vln/skills/production_context.py:174:        raise TypeError("graph must be a SkillGraph")
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:37:from vln.skills.graph import InputBinding, SkillGraph, SkillNode
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:39:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:57:    GraphSessionRunner,
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:63:from vln.skills.validator import SkillGraphValidator
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:151:def _attach_fake_executors(registry: SkillRegistry, graph: SkillGraph) -> None:
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:159:            executors[node.skill_id] = KernelMotionDelegate(
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:202:    graph: SkillGraph,
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:652:def _runner_graph() -> SkillGraph:
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:682:    return SkillGraph(
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:721:            KernelMotionDelegate(link, stage, stage_name="test-motion"),
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:730:    validation = SkillGraphValidator(
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:766:    runner = GraphSessionRunner(registry, link=link, updater=updater)
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:898:            executors[node.skill_id] = KernelMotionDelegate(
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:908:    validation = SkillGraphValidator(
+tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py:930:    state = GraphSessionRunner(registry, link=link, updater=updater).run(
+tests/vln/test_cap14_01_replay_handoff.py:23:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap14_01_replay_handoff.py:154:            executors[skill_id] = KernelMotionDelegate(
+tests/vln/test_cap13_02_03_03_01_runtime_occupancy.py:60:from vln.skills.validator import SkillGraphValidator
+tests/vln/test_cap13_02_03_03_01_runtime_occupancy.py:463:    validation = SkillGraphValidator(
+src/vln/skills/production_requirement_execution.py:13:  existing :class:`~vln.skills.session_runtime.GraphSessionRunner`;
+tests/vln/test_cap13_skill_framework.py:40:    SkillGraph,
+tests/vln/test_cap13_skill_framework.py:41:    SkillGraphEpisode,
+tests/vln/test_cap13_skill_framework.py:42:    SkillGraphRunner,
+tests/vln/test_cap13_skill_framework.py:43:    SkillGraphValidator,
+tests/vln/test_cap13_skill_framework.py:100:    return SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:328:    reloaded = SkillGraph.from_dict(json.loads(json.dumps(payload)))
+tests/vln/test_cap13_skill_framework.py:353:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:374:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:399:        SkillGraph(
+tests/vln/test_cap13_skill_framework.py:425:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:444:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:550:    graph = SkillGraph(
+tests/vln/test_cap13_skill_framework.py:557:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:561:    return SkillGraphRunner(registry).execute(graph, validation, {})
+tests/vln/test_cap13_skill_framework.py:603:    result = SkillGraphRunner(registry).execute(composition.graph, validation, {})
+tests/vln/test_cap13_skill_framework.py:619:    result = SkillGraphRunner(registry).execute(composition.graph, validation, {})
+tests/vln/test_cap13_skill_framework.py:638:    invocation = SkillGraphRunner(registry).invoke_node(
+tests/vln/test_cap13_skill_framework.py:761:    graph = SkillGraph(
+tests/vln/test_cap13_skill_framework.py:768:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:772:    runner = SkillGraphRunner(registry)
+tests/vln/test_cap13_skill_framework.py:799:    validation = SkillGraphValidator(
+tests/vln/test_cap13_skill_framework.py:875:    runner = SkillGraphRunner(registry)
+tests/vln/test_cap13_skill_framework.py:954:    runner = SkillGraphRunner(registry)
+tests/vln/test_cap13_skill_framework.py:962:    episode = SkillGraphEpisode.from_artifacts(
+tests/vln/test_cap15_demo01_02_kernel_motion_binding.py:20:from vln.skills.kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+tests/vln/test_cap15_demo01_02_kernel_motion_binding.py:94:    assert isinstance(delegate, KernelMotionDelegate)
+src/vln/skills/__init__.py:4::class:`SkillGraphValidator`, :class:`SkillGraphRunner`,
+src/vln/skills/__init__.py:5::class:`ExistingExecutionPlanAdapter` and :class:`SkillGraphEpisode`.
+src/vln/skills/__init__.py:33:from .episode import SKILL_GRAPH_EPISODE_SCHEMA, SkillGraphEpisode
+src/vln/skills/__init__.py:41:    SkillGraphRunner,
+src/vln/skills/__init__.py:52:    SkillGraph,
+src/vln/skills/__init__.py:125:    SkillGraphValidator,
+src/vln/skills/__init__.py:192:    "SkillGraph",
+src/vln/skills/__init__.py:193:    "SkillGraphEpisode",
+src/vln/skills/__init__.py:194:    "SkillGraphRunner",
+src/vln/skills/__init__.py:195:    "SkillGraphValidator",
+src/vln/skills/kernel_dispatch.py:55:    "KernelMotionDelegate",
+src/vln/skills/kernel_dispatch.py:937:class KernelMotionDelegate:
+src/vln/skills/composer.py:44:    SkillGraph,
+src/vln/skills/composer.py:275:    graph: Optional[SkillGraph]
+src/vln/skills/composer.py:626:    mirrors :meth:`SkillGraph.structure_fingerprint` (topology only) and adds
+src/vln/skills/composer.py:1398:        graph = SkillGraph(
+src/vln/skills/episode.py:23:__all__ = ["SKILL_GRAPH_EPISODE_SCHEMA", "SkillGraphEpisode"]
+src/vln/skills/episode.py:34:class SkillGraphEpisode:
+src/vln/skills/episode.py:68:    ) -> "SkillGraphEpisode":
+src/vln/skills/production_stages.py:16:  delegated through a :class:`~vln.skills.kernel_dispatch.KernelMotionDelegate`.
+src/vln/skills/production_stages.py:47:from .kernel_dispatch import KernelMotionDelegate
+src/vln/skills/production_stages.py:110:    # so until a session attaches a KernelMotionDelegate it is UNAVAILABLE and
+src/vln/skills/production_stages.py:561:    :class:`~vln.skills.kernel_dispatch.KernelMotionDelegate`; anything else is
+src/vln/skills/production_stages.py:569:            executor, KernelMotionDelegate
+src/vln/skills/production_stages.py:573:                "KernelMotionDelegate bound to the existing Agent-Kernel session"
+src/vln/skills/graph_update.py:32:from .graph import BindingKind, SkillGraph, SkillNode
+src/vln/skills/graph_update.py:406:    old_graph: SkillGraph,
+src/vln/skills/graph_update.py:408:    new_graph: SkillGraph,
+src/vln/skills/graph_update.py:423:    if not isinstance(old_graph, SkillGraph) or not isinstance(new_graph, SkillGraph):
+src/vln/skills/graph_update.py:424:        raise TypeError("old_graph and new_graph must be SkillGraphs")
+src/vln/skills/planner_graph_adapter.py:16:   graph and the existing :class:`~vln.skills.validator.SkillGraphValidator`
+src/vln/skills/planner_graph_adapter.py:19:   (:meth:`vln.skills.session_runtime.GraphSessionRunner.run`), and only when
+src/vln/skills/planner_graph_adapter.py:68:from .graph import BindingKind, SkillGraph
+src/vln/skills/planner_graph_adapter.py:72:from .validator import SkillGraphValidator, ValidationResult
+src/vln/skills/planner_graph_adapter.py:555:    graph: Optional[SkillGraph],
+src/vln/skills/planner_graph_adapter.py:904:    graph: Optional[SkillGraph]
+src/vln/skills/planner_graph_adapter.py:1147:        "validator": "vln.skills.validator.SkillGraphValidator",
+src/vln/skills/planner_graph_adapter.py:1764:    validation = SkillGraphValidator(
+src/vln/skills/planner_graph_adapter.py:1825:    graph: Optional[SkillGraph],
+src/vln/skills/planner_graph_adapter.py:1836:    :class:`vln.skills.session_runtime.GraphSessionRunner`. A failed validation
+src/vln/skills/kernel_motion.py:3:The skill framework already had :class:`~vln.skills.kernel_dispatch.KernelMotionDelegate`
+src/vln/skills/kernel_motion.py:13:  :class:`KernelMotionDelegate` whose wrapped stage *is* a
+src/vln/skills/kernel_motion.py:14:  ``link.dispatch_motion(...)`` call. It is still a ``KernelMotionDelegate`` so
+src/vln/skills/kernel_motion.py:20:  :class:`~vln.skills.session_runtime.GraphSessionRunner` consumes. Only a
+src/vln/skills/kernel_motion.py:39:    KernelMotionDelegate,
+src/vln/skills/kernel_motion.py:180:) -> KernelMotionDelegate:
+src/vln/skills/kernel_motion.py:185:    :class:`KernelMotionDelegate`, so the contract guard still only accepts it
+src/vln/skills/kernel_motion.py:220:    return KernelMotionDelegate(link, _stage, stage_name=skill_id)
+src/vln/skills/requirement_composition.py:8:capabilities into the existing :class:`~vln.skills.graph.SkillGraph`, reusing
+src/vln/skills/requirement_composition.py:9::class:`~vln.skills.validator.SkillGraphValidator` for validation.
+src/vln/skills/requirement_composition.py:40:from .graph import FailurePolicy, InputBinding, SkillGraph, SkillNode
+src/vln/skills/requirement_composition.py:56:from .validator import SkillGraphValidator, ValidationResult
+src/vln/skills/requirement_composition.py:433:    graph: Optional[SkillGraph]
+src/vln/skills/requirement_composition.py:568:    """Select skills for an extraction and compose/validate the SkillGraph."""
+src/vln/skills/requirement_composition.py:608:        graph: Optional[SkillGraph] = None,
+src/vln/skills/requirement_composition.py:768:        graph = SkillGraph(
+src/vln/skills/requirement_composition.py:797:    validation = SkillGraphValidator(
+src/vln/skills/execution.py:5:* :class:`SkillGraphRunner` executes **in-process compute/verify/observe**
+src/vln/skills/execution.py:31:from .graph import FailurePolicy, SkillGraph, SkillNode
+src/vln/skills/execution.py:42:    "SkillGraphRunner",
+src/vln/skills/execution.py:196:class SkillGraphRunner:
+src/vln/skills/execution.py:206:        graph: SkillGraph,
+src/vln/skills/execution.py:274:        graph: SkillGraph,
+src/vln/skills/execution.py:553:        graph: SkillGraph,
+src/vln/skills/execution.py:870:        graph: SkillGraph,
+src/vln/skills/execution.py:880:        if not isinstance(graph, SkillGraph):
+src/vln/skills/execution.py:881:            raise TypeError("graph must be a SkillGraph")
+src/vln/skills/parameter_instantiation.py:3:CAP-15-03-02 composes a validated :class:`~vln.skills.graph.SkillGraph` whose
+src/vln/skills/parameter_instantiation.py:22:No SkillGraphValidator replacement, no Kernel authorization, no vehicle motion.
+src/vln/skills/parameter_instantiation.py:38:from .graph import BindingKind, SkillGraph
+src/vln/skills/parameter_instantiation.py:41:from .validator import IssueCode, SkillGraphValidator, ValidationResult
+src/vln/skills/parameter_instantiation.py:135:    READY_FOR_EXECUTION = "READY_FOR_EXECUTION"
+src/vln/skills/parameter_instantiation.py:144:            READY_FOR_EXECUTION,
+src/vln/skills/parameter_instantiation.py:281:    graph: Optional[SkillGraph]
+src/vln/skills/parameter_instantiation.py:755:    validation = SkillGraphValidator(
+src/vln/skills/parameter_instantiation.py:796:        status = InstantiationStatus.READY_FOR_EXECUTION
+src/vln/skills/session_runtime.py:34:from .graph import BindingKind, BranchAction, SkillGraph, SkillNode
+src/vln/skills/session_runtime.py:35:from .kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+src/vln/skills/session_runtime.py:41:    "GraphSessionRunner",
+src/vln/skills/session_runtime.py:284:    graph: Optional[SkillGraph] = None
+src/vln/skills/session_runtime.py:302:class GraphSessionRunner:
+src/vln/skills/session_runtime.py:316:                    SkillGraph,
+src/vln/skills/session_runtime.py:338:        graph: SkillGraph,
+src/vln/skills/session_runtime.py:556:        graph: SkillGraph,
+src/vln/skills/session_runtime.py:599:        graph: SkillGraph,
+src/vln/skills/session_runtime.py:656:        graph: SkillGraph,
+src/vln/skills/session_runtime.py:757:        # session (a KernelMotionDelegate for motion, a stage adapter otherwise).
+src/vln/skills/session_runtime.py:767:        graph: SkillGraph,
+src/vln/skills/session_runtime.py:784:            executor, KernelMotionDelegate
+src/vln/skills/session_runtime.py:886:        graph: SkillGraph,
+src/vln/skills/session_runtime.py:1055:        self, graph: SkillGraph, node: SkillNode, state: GraphRunState
+src/vln/skills/session_runtime.py:1123:    def _resolve_task_outcome(self, graph: SkillGraph, state: GraphRunState) -> None:
+src/vln/skills/production_dispatch.py:8:``GraphSessionRunner`` via :func:`vln.skills.planner_graph_adapter.hand_graph_to_runtime`.
+src/vln/skills/production_dispatch.py:22:from .graph import BindingKind, SkillGraph
+src/vln/skills/production_dispatch.py:23:from .kernel_dispatch import KernelMotionDelegate, KernelSessionLink
+src/vln/skills/production_dispatch.py:39:from .validator import SkillGraphValidator, ValidationResult
+src/vln/skills/production_dispatch.py:140:) -> tuple[PreDispatchCheck, Optional[SkillGraph]]:
+src/vln/skills/production_dispatch.py:149:    if instantiation.status != InstantiationStatus.READY_FOR_EXECUTION:
+src/vln/skills/production_dispatch.py:185:    graph: SkillGraph,
+src/vln/skills/production_dispatch.py:191:    validation = SkillGraphValidator(
+src/vln/skills/production_dispatch.py:420:    graph: SkillGraph,
+src/vln/skills/production_dispatch.py:537:            if not isinstance(executor, KernelMotionDelegate):
+src/vln/skills/runtime_replan.py:34:from .graph import SkillGraph
+src/vln/skills/runtime_replan.py:55:from .validator import SkillGraphValidator, ValidationResult
+src/vln/skills/runtime_replan.py:262:    old_graph: SkillGraph,
+src/vln/skills/runtime_replan.py:276:    if not isinstance(old_graph, SkillGraph):
+src/vln/skills/runtime_replan.py:277:        raise TypeError("old_graph must be a SkillGraph")
+src/vln/skills/runtime_replan.py:445:    validation = SkillGraphValidator(
+src/vln/skills/live_pipeline.py:13:      -> existing production dispatch -> ``GraphSessionRunner`` -> Kernel
+src/vln/skills/live_pipeline.py:19:``dispatch_instantiated_graph`` -> :class:`vln.skills.session_runtime.GraphSessionRunner`
+src/vln/skills/live_pipeline.py:20:-> :class:`vln.skills.kernel_dispatch.KernelMotionDelegate` -> the existing
+src/vln/skills/live_pipeline.py:460:    registry, Kernel session link and ``GraphSessionRunner``. ``after_approach``,
+src/vln/skills/live_pipeline.py:816:                source="vln.skills.session_runtime:GraphSessionRunner",
+src/vln/skills/live_pipeline.py:834:                    source="vln.skills.kernel_dispatch:KernelMotionDelegate",
+src/vln/skills/live_pipeline.py:847:                    source="vln.skills.session_runtime:GraphSessionRunner",
+src/vln/skills/live_pipeline.py:859:                source="vln.skills.session_runtime:GraphSessionRunner",
+src/vln/learning/trajectory_skills/cli.py:280:        help="validate contract candidates with the real SkillGraphValidator (CAP-LEARN-02-04-02-02)",
+src/vln/learning/trajectory_skills/retrieval.py:8:A successful result composes a planning-only SkillGraph: the learned profile
+src/vln/learning/trajectory_skills/retrieval.py:20:from vln.skills.graph import InputBinding, SkillGraph, SkillNode
+src/vln/learning/trajectory_skills/retrieval.py:22:from vln.skills.validator import SkillGraphValidator
+src/vln/learning/trajectory_skills/retrieval.py:574:    graph = SkillGraph(
+src/vln/learning/trajectory_skills/retrieval.py:598:    validator = SkillGraphValidator(
+src/vln/skills/graph.py:23:    "SkillGraph",
+src/vln/skills/graph.py:253:class SkillGraph:
+src/vln/skills/graph.py:397:    def from_dict(cls, payload: Mapping[str, Any]) -> "SkillGraph":
+src/vln/skills/incremental_execution.py:10:    → dispatch_instantiated_graph → existing GraphSessionRunner
+src/vln/skills/incremental_execution.py:29:from .graph import BindingKind, SkillGraph
+src/vln/skills/incremental_execution.py:332:    graph: SkillGraph, prior_state: Optional[GraphRunState]
+src/vln/skills/incremental_execution.py:375:    graph: SkillGraph, completed: set[str]
+src/vln/skills/incremental_execution.py:392:    graph: SkillGraph,
+src/vln/skills/incremental_execution.py:421:    graph: SkillGraph,
+src/vln/skills/incremental_execution.py:463:    parent: SkillGraph,
+src/vln/skills/incremental_execution.py:464:    stage_graph: SkillGraph,
+src/vln/skills/incremental_execution.py:801:        if stage_instantiation.status != InstantiationStatus.READY_FOR_EXECUTION:
+src/vln/skills/incremental_execution.py:933:    graph: SkillGraph,
+src/vln/learning/trajectory_skills/contract_validation.py:2:the existing SkillGraphValidator.
+src/vln/learning/trajectory_skills/contract_validation.py:7:minimal single-candidate :class:`vln.skills.graph.SkillGraph`, registered only
+src/vln/learning/trajectory_skills/contract_validation.py:9:validated by the real :class:`vln.skills.validator.SkillGraphValidator`.
+src/vln/learning/trajectory_skills/contract_validation.py:43:from vln.skills.graph import GraphStructureError, InputBinding, SkillGraph, SkillNode
+src/vln/learning/trajectory_skills/contract_validation.py:45:from vln.skills.validator import SkillGraphValidator, ValidationResult
+src/vln/learning/trajectory_skills/contract_validation.py:499:) -> tuple[SkillGraph, dict[str, str], dict[str, str], str]:
+src/vln/learning/trajectory_skills/contract_validation.py:561:    graph = SkillGraph(
+src/vln/learning/trajectory_skills/contract_validation.py:578:def _validation_registry(contract: SkillContract, graph: SkillGraph) -> SkillRegistry:
+src/vln/learning/trajectory_skills/contract_validation.py:592:    graph: SkillGraph,
+src/vln/learning/trajectory_skills/contract_validation.py:597:    validator = SkillGraphValidator(
+src/vln/learning/trajectory_skills/contract_validation.py:662:    graph_override: SkillGraph | Mapping[str, Any] | None = None,
+src/vln/learning/trajectory_skills/contract_validation.py:693:            "validator": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/contract_validation.py:851:                if isinstance(graph_override, SkillGraph)
+src/vln/learning/trajectory_skills/contract_validation.py:852:                else SkillGraph.from_dict(dict(graph_override))
+src/vln/learning/trajectory_skills/contract_validation.py:982:            "validator": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/contract_validation.py:1019:                "SkillGraphValidator reports SKILL_UNAVAILABLE as an error because the "
+src/vln/learning/trajectory_skills/contract_validation.py:1024:                "SkillGraphValidator reports SKILL_NOT_EXECUTABLE as a warning; the "
+src/vln/learning/trajectory_skills/contract_validation.py:1071:        "validator": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/candidate_generation.py:8:It deliberately does not register a skill, build a SkillGraph, grant Kernel
+src/vln/learning/trajectory_skills/candidate_generation.py:1665:                "validator_target": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/candidate_generation.py:1775:            "validator_target": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/candidate_generation.py:1790:            "validator": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/candidate_generation.py:1897:            "validator_target": "vln.skills.validator.SkillGraphValidator",
+src/vln/learning/trajectory_skills/candidate_generation.py:1924:                    "No SkillGraph validation, library handoff or registration is performed "
+src/vln/learning/trajectory_skills/candidate_generation.py:1981:        "SkillGraph execution or Kernel authorization was performed.",
+src/vln/learning/trajectory_skills/candidate_generation.py:2056:            "- Full SkillGraphValidator run, Library handoff and registration are deferred to "
+src/vln/skills/validator.py:28:from .graph import BindingKind, SkillGraph, SkillNode
+src/vln/skills/validator.py:37:    "SkillGraphValidator",
+src/vln/skills/validator.py:167:class SkillGraphValidator:
+src/vln/skills/validator.py:191:    def validate(self, graph: SkillGraph) -> ValidationResult:
+src/vln/skills/validator.py:192:        if not isinstance(graph, SkillGraph):
+src/vln/skills/validator.py:193:            raise TypeError("graph must be a SkillGraph")
+========== CAP-15-03-04 REFERENCES ==========
+src/vln/carla/production_entry_adaptation.py:1:"""CAP-15-03-04-02-02: real production planner output -> scene-derived plan.
+tests/vln/test_ab03_03_01_planner_graph.py:661:def test_validated_graph_is_accepted_by_real_graph_session_runner():
+tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py:1:"""CAP-15-03-04-02-02: production requirement graph execution.
+tests/vln/test_cap15_03_04_01_production_dispatch.py:1:"""CAP-15-03-04-01: pre-dispatch integration of an instantiated graph.
+tests/vln/test_cap15_03_04_02_02_entry_wiring.py:1:"""CAP-15-03-04-02-02: production entry wiring (static structure).
+tests/vln/test_cap15_03_04_02_01_incremental_execution.py:1:"""CAP-15-03-04-02-01: dependency-driven incremental execution.
+tests/vln/test_cap15_demo01_live_pipeline.py:12:the CAP-15-03-04-02-02 adaptation test module.
+tests/vln/test_cap15_03_04_02_02_production_entry_adaptation.py:1:"""CAP-15-03-04-02-02: real production planner output -> scene-derived plan.
+src/vln/skills/production_requirement_execution.py:1:"""CAP-15-03-04-02-02: production requirement graph execution.
+src/vln/skills/production_requirement_execution.py:132:    """The requirement-graph execution; never a parking completion claim."""
+src/vln/skills/incremental_execution.py:1:"""CAP-15-03-04-02-01: dependency-driven incremental graph execution.
+src/vln/skills/incremental_execution.py:103:    """One executed dependency frontier and its production dispatch record."""
+src/vln/skills/execution.py:767:            f"{outcome} handled by {branch.action}; graph execution does not "
+src/vln/skills/production_dispatch.py:1:"""CAP-15-03-04-01: pre-dispatch gate for an instantiated requirement graph.
+docs/evidence/cap-13-01-01/README.md:221:production call sites and run one Kernel-authorized graph execution end-to-end,
+docs/evidence/cap-15-04-02/carla/run-01/run_summary.txt:102:Episode: NOT produced (the run stopped before graph/session execution).
+========== ENTRY CLEARANCE FIX ==========
+tests/vln/test_ab02_joint_parking.py:17:    obstacles_from_object_attribution,
+tests/vln/test_ab02_joint_parking.py:51:    / "docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/raw_capture/object_attribution.json"
+tests/vln/test_ab02_joint_parking.py:516:    attribution = json.loads(ATTRIBUTION.read_text(encoding="utf-8"))
+tests/vln/test_ab02_joint_parking.py:517:    obstacles = obstacles_from_object_attribution(
+tests/vln/test_ab02_joint_parking.py:518:        attribution, source_path=str(ATTRIBUTION)
+tests/vln/test_cap15_05_01_vehicle_envelope_occupancy.py:322:    assert association.entry_clearance_status == ENTRY_CLEARANCE_NOT_EVALUATED
+tests/vln/test_cap15_05_01_vehicle_envelope_occupancy.py:339:    assert view["runtime"]["entry_clearance_status"] == ENTRY_CLEARANCE_NOT_EVALUATED
+tests/vln/test_cap15_05_01_vehicle_envelope_occupancy.py:384:    assert association.entry_clearance_status == ENTRY_CLEARANCE_NOT_EVALUATED
+tests/vln/test_cap15_05_01_vehicle_envelope_occupancy.py:577:    assert association.entry_clearance_status == ENTRY_CLEARANCE_NOT_ASSESSED
+tests/vln/test_north_w6_required_region_capture.py:309:def _hit(x, y, z, ids=("obstacle",), attribution=ATTRIBUTION_UNIQUE, at_origin=False):
+tests/vln/test_north_w6_required_region_capture.py:317:        attribution=attribution,
+tests/vln/test_north_w6_required_region_capture.py:359:                    attribution=ATTRIBUTION_NONE,
+tests/vln/test_north_w6_required_region_capture.py:370:def test_horizontal_probe_attribution_and_miss_rules():
+tests/vln/test_north_w6_required_region_capture.py:387:                _hit(0.5, 0.0, 6.5, ids=(), attribution=ATTRIBUTION_NONE),
+tests/vln/test_north_w6_required_region_capture.py:597:    assert any(item["ray_confirmed"] for item in result.object_attribution)
+tests/vln/test_north_w6_required_region_capture.py:653:    assert first.object_attribution == second.object_attribution
+tests/vln/test_north_w6_required_region_capture.py:721:        "object_attribution.json",
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:3:Offline tests pin the repaired ego attribution and per-cell evidence retention:
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:10:* per-cell capture causes, ego attribution and classification reason survive
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:26:from vln.carla.entry_clearance import (
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:37:    assess_entry_clearance,
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:120:# Ego attribution
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:139:    # fail-closed; the fix is attribution, not a wider spatial match.
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:224:def test_prior_known_blocks_ego_dynamic_attribution():
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:400:        "dynamic_hit_attribution": {"classification": "UNATTRIBUTED"},
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:412:    assert item.dynamic_hit_attribution == "UNATTRIBUTED"
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:424:def test_entry_clearance_summary_retains_each_cell_cause_and_attribution():
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:446:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:457:    assert "HORIZONTAL_EVIDENCE_UNKNOWN:TEST_RESIDUAL" in cell["capture_causes"]
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:458:    assert cell["ego_attribution"] in (
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:459:        "EGO_SELF_CONFIRMED",
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:486:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:497:    assert cell["capture_causes"] == []
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:499:    assert cell["ego_attribution"] in ("EGO_SELF_DENIED", "UNATTRIBUTED")
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:506:    scene_mismatch = assess_entry_clearance(
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:512:    assert "EVIDENCE_SCENE_MISMATCH" in scene_mismatch.issues
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:514:    revision_mismatch = assess_entry_clearance(
+tests/vln/test_cap15_entry_clearance_evidence_fix.py:526:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_06_03_07_lateral_observation.py:5:from vln.carla.dynamic_hit_attribution import (
+tests/vln/test_cap15_06_03_07_lateral_observation.py:19:    classify_cell_dynamic_attribution,
+tests/vln/test_cap15_06_03_07_lateral_observation.py:248:    result = classify_cell_dynamic_attribution(
+tests/vln/test_cap15_06_03_07_lateral_observation.py:265:    result = classify_cell_dynamic_attribution(
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:1:"""CAP-15-06-03-06: ego-aware dynamic hit attribution and merge compatibility.
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:13:from vln.carla.dynamic_hit_attribution import (
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:29:    classify_cell_dynamic_attribution,
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:83:    return classify_cell_dynamic_attribution(**defaults)
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:212:def _cell_attribution(evidence, *, overlaps=("99",), x=0.0, y=0.0, live_boxes=None):
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:226:    assert _cell_attribution(evidence).classification == ATTRIBUTION_EGO_CONFIRMED
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:231:    result = _cell_attribution(evidence, overlaps=("99", "100"))
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:239:    result = _cell_attribution(evidence, overlaps=("99", "100"))
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:245:    assert _cell_attribution(evidence).classification == ATTRIBUTION_INVALID
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:250:    result = _cell_attribution(evidence, overlaps=("99", "100"))
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:265:    result = _cell_attribution(evidence, live_boxes={"99": moved})
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:273:    assert _cell_attribution(evidence).classification == ATTRIBUTION_NO_BODY_HIT
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:460:    assert record["dynamic_hit_attribution"] is None
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:470:    attribution = record["dynamic_hit_attribution"]
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:471:    assert attribution["classification"] == ATTRIBUTION_EGO_CONFIRMED
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:472:    assert attribution["ego_hit_count"] == 1
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:473:    assert record["unresolved_attribution"] is False
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:525:    assert record["dynamic_hit_attribution"]["classification"] == (
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:568:        attribution=ATTRIBUTION_AMBIGUOUS,
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:593:    assert evidence.attribution is None
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:606:    assert evidence.attribution == "GROUND_SURFACE_COPLANAR_MESHES"
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:641:    assert record["ground_query"]["attribution"] == (
+tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py:664:    assert record["ground_query"]["attribution"] is None
+tests/vln/test_north_corridor_inventory.py:104:                    attribution=ATTRIBUTION_UNIQUE,
+tests/vln/test_north_corridor_inventory.py:181:    assert hits[0].attribution == ATTRIBUTION_UNIQUE
+tests/vln/test_north_corridor_inventory.py:207:        attribution=ATTRIBUTION_UNIQUE,
+tests/vln/test_north_corridor_inventory.py:226:        attribution=ATTRIBUTION_UNIQUE,
+tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py:28:from vln.carla.entry_clearance import (
+tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py:122:        "entry_clearance"
+tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py:127:    entry_clearance = _load_archive_cells()
+tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py:130:    for cell in entry_clearance["cells"]:
+tests/vln/test_cap15_05_03_runtime_floor_evidence.py:468:    assert association.entry_clearance_status == ENTRY_CLEARANCE_NOT_EVALUATED
+tests/vln/test_cap15_05_03_runtime_floor_evidence.py:490:    assert association.entry_clearance_status == ENTRY_CLEARANCE_NOT_EVALUATED
+tests/vln/test_cap15_05_04_entry_clearance.py:35:from vln.carla.entry_clearance import (
+tests/vln/test_cap15_05_04_entry_clearance.py:46:    assess_entry_clearance,
+tests/vln/test_cap15_05_04_entry_clearance.py:225:    return assess_entry_clearance(
+tests/vln/test_cap15_05_04_entry_clearance.py:464:    clear = assess_entry_clearance(
+tests/vln/test_cap15_05_04_entry_clearance.py:468:    untrusted = assess_entry_clearance(
+tests/vln/test_cap15_05_04_entry_clearance.py:500:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_05_04_entry_clearance.py:542:    assessment = assess_entry_clearance(trajectory, snapshot)
+tests/vln/test_cap15_05_04_entry_clearance.py:604:def test_runtime_association_records_entry_clearance_independently():
+tests/vln/test_cap15_05_04_entry_clearance.py:623:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_05_04_entry_clearance.py:634:def test_association_metadata_roundtrip_preserves_entry_clearance():
+tests/vln/test_cap15_05_04_entry_clearance.py:643:    assert restored.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_04_entry_clearance.py:644:    assert restored.entry_clearance is not None
+tests/vln/test_cap15_05_04_entry_clearance.py:645:    assert restored.entry_clearance.status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_04_entry_clearance.py:646:    assert restored.entry_clearance.intersected_cell_count == assoc.entry_clearance.intersected_cell_count
+tests/vln/test_cap15_05_04_entry_clearance.py:891:            "entry_clearance_status": entry.status,
+tests/vln/test_cap15_05_04_entry_clearance.py:892:            "entry_clearance": entry,
+tests/vln/test_cap15_05_04_entry_clearance.py:895:        entry_kwargs = {"entry_clearance_status": "NOT_EVALUATED"}
+tests/vln/test_cap15_05_04_entry_clearance.py:1103:    assert result.selected_candidate.entry_clearance_status == ENTRY_CLEARANCE_BLOCKED
+tests/vln/test_cap15_05_04_entry_clearance.py:1140:    assert item.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_04_entry_clearance.py:1141:    view = item.occupancy_evidence["runtime"]["entry_clearance"]
+tests/vln/test_cap15_05_04_entry_clearance.py:1143:    assert item.to_metadata()["entry_clearance_status"] == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_04_entry_clearance.py:1156:    assert item.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_04_entry_clearance.py:1168:    assert item.entry_clearance_status is None
+tests/vln/test_cap15_05_04_entry_clearance.py:1219:    assessment = assess_entry_clearance(trajectory, _snapshot(grid=grid))
+tests/vln/test_cap15_07_02a_entry_ego_self.py:3:Offline only. Pins ``entry_clearance._resolve_cell`` semantics:
+tests/vln/test_cap15_07_02a_entry_ego_self.py:23:from vln.carla import entry_clearance
+tests/vln/test_cap15_07_02a_entry_ego_self.py:24:from vln.carla.entry_clearance import (
+tests/vln/test_cap15_07_02a_entry_ego_self.py:43:    assess_entry_clearance,
+tests/vln/test_cap15_07_02a_entry_ego_self.py:294:    # Production shape: an ego-footprint cell whose dynamic attribution was
+tests/vln/test_cap15_07_02a_entry_ego_self.py:339:    monkeypatch.setattr(entry_clearance, "_EGO_SELF_DENIED_CAUSES", frozenset())
+tests/vln/test_cap15_07_02a_entry_ego_self.py:495:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_07_02a_entry_ego_self.py:512:    # Real _resolve_cell path through assess_entry_clearance: an ego-footprint
+tests/vln/test_cap15_07_02a_entry_ego_self.py:527:    assessment = assess_entry_clearance(
+tests/vln/test_cap15_07_02a_entry_ego_self.py:560:        "entry_clearance"
+tests/vln/test_cap15_07_02a_entry_ego_self.py:742:    monkeypatch.setattr(entry_clearance, "_EGO_SELF_DENIED_CAUSES", frozenset())
+tests/vln/test_cap15_02_04_02b_occupancy_evidence.py:86:        "unresolved_attribution": unresolved,
+tests/vln/test_cap15_02_04_02b_occupancy_evidence.py:152:    assert unknown.unresolved_attribution is True
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:34:from vln.carla.entry_clearance import (
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:451:def test_live_generated_candidate_gets_entry_clearance_and_final_readiness(scene):
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:469:    assert evaluation.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:470:    assert evaluation.entry_clearance is not None
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:471:    assert evaluation.entry_clearance.status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:472:    assert evaluation.entry_clearance.intersected_cell_count > 0
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:473:    assert evaluation.entry_clearance.coverage_status == "COMPLETE"
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:483:    assert association.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:484:    assert association.entry_clearance is evaluation.entry_clearance
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:496:    assert first["entry_clearance"] is not None
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:499:    cells = first["entry_clearance"]["cells"]
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:501:    assert all("capture_causes" in cell for cell in cells)
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:502:    assert all("ego_attribution" in cell for cell in cells)
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:531:    assert evaluation.entry_clearance_status == ENTRY_CLEARANCE_BLOCKED
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:562:    assert evaluation.entry_clearance_status == ENTRY_CLEARANCE_UNKNOWN
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:563:    assert evaluation.entry_clearance.untrusted_clear_cell_count >= 1
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:643:    assert blocked.entry_clearance_status == ENTRY_CLEARANCE_BLOCKED
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:650:    assert chosen.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:725:    assert evaluation.entry_clearance is None
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:740:        assert item.entry_clearance is not None
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:770:        item.entry_clearance is not None
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:829:        assert evaluation.entry_clearance_status == ENTRY_CLEARANCE_CLEAR
+tests/vln/test_cap15_05_05_01_live_candidate_grounding.py:835:        assert not barrier_ids & set(evaluation.entry_clearance.blocked_cell_ids)
+tests/vln/test_cap15_07_03_01_bidirectional_entry.py:18:from vln.carla.entry_clearance import (
+tests/vln/test_cap15_07_03_01_bidirectional_entry.py:124:        "entry_clearance"
+tests/vln/test_north_w6_corridor_geometry.py:95:def _hit(z: float, object_id: str, attribution: str = "UNIQUE") -> HitRecord:
+tests/vln/test_north_w6_corridor_geometry.py:102:        attribution=attribution,
+tests/vln/test_north_w6_corridor_geometry.py:228:    hits = [_hit(6.5, None, attribution="NONE")]
+tests/vln/test_north_w6_corridor_geometry.py:276:        [_hit(5.8, None, attribution="NONE")],
+src/vln/carla/live_candidate_grounding.py:58:from vln.carla.entry_clearance import (
+src/vln/carla/live_candidate_grounding.py:118:    entry_clearance_status: Optional[str]
+src/vln/carla/live_candidate_grounding.py:119:    entry_clearance: Optional[EntryClearanceAssessment]
+src/vln/carla/live_candidate_grounding.py:142:        if self.final_ready and self.entry_clearance_status != ENTRY_CLEARANCE_CLEAR:
+src/vln/carla/live_candidate_grounding.py:152:            "entry_clearance_status": self.entry_clearance_status,
+src/vln/carla/live_candidate_grounding.py:153:            "entry_clearance": (
+src/vln/carla/live_candidate_grounding.py:155:                if self.entry_clearance is None
+src/vln/carla/live_candidate_grounding.py:156:                else self.entry_clearance.to_summary()
+src/vln/carla/live_candidate_grounding.py:431:                        entry_clearance_status=None,
+src/vln/carla/live_candidate_grounding.py:432:                        entry_clearance=None,
+src/vln/carla/live_candidate_grounding.py:471:                        entry_clearance_status=None,
+src/vln/carla/live_candidate_grounding.py:472:                        entry_clearance=None,
+src/vln/carla/live_candidate_grounding.py:515:                None if association is None else association.entry_clearance
+src/vln/carla/live_candidate_grounding.py:547:                    entry_clearance_status=entry_status,
+src/vln/carla/live_candidate_grounding.py:548:                    entry_clearance=assessment,
+src/vln/nav/binding_recovery.py:1089:    acquired camera pose and the occluder attribution. Any missing or
+src/vln/carla/runtime_scene_state.py:32:``NOT_EVALUATED`` until a :class:`~vln.carla.entry_clearance.EntrySweptTrajectory`
+src/vln/carla/runtime_scene_state.py:59:from vln.carla.entry_clearance import (
+src/vln/carla/runtime_scene_state.py:63:    assess_entry_clearance,
+src/vln/carla/runtime_scene_state.py:831:    entry_clearance_status: str = ENTRY_CLEARANCE_NOT_ASSESSED
+src/vln/carla/runtime_scene_state.py:835:    entry_clearance: Optional[EntryClearanceAssessment] = None
+src/vln/carla/runtime_scene_state.py:914:        if self.entry_clearance_status not in (
+src/vln/carla/runtime_scene_state.py:917:        ) and self.entry_clearance_status not in ENTRY_CLEARANCE_STATUSES:
+src/vln/carla/runtime_scene_state.py:919:                f"unknown entry clearance status {self.entry_clearance_status!r}"
+src/vln/carla/runtime_scene_state.py:921:        if self.entry_clearance is not None:
+src/vln/carla/runtime_scene_state.py:922:            if not isinstance(self.entry_clearance, EntryClearanceAssessment):
+src/vln/carla/runtime_scene_state.py:924:                    "entry_clearance must be an EntryClearanceAssessment"
+src/vln/carla/runtime_scene_state.py:926:            if self.entry_clearance_status != self.entry_clearance.status:
+src/vln/carla/runtime_scene_state.py:928:                    "entry_clearance_status must match its assessment"
+src/vln/carla/runtime_scene_state.py:931:                self.entry_clearance.constraint_candidate_key is not None
+src/vln/carla/runtime_scene_state.py:932:                and self.entry_clearance.constraint_candidate_key
+src/vln/carla/runtime_scene_state.py:938:        elif self.entry_clearance_status in ENTRY_CLEARANCE_STATUSES:
+src/vln/carla/runtime_scene_state.py:957:                self.entry_clearance is None
+src/vln/carla/runtime_scene_state.py:958:                and self.entry_clearance_status
+src/vln/carla/runtime_scene_state.py:1000:                self.entry_clearance is None
+src/vln/carla/runtime_scene_state.py:1001:                and self.entry_clearance_status != ENTRY_CLEARANCE_NOT_EVALUATED
+src/vln/carla/runtime_scene_state.py:1139:            "entry_clearance_status": self.entry_clearance_status,
+src/vln/carla/runtime_scene_state.py:1140:            "entry_clearance": (
+src/vln/carla/runtime_scene_state.py:1142:                if self.entry_clearance is None
+src/vln/carla/runtime_scene_state.py:1143:                else self.entry_clearance.to_metadata()
+src/vln/carla/runtime_scene_state.py:1269:            entry_clearance_status=str(
+src/vln/carla/runtime_scene_state.py:1271:                    "entry_clearance_status", ENTRY_CLEARANCE_NOT_ASSESSED
+src/vln/carla/runtime_scene_state.py:1274:            entry_clearance=(
+src/vln/carla/runtime_scene_state.py:1276:                if value.get("entry_clearance") is None
+src/vln/carla/runtime_scene_state.py:1278:                    value["entry_clearance"]
+src/vln/carla/runtime_scene_state.py:1801:    entry_clearance = ENTRY_CLEARANCE_NOT_ASSESSED
+src/vln/carla/runtime_scene_state.py:1840:        entry_clearance = ENTRY_CLEARANCE_NOT_EVALUATED
+src/vln/carla/runtime_scene_state.py:1866:    entry_clearance_assessment: Optional[EntryClearanceAssessment] = None
+src/vln/carla/runtime_scene_state.py:1890:        entry_clearance_assessment = assess_entry_clearance(
+src/vln/carla/runtime_scene_state.py:1906:        entry_clearance = entry_clearance_assessment.status
+src/vln/carla/runtime_scene_state.py:1944:        entry_clearance_status=entry_clearance,
+src/vln/carla/runtime_scene_state.py:1945:        entry_clearance=entry_clearance_assessment,
+src/vln/carla/runtime_scene_state.py:2034:    ``entry_clearance``; its status is never inferred from the envelope.
+src/vln/carla/live_planning.py:22:from vln.carla.dynamic_hit_attribution import (
+src/vln/carla/north_w6_required_region_merge.py:581:                    "unresolved_attribution": cell.get("unresolved_attribution"),
+src/vln/carla/north_w6_required_region_merge.py:736:        ("c02", "c02_object_attribution", capture_dir / "object_attribution.json"),
+src/vln/carla/joint_parking.py:62:    "obstacles_from_object_attribution",
+src/vln/carla/joint_parking.py:270:def obstacles_from_object_attribution(
+src/vln/carla/joint_parking.py:279:        raise ValueError("object attribution has no objects list")
+src/vln/carla/automatic_target_grounding.py:57:from vln.carla.entry_clearance import (
+src/vln/carla/automatic_target_grounding.py:271:    #: ``occupancy_evidence["runtime"]["entry_clearance"]``.
+src/vln/carla/automatic_target_grounding.py:272:    entry_clearance_status: Optional[str] = None
+src/vln/carla/automatic_target_grounding.py:307:            self.entry_clearance_status is not None
+src/vln/carla/automatic_target_grounding.py:308:            and self.entry_clearance_status not in ENTRY_CLEARANCE_STATUSES
+src/vln/carla/automatic_target_grounding.py:312:                f"{self.entry_clearance_status!r}"
+src/vln/carla/automatic_target_grounding.py:353:            "entry_clearance_status": self.entry_clearance_status,
+src/vln/carla/automatic_target_grounding.py:392:            entry_clearance_status=value.get("entry_clearance_status"),
+src/vln/carla/automatic_target_grounding.py:831:        "entry_clearance_status": (
+src/vln/carla/automatic_target_grounding.py:832:            None if association is None else association.entry_clearance_status
+src/vln/carla/automatic_target_grounding.py:834:        "entry_clearance": (
+src/vln/carla/automatic_target_grounding.py:836:            if association is None or association.entry_clearance is None
+src/vln/carla/automatic_target_grounding.py:837:            else association.entry_clearance.to_summary()
+src/vln/carla/automatic_target_grounding.py:1026:        selected.entry_clearance_status is not None
+src/vln/carla/automatic_target_grounding.py:1027:        and selected.entry_clearance_status != ENTRY_CLEARANCE_CLEAR
+src/vln/carla/automatic_target_grounding.py:1030:            f"ENTRY_CLEARANCE_NOT_CLEAR:{selected.entry_clearance_status}"
+src/vln/carla/automatic_target_grounding.py:1140:        entry_clearance_status = (
+src/vln/carla/automatic_target_grounding.py:1142:            if association is None or association.entry_clearance is None
+src/vln/carla/automatic_target_grounding.py:1143:            else association.entry_clearance.status
+src/vln/carla/automatic_target_grounding.py:1195:                entry_clearance_status=entry_clearance_status,
+src/vln/carla/north_corridor_inventory.py:528:    attribution: str
+src/vln/carla/north_corridor_inventory.py:545:            "attribution": self.attribution,
+src/vln/carla/north_corridor_inventory.py:567:        candidate_ids, attribution = attribute_point(location, objects)
+src/vln/carla/north_corridor_inventory.py:576:                attribution=attribution,
+src/vln/carla/north_corridor_inventory.py:826:        reasons.append("box has zero horizontal extent; interval attribution is unknown")
+src/vln/carla/entry_clearance.py:109:    "assess_entry_clearance",
+src/vln/carla/entry_clearance.py:150:#: Per-cell ego-attribution vocabulary retained with every swept cell.
+src/vln/carla/entry_clearance.py:151:EGO_ATTRIBUTION_EGO_SELF = "EGO_SELF_CONFIRMED"
+src/vln/carla/entry_clearance.py:405:    capture_causes: tuple[str, ...] = ()
+src/vln/carla/entry_clearance.py:406:    ego_attribution: str = EGO_ATTRIBUTION_UNATTRIBUTED
+src/vln/carla/entry_clearance.py:424:            "capture_causes": list(self.capture_causes),
+src/vln/carla/entry_clearance.py:425:            "ego_attribution": self.ego_attribution,
+src/vln/carla/entry_clearance.py:451:            capture_causes=tuple(
+src/vln/carla/entry_clearance.py:452:                str(item) for item in value.get("capture_causes", ())
+src/vln/carla/entry_clearance.py:454:            ego_attribution=str(
+src/vln/carla/entry_clearance.py:455:                value.get("ego_attribution", EGO_ATTRIBUTION_UNATTRIBUTED)
+src/vln/carla/entry_clearance.py:585:            "schema": "vln.carla.entry_clearance_assessment.v1",
+src/vln/carla/entry_clearance.py:637:            "per-cell provenance, capture causes and ego attribution are "
+src/vln/carla/entry_clearance.py:1090:def _cell_ego_attribution(
+src/vln/carla/entry_clearance.py:1298:def assess_entry_clearance(
+src/vln/carla/entry_clearance.py:1339:        identity_issues.append("EVIDENCE_SCENE_MISMATCH")
+src/vln/carla/entry_clearance.py:1483:        ego_attribution, cell_reason = _cell_ego_attribution(
+src/vln/carla/entry_clearance.py:1540:                capture_causes=tuple(
+src/vln/carla/entry_clearance.py:1549:                ego_attribution=ego_attribution,
+src/vln/carla/north_w6_f_merge.py:388:        capture_dir / "object_attribution.json",
+src/vln/carla/dynamic_hit_attribution.py:1:"""Ego-aware dynamic-actor evidence attribution for the CARLA occupancy capture.
+src/vln/carla/dynamic_hit_attribution.py:55:    "classify_cell_dynamic_attribution",
+src/vln/carla/dynamic_hit_attribution.py:269:                f"unknown dynamic attribution {self.classification!r}"
+src/vln/carla/dynamic_hit_attribution.py:304:def classify_cell_dynamic_attribution(
+src/vln/carla/dynamic_hit_attribution.py:500:        result = classify_cell_dynamic_attribution(
+src/vln/carla/runtime_occupancy.py:128:    unresolved_attribution: bool = False
+src/vln/carla/runtime_occupancy.py:137:    # overlap ids and semantic-lidar attribution are retained per record so an
+src/vln/carla/runtime_occupancy.py:142:    dynamic_hit_attribution: Optional[str] = None
+src/vln/carla/runtime_occupancy.py:182:        if self.dynamic_hit_attribution is not None and (
+src/vln/carla/runtime_occupancy.py:183:            type(self.dynamic_hit_attribution) is not str
+src/vln/carla/runtime_occupancy.py:184:            or not self.dynamic_hit_attribution.strip()
+src/vln/carla/runtime_occupancy.py:186:            raise ValueError("dynamic_hit_attribution must be non-blank or None")
+src/vln/carla/runtime_occupancy.py:204:            "unresolved_attribution": self.unresolved_attribution,
+src/vln/carla/runtime_occupancy.py:213:            "dynamic_hit_attribution": self.dynamic_hit_attribution,
+src/vln/carla/runtime_occupancy.py:519:    dynamic_attribution = record.get("dynamic_hit_attribution")
+src/vln/carla/runtime_occupancy.py:520:    attribution_classification = None
+src/vln/carla/runtime_occupancy.py:521:    attribution_ego_overlap = False
+src/vln/carla/runtime_occupancy.py:522:    attribution_non_ego_ids: tuple[str, ...] = ()
+src/vln/carla/runtime_occupancy.py:523:    if isinstance(dynamic_attribution, Mapping):
+src/vln/carla/runtime_occupancy.py:524:        classification = dynamic_attribution.get("classification")
+src/vln/carla/runtime_occupancy.py:526:            attribution_classification = str(classification)
+src/vln/carla/runtime_occupancy.py:527:        attribution_ego_overlap = bool(
+src/vln/carla/runtime_occupancy.py:528:            dynamic_attribution.get("ego_overlap", False)
+src/vln/carla/runtime_occupancy.py:530:        attribution_non_ego_ids = tuple(
+src/vln/carla/runtime_occupancy.py:532:            for value in dynamic_attribution.get("non_ego_overlap_ids") or ()
+src/vln/carla/runtime_occupancy.py:535:        attribution_ego_overlap = bool(record.get("dynamic_ego_overlap"))
+src/vln/carla/runtime_occupancy.py:538:        attribution_non_ego_ids = tuple(str(value) for value in explicit_non_ego)
+src/vln/carla/runtime_occupancy.py:563:        unresolved_attribution=bool(record.get("unresolved_attribution")),
+src/vln/carla/runtime_occupancy.py:578:        dynamic_hit_attribution=attribution_classification,
+src/vln/carla/runtime_occupancy.py:579:        dynamic_ego_overlap=attribution_ego_overlap,
+src/vln/carla/runtime_occupancy.py:580:        dynamic_non_ego_overlap_ids=attribution_non_ego_ids,
+src/vln/carla/north_w6_corridor_geometry.py:572:    attribution: str
+src/vln/carla/north_w6_corridor_geometry.py:1366:                "attribution": hit.attribution,
+src/vln/carla/scene_approach_planning.py:54:from vln.carla.entry_clearance import _grid_rank, _swept_pair_cells
+src/vln/carla/scene_approach_planning.py:1310:    This is :func:`vln.carla.entry_clearance._swept_pair_cells` - the exact
+src/vln/carla/scene_approach_planning.py:1315:    evidence and the final trusted-clear decision stay in ``entry_clearance``.
+src/vln/carla/north_w6_required_region_capture.py:56:from vln.carla.dynamic_hit_attribution import (
+src/vln/carla/north_w6_required_region_capture.py:942:    attribution: Optional[str] = None
+src/vln/carla/north_w6_required_region_capture.py:956:            "attribution": self.attribution,
+src/vln/carla/north_w6_required_region_capture.py:976:    generic unique-attribution rule cannot pick one. That is a limitation of
+src/vln/carla/north_w6_required_region_capture.py:977:    the box attribution, not of the measurement: if *every* candidate mesh is a
+src/vln/carla/north_w6_required_region_capture.py:1040:        and hit.attribution in (ATTRIBUTION_UNIQUE, ATTRIBUTION_UNIQUE_DOMINANT)
+src/vln/carla/north_w6_required_region_capture.py:1068:                        attribution=GROUND_ATTRIBUTION_COPLANAR,
+src/vln/carla/north_w6_required_region_capture.py:1079:                    attribution=GROUND_ATTRIBUTION_COPLANAR,
+src/vln/carla/north_w6_required_region_capture.py:1110:        attribution=GROUND_ATTRIBUTION_UNIQUE,
+src/vln/carla/north_w6_required_region_capture.py:1285:    dynamic_hit_attribution: Optional[str] = None,
+src/vln/carla/north_w6_required_region_capture.py:1299:    if dynamic_hit_attribution is not None:
+src/vln/carla/north_w6_required_region_capture.py:1300:        if dynamic_hit_attribution != ATTRIBUTION_EGO_CONFIRMED:
+src/vln/carla/north_w6_required_region_capture.py:1303:                f"DYNAMIC_HIT_{dynamic_hit_attribution}",
+src/vln/carla/north_w6_required_region_capture.py:1324:            attribution=hit.attribution,
+src/vln/carla/north_w6_required_region_capture.py:1480:                "attribution": hit.attribution,
+src/vln/carla/north_w6_required_region_capture.py:1506:    object_attribution: tuple[Mapping[str, Any], ...]
+src/vln/carla/north_w6_required_region_capture.py:1626:                hit["attribution"] in (ATTRIBUTION_AMBIGUOUS, ATTRIBUTION_NONE)
+src/vln/carla/north_w6_required_region_capture.py:1952:        dynamic_attribution = None
+src/vln/carla/north_w6_required_region_capture.py:1954:            dynamic_attribution = dynamic_identity_evidence.classify_cell(
+src/vln/carla/north_w6_required_region_capture.py:2080:            dynamic_hit_attribution=(
+src/vln/carla/north_w6_required_region_capture.py:2082:                if dynamic_attribution is None
+src/vln/carla/north_w6_required_region_capture.py:2083:                else dynamic_attribution.classification
+src/vln/carla/north_w6_required_region_capture.py:2086:        unresolved_attribution = (
+src/vln/carla/north_w6_required_region_capture.py:2091:                dynamic_attribution is not None
+src/vln/carla/north_w6_required_region_capture.py:2092:                and dynamic_attribution.classification
+src/vln/carla/north_w6_required_region_capture.py:2149:                "dynamic_hit_attribution": (
+src/vln/carla/north_w6_required_region_capture.py:2151:                    if dynamic_attribution is None
+src/vln/carla/north_w6_required_region_capture.py:2152:                    else dynamic_attribution.to_metadata()
+src/vln/carla/north_w6_required_region_capture.py:2155:                "unresolved_attribution": unresolved_attribution,
+src/vln/carla/north_w6_required_region_capture.py:2171:                        "bbox attribution is an inference, not a CARLA actor id",
+src/vln/carla/north_w6_required_region_capture.py:2201:    attribution_records = []
+src/vln/carla/north_w6_required_region_capture.py:2210:        attribution_records.append(
+src/vln/carla/north_w6_required_region_capture.py:2238:        object_attribution=tuple(attribution_records),
+src/vln/carla/north_w6_required_region_capture.py:2290:    unresolved = sum(1 for cell in processed if cell.get("unresolved_attribution"))
+src/vln/carla/north_w6_required_region_capture.py:2294:    dynamic_attribution_counts: dict[str, int] = {}
+src/vln/carla/north_w6_required_region_capture.py:2296:        attribution = cell.get("dynamic_hit_attribution")
+src/vln/carla/north_w6_required_region_capture.py:2297:        if not isinstance(attribution, dict):
+src/vln/carla/north_w6_required_region_capture.py:2299:        key = str(attribution.get("classification"))
+src/vln/carla/north_w6_required_region_capture.py:2300:        dynamic_attribution_counts[key] = (
+src/vln/carla/north_w6_required_region_capture.py:2301:            dynamic_attribution_counts.get(key, 0) + 1
+src/vln/carla/north_w6_required_region_capture.py:2313:        1 for item in result.object_attribution if item["ray_confirmed"]
+src/vln/carla/north_w6_required_region_capture.py:2316:        1 for item in result.object_attribution if item["unresolved"]
+src/vln/carla/north_w6_required_region_capture.py:2362:        "unresolved_attribution_cell_count": unresolved,
+src/vln/carla/north_w6_required_region_capture.py:2365:        "dynamic_hit_attribution_counts": dict(
+src/vln/carla/north_w6_required_region_capture.py:2366:            sorted(dynamic_attribution_counts.items())
+src/vln/carla/north_w6_required_region_capture.py:2371:        "targeted_object_count": len(result.object_attribution),
+========== RECENT LOCAL COMMITS ==========
+cb262ea (HEAD -> cap-learn-04-trajectory-to-skill, origin/cap-learn-04-trajectory-to-skill) feat(vln-avp): add trajectory-to-skill learning pipeline
+7c2c4a4 (origin/cap-12-03-05-04-01-ground-plane-e2e, cap-12-03-05-04-01-ground-plane-e2e) feat(vln-avp): scene-driven approach/entry planning and bounded hybrid A* connector search
+5e6bee4 (cap-07b-06-final-parking) fix(vln-avp): enforce measured camera-pose independence in verification
+0576fb8 (origin/cap-07b-06-final-parking) feat(agent-kernel): add SQLite memory provider and entry recovery
+37152cb feat(vln-avp): target-agnostic bay11 binding, staging search and verification recovery

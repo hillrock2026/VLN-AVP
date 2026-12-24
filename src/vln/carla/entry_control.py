@@ -13,7 +13,15 @@ import math
 from dataclasses import dataclass
 
 from vln.carla.parking_control import parking_track_command
-from vln.carla.route_control import ControlCommand, PurePursuitInfo
+from vln.carla.parking_geometry import path_curvature_at_s
+from vln.carla.route_control import (
+    MAX_STEER_EFF,
+    STEER_COMMAND_LIMIT,
+    WHEELBASE,
+    ControlCommand,
+    PurePursuitInfo,
+    wrap_angle,
+)
 from vln.parking.entry import EntryRoute, EntryRouteSegment
 
 __all__ = ["EntrySegmentCommand", "entry_segment_command", "ENTRY_SPEED_CAP_MPS"]
@@ -31,6 +39,12 @@ class EntrySegmentCommand:
     distance_to_slot_m: float
     speed_cap_mps: float
     final_leg: bool
+    heading_error_rad: float = 0.0
+    heading_error_deg: float = 0.0
+    path_curvature_1pm: float = 0.0
+    curvature_steer: float = 0.0
+    steer_saturated: bool = False
+    steer_saturation_limit: float = STEER_COMMAND_LIMIT
 
     def to_metadata(self) -> dict:
         return {
@@ -44,6 +58,12 @@ class EntrySegmentCommand:
             "distance_to_slot_m": round(self.distance_to_slot_m, 4),
             "speed_cap_mps": round(self.speed_cap_mps, 4),
             "final_leg": self.final_leg,
+            "heading_error_rad": round(self.heading_error_rad, 6),
+            "heading_error_deg": round(self.heading_error_deg, 4),
+            "path_curvature_1pm": round(self.path_curvature_1pm, 6),
+            "curvature_steer": round(self.curvature_steer, 6),
+            "steer_saturated": bool(self.steer_saturated),
+            "steer_saturation_limit": round(self.steer_saturation_limit, 6),
         }
 
 
@@ -83,6 +103,9 @@ def entry_segment_command(
     px, py = route.point_at_s(s)
     tang_x, tang_y = math.cos(tangent), math.sin(tangent)
     signed_lateral = -((x - px) * tang_y - (y - py) * tang_x)
+    heading_error = wrap_angle(tangent - yaw_rad)
+    curvature = path_curvature_at_s(route.points, route.cumulative, s)
+    curvature_steer = math.atan(WHEELBASE * curvature) / MAX_STEER_EFF
     segment_remaining = max(0.0, segment.end_s - s)
     distance_to_slot = math.hypot(
         route.target_pose[0] - x, route.target_pose[1] - y
@@ -111,6 +134,9 @@ def entry_segment_command(
         cross_gain=2.5 if final_leg else 1.5,
         heading_gain=0.3 if final_leg else 0.1,
     )
+    steer_saturated = abs(float(command.steer)) >= float(
+        STEER_COMMAND_LIMIT
+    ) - 1e-9
     return EntrySegmentCommand(
         command=command,
         info=info,
@@ -120,4 +146,10 @@ def entry_segment_command(
         distance_to_slot_m=distance_to_slot,
         speed_cap_mps=speed_cap,
         final_leg=final_leg,
+        heading_error_rad=heading_error,
+        heading_error_deg=math.degrees(heading_error),
+        path_curvature_1pm=curvature,
+        curvature_steer=curvature_steer,
+        steer_saturated=steer_saturated,
+        steer_saturation_limit=float(STEER_COMMAND_LIMIT),
     )

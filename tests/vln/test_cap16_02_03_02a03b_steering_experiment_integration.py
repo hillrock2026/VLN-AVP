@@ -712,12 +712,15 @@ def test_entry_telemetry_failure_aborts_schedule_before_next_command():
 def _run_alignment(
     align03, experiment_runtime=None, *, measurement=None, collision_events=None
 ):
+    from vln.carla.parking_verdict import PARKING_FOOTPRINT
+
     target = A02.SimpleNamespace(
         tolerances=A02.SimpleNamespace(
             stop_speed_mps=0.05,
             boundary_clearance_m=0.05,
             obstacle_clearance_m=0.20,
         ),
+        footprint=PARKING_FOOTPRINT,
         bay_id="bay03",
     )
     plan = A02.SimpleNamespace(

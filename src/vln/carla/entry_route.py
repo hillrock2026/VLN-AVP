@@ -15,8 +15,14 @@ It is pure and imports no CARLA package.
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from typing import Any, Sequence
 
+from vln.carla.deterministic_cache import current_cache
+from vln.carla.evidence_deadline import raise_if_active_deadline_expired
+from vln.carla.performance_instrumentation import (
+    fingerprint_payload,
+    traced_operation,
+)
 from vln.carla.parking_geometry import (
     Footprint,
     footprint_clearance,
@@ -169,7 +175,94 @@ def _distance_to_polyline(
     )
 
 
+def route_cache_key_payload(route: EntryRoute) -> dict:
+    """All inputs that can change route audits/previews.
+
+    ``route.source`` is deliberately excluded: two generated routes with the
+    same geometry hash and configuration share the same deterministic audit
+    and tracking preview even when their provenance label differs.
+    """
+
+    if not isinstance(route, EntryRoute):
+        raise TypeError("route must be an EntryRoute")
+    tol = route.tolerances
+    fp = route.footprint
+    return {
+        "algorithm": "entry_route_geometry_cache.v1",
+        "route_hash": route.route_hash,
+        "length_m": round(float(route.length_m), 9),
+        "start_pose": [round(float(v), 9) for v in route.start_pose],
+        "target_pose": [
+            round(float(route.target_pose[0]), 9),
+            round(float(route.target_pose[1]), 9),
+        ],
+        "target_heading_rad": round(float(route.target_heading_rad), 9),
+        "footprint": [
+            round(float(fp.half_length), 9),
+            round(float(fp.half_width), 9),
+            round(float(fp.front_margin), 9),
+        ],
+        "bay_polygon": [
+            [round(float(p[0]), 9), round(float(p[1]), 9)]
+            for p in route.bay_polygon
+        ],
+        "obstacle_points": [
+            [round(float(p[0]), 9), round(float(p[1]), 9)]
+            for p in route.obstacle_points
+        ],
+        "tolerances": {
+            "position_m": round(float(tol.position_m), 9),
+            "heading_deg": round(float(tol.heading_deg), 9),
+            "boundary_clearance_m": round(float(tol.boundary_clearance_m), 9),
+            "obstacle_clearance_m": round(float(tol.obstacle_clearance_m), 9),
+            "stop_speed_mps": round(float(tol.stop_speed_mps), 9),
+            "stable_drift_m": round(float(tol.stable_drift_m), 9),
+            "stable_samples": int(tol.stable_samples),
+            "route_deviation_m": round(float(tol.route_deviation_m), 9),
+            "progress_tolerance_m": round(float(tol.progress_tolerance_m), 9),
+            "corridor_half_width_m": round(float(tol.corridor_half_width_m), 9),
+        },
+    }
+
+
 def route_geometry_audit(route: EntryRoute) -> dict:
+    """Sweep-free cached wrapper around the deterministic route audit."""
+
+    payload = route_cache_key_payload(route)
+    fingerprint = fingerprint_payload(payload)
+    with traced_operation(
+        "route_geometry_audit",
+        candidate_id=getattr(route, "route_id", None),
+        input_fingerprint=fingerprint,
+    ) as ctx:
+        raise_if_active_deadline_expired("route_geometry_audit_start")
+        cache = current_cache()
+
+        def _compute() -> dict:
+            raise_if_active_deadline_expired("route_geometry_audit_compute")
+            value = _route_geometry_audit_uncached(route)
+            raise_if_active_deadline_expired("route_geometry_audit_compute_exit")
+            return value
+
+        if cache is None:
+            value = _compute()
+            ctx.cache_hit = False
+            ctx.result = "computed"
+            return value
+        value, hit, saved_ms = cache.get_or_compute(
+            "route_geometry_audit",
+            payload,
+            _compute,
+        )
+        raise_if_active_deadline_expired("route_geometry_audit_exit")
+        ctx.cache_hit = bool(hit)
+        ctx.result = "cache_hit" if hit else "computed"
+        if hit:
+            ctx.metadata["saved_ms"] = round(saved_ms, 3)
+        return value
+
+
+def _route_geometry_audit_uncached(route: EntryRoute) -> dict:
     """Sweep the rotated footprint along the route and report every check."""
 
     if not isinstance(route, EntryRoute):

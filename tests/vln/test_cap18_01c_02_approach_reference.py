@@ -184,30 +184,19 @@ def test_precheck_and_executor_share_the_same_terminal_area_result():
     plan = plan_approach_endpoint(
         task_id="cap18-01c-02-route", target=target, route_points=route
     )
-    assert plan.status == ApproachPlanStatus.SELECTED
-    selected = plan.selected
-    assert selected is not None
-    assert selected.metrics["endpoint_reachable"] is True
-    assert not _terminal_reason(selected)
-
-    execution_target = ApproachExecutionTarget(
-        endpoint_id=selected.endpoint.endpoint_id,
-        x=selected.endpoint.x,
-        y=selected.endpoint.y,
-        yaw_rad=selected.endpoint.yaw_rad,
-        source="cap18-01c-02-test",
-        approach_node_id=BAY11_TURN_NODE_ID,
-        approach_node_xy=BAY11_TURN_XY,
-        approach_terminal_xy=reference.terminal_xy,
+    # CAP-26 terminal gate: every route-derived bay11 corrective pose needs
+    # more than one Alignment phase, so the planner fails closed rather than
+    # selecting an unvalidated continuation.
+    assert plan.status == ApproachPlanStatus.NO_FEASIBLE_ENDPOINT
+    assert plan.selected is None
+    assert plan.terminal_reference is not None
+    assert plan.terminal_reference.approach_node_id == BAY11_TURN_NODE_ID
+    assert plan.terminal_reference.approach_node_xy == pytest.approx(
+        BAY11_TURN_XY
     )
-    terminal = plan_approach_terminal(
-        route,
-        approach_node_xy=BAY11_TURN_XY,
-        approach_node_id=BAY11_TURN_NODE_ID,
-        target=execution_target,
+    assert plan.terminal_reference.terminal_xy == pytest.approx(
+        target.reference_xy
     )
-    assert terminal.approach_area_distance_m <= APPROACH_AREA_RADIUS_M
-    assert terminal.approach_terminal_xy == pytest.approx(reference.terminal_xy)
 
     node_prediction = predict_alignment(
         _endpoint(

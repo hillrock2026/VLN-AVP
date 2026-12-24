@@ -1,0 +1,1015 @@
+================================================================================
+FILE: tests/integration/test_carla_kernel_execution.py
+LINES: 318  BYTES: 10994
+================================================================================
+"""Kernel-to-CARLA adapter tests against the compiled Kernel host.
+
+These tests use a fake bridge handler instead of CARLA. They prove the real
+cross-process chain:
+
+    AgentIntent -> IPC request -> C++ Host -> IssueRuntimeExecutionAuthority
+      -> Runtime::Run -> registered parking.move invoker -> bridge -> result
+
+and the fail-closed paths: missing authorization, intent/target mismatch,
+capability execution failure and timeout. A passing test here is **not**
+evidence that a CARLA vehicle moved; that requires the real end-to-end run.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from vln.carla.kernel_bridge import CarlaExecutionBridge
+from vln.client import HostClient, build_request
+from vln.intent import AgentIntent, Target
+from vln.ipc.envelope import ErrorCode, HostKind, SubmissionStatus
+
+pytestmark = pytest.mark.integration
+
+_EXE_ENV = "VLN_KERNEL_HOST_EXE"
+
+
+def _host_exe() -> str:
+    exe = os.environ.get(_EXE_ENV)
+    if not exe:
+        pytest.skip(f"{_EXE_ENV} is not set; build kernel_host first")
+    path = Path(exe)
+    if not path.is_file():
+        pytest.skip(f"{_EXE_ENV} points to a missing file: {exe}")
+    return str(path)
+
+
+def _intent(intent_id: str = "intent-carla-1") -> AgentIntent:
+    return AgentIntent(
+        intent_id=intent_id,
+        target=Target(x=1.0, y=2.0, heading=0.0),
+    )
+
+
+def _fake_result(*, status: str = "completed", stopped: bool = True) -> dict:
+    return {
+        "status": status,
+        "stop_reason": "success" if status == "completed" else "safety_stop",
+        "pre_state": {"x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "speed": 0.0},
+        "post_state": {
+            "x": 1.5 if stopped else 3.0,
+            "y": 0.0,
+            "z": 0.0,
+            "yaw": 0.0,
+            "speed": 0.0 if stopped else 1.0,
+        },
+        "stopped": stopped,
+        "segment_success": status == "completed",
+        "steps": 12,
+        "records": [{"step": 0, "x": 0.0, "y": 0.0, "speed": 0.0}],
+    }
+
+
+def _host_env(bridge: CarlaExecutionBridge, timeout_ms: int = 30000) -> dict:
+    env = os.environ.copy()
+    env["VLN_CARLA_EXEC_BRIDGE"] = bridge.endpoint
+    env["VLN_CARLA_EXEC_TOKEN"] = bridge.token
+    env["VLN_CARLA_EXEC_TIMEOUT_MS"] = str(timeout_ms)
+    return env
+
+
+def _register(bridge: CarlaExecutionBridge, intent: AgentIntent, request_id: str) -> None:
+    bridge.register_permit(
+        request_id=request_id,
+        intent_id=intent.intent_id,
+        target=intent.target.to_object(),
+        payload=intent.to_payload(),
+    )
+
+
+def _run(
+    handler,
+    *,
+    timeout_ms: int = 30000,
+    authorize: bool = True,
+    intent: AgentIntent | None = None,
+    request_id: str = "req-carla-1",
+):
+    intent = intent or _intent()
+    calls: list = []
+
+    def wrapped(permit):
+        calls.append(permit)
+        return handler(permit)
+
+    bridge = CarlaExecutionBridge(wrapped, request_timeout_s=10.0).start()
+    try:
+        if authorize:
+            _register(bridge, intent, request_id)
+        request = build_request(intent, request_id=request_id)
+        with HostClient([_host_exe()], env=_host_env(bridge, timeout_ms)) as client:
+            response = client.send(request)
+        # A host timeout returns before the bridge thread records its terminal
+        # transaction; wait for that record so the evidence is observable.
+        deadline = time.monotonic() + 3.0
+        transaction = bridge.get_transaction(request_id)
+        while transaction is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+            transaction = bridge.get_transaction(request_id)
+        return response, transaction, calls, intent, request
+    finally:
+        bridge.close()
+
+
+# -- success path -----------------------------------------------------------
+
+
+def test_agent_intent_reaches_carla_bridge_through_real_kernel() -> None:
+    response, transaction, calls, intent, _ = _run(lambda permit: _fake_result())
+
+    assert response.request_id == "req-carla-1"
+    assert response.host_kind == HostKind.KERNEL
+    assert response.accepted is True
+    assert response.submission_status == SubmissionStatus.COMPLETED
+    assert response.execution_status == "completed"
+    assert response.ok is True
+    assert response.error is None
+
+    output = json.loads(response.output)
+    assert output["output_version"] == "2"
+    assert output["status"] == "carla_completed"
+    assert output["execution_mode"] == "carla"
+    assert output["action"] == "parking.move"
+    assert output["intent_id"] == intent.intent_id
+    assert output["request_id"] == "req-carla-1"
+    assert output["target"] == intent.target.to_object()
+    assert output["vehicle"]["moved_m"] == pytest.approx(1.5)
+    assert output["vehicle"]["stopped"] is True
+    assert output["vehicle"]["records"] == [{"step": 0, "x": 0.0, "y": 0.0, "speed": 0.0}]
+
+    assert len(calls) == 1
+    assert transaction is not None
+    assert transaction["authorized"] is True
+    assert transaction["handler_started"] is True
+    assert transaction["handler_finished"] is True
+    assert transaction["status"] == "completed"
+    # The intent id and IPC request id remain independent identities.
+    assert output["intent_id"] != output["request_id"]
+
+
+# -- authorization / validation failures -----------------------------------
+
+
+def test_missing_permit_keeps_the_kernel_path_failed_and_runs_no_handler() -> None:
+    response, transaction, calls, _, _ = _run(
+        lambda permit: _fake_result(), authorize=False
+    )
+
+    assert response.host_kind == HostKind.KERNEL
+    assert response.accepted is True
+    assert response.submission_status == SubmissionStatus.FAILED
+    assert response.execution_status == "failed"
+    assert response.ok is False
+    assert response.output is None
+    assert response.error is not None
+    assert response.error["code"] == ErrorCode.CAPABILITY_INVOCATION_FAILED
+    assert calls == []
+    assert transaction["authorized"] is False
+    assert transaction["handler_started"] is False
+
+
+def test_target_mismatch_is_rejected_before_the_handler() -> None:
+    permitted = _intent()
+    forged = AgentIntent(
+        intent_id=permitted.intent_id,
+        target=Target(x=9.0, y=2.0, heading=0.0),
+    )
+    calls: list = []
+
+    def handler(permit):
+        calls.append(permit)
+        return _fake_result()
+
+    bridge = CarlaExecutionBridge(handler, request_timeout_s=10.0).start()
+    try:
+        _register(bridge, permitted, "req-carla-mismatch")
+        request = build_request(forged, request_id="req-carla-mismatch")
+        with HostClient([_host_exe()], env=_host_env(bridge)) as client:
+            response = client.send(request)
+        transaction = bridge.get_transaction("req-carla-mismatch")
+    finally:
+        bridge.close()
+
+    assert response.ok is False
+    assert response.execution_status == "failed"
+    assert calls == []
+    assert transaction["authorized"] is False
+    assert "target_mismatch" in transaction["reason"]
+
+
+def test_wrong_token_never_reaches_the_handler() -> None:
+    original = _intent()
+    bridge = CarlaExecutionBridge(lambda permit: _fake_result()).start()
+    try:
+        _register(bridge, original, "req-carla-token")
+        request = build_request(original, request_id="req-carla-token")
+        env = _host_env(bridge)
+        env["VLN_CARLA_EXEC_TOKEN"] = "not-the-token"
+        with HostClient([_host_exe()], env=env) as client:
+            response = client.send(request)
+        transaction = bridge.get_transaction("req-carla-token")
+    finally:
+        bridge.close()
+
+    assert response.ok is False
+    assert response.execution_status == "failed"
+    assert transaction["authorized"] is False
+
+
+def test_invalid_bridge_configuration_fails_closed_at_startup() -> None:
+    env = os.environ.copy()
+    env["VLN_CARLA_EXEC_BRIDGE"] = "not-a-host-port"
+    env.pop("VLN_CARLA_EXEC_TOKEN", None)
+    completed = subprocess.run(
+        [_host_exe()],
+        input=b"",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        timeout=10,
+    )
+    assert completed.returncode == 3
+    assert b"fatal: invalid CARLA execution bridge configuration" in completed.stderr
+
+
+# -- execution failure and timeout -----------------------------------------
+
+
+def test_capability_execution_failure_is_not_reported_as_success() -> None:
+    response, transaction, calls, _, _ = _run(
+        lambda permit: _fake_result(status="failed", stopped=True)
+    )
+
+    assert response.ok is False
+    assert response.execution_status == "failed"
+    assert response.output is None
+    assert response.error is not None
+    assert response.error["code"] == ErrorCode.CAPABILITY_INVOCATION_FAILED
+    assert len(calls) == 1
+    assert transaction["authorized"] is True
+    assert transaction["handler_finished"] is True
+    assert transaction["status"] == "failed"
+    assert transaction["vehicle"]["stopped"] is True
+
+
+def test_handler_exception_is_correlated_and_fails_the_kernel_execution() -> None:
+    def handler(permit):
+        raise RuntimeError("simulated controller failure")
+
+    response, transaction, calls, _, _ = _run(handler)
+
+    assert response.ok is False
+    assert response.execution_status == "failed"
+    assert response.error["code"] == ErrorCode.CAPABILITY_INVOCATION_FAILED
+    assert len(calls) == 1
+    assert transaction["authorized"] is True
+    assert transaction["handler_started"] is True
+    assert transaction["handler_finished"] is False
+    assert transaction["error"]["type"] == "RuntimeError"
+
+
+def test_kernel_execution_timeout_is_reported_as_failure() -> None:
+    started = threading.Event()
+
+    def handler(permit):
+        started.set()
+        time.sleep(1.0)
+        return _fake_result()
+
+    response, transaction, calls, _, _ = _run(handler, timeout_ms=300)
+
+    assert response.ok is False
+    assert response.execution_status == "failed"
+    assert response.error["code"] == ErrorCode.CAPABILITY_INVOCATION_FAILED
+    assert started.wait(2.0) is True
+    assert len(calls) == 1
+    assert transaction["handler_started"] is True
+
+
+# -- no-bridge regression ---------------------------------------------------
+
+
+def test_simulation_stub_is_unchanged_when_no_bridge_is_configured() -> None:
+    intent = _intent("intent-stub-regression")
+    env = os.environ.copy()
+    env.pop("VLN_CARLA_EXEC_BRIDGE", None)
+    env.pop("VLN_CARLA_EXEC_TOKEN", None)
+    request = build_request(intent, request_id="req-stub-regression")
+    with HostClient([_host_exe()], env=env) as client:
+        response = client.send(request)
+
+    assert response.ok is True
+    output = json.loads(response.output)
+    assert output == {
+        "output_version": "1",
+        "status": "stub_completed",
+        "execution_mode": "simulation",
+        "action": "parking.move",
+        "intent_id": "intent-stub-regression",
+        "target": {"x": 1.0, "y": 2.0, "heading": 0.0},
+    }
+================================================================================
+FILE: tests/vln/test_carla_kernel_bridge.py
+LINES: 404  BYTES: 13344
+================================================================================
+"""Unit tests for the authorized CARLA execution bridge.
+
+These tests use a fake execution handler (no CARLA, no Kernel) and prove the
+bridge's fail-closed rules:
+
+* a request without the token never reaches the handler;
+* a request without a matching single-use permit never reaches the handler;
+* a second request for the same permit never reaches the handler twice;
+* only an authorized callback result is returned, with displacement computed
+  from the real pre/post states;
+* the transaction evidence distinguishes authorized, started and finished.
+
+They do not prove that a vehicle moved; that requires the real CARLA run.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+
+import pytest
+
+from vln.carla.kernel_bridge import CarlaExecutionBridge
+
+
+def _intent(intent_id: str = "i-1", x: float = 1.0, y: float = 2.0) -> dict:
+    return {
+        "contract_version": "1",
+        "intent_id": intent_id,
+        "action": "parking.move",
+        "target": {"x": x, "y": y, "heading": 0.0},
+    }
+
+
+def _request(
+    *,
+    request_id: str = "r-1",
+    intent: dict | None = None,
+    token: str = "t",
+) -> dict:
+    intent = _intent() if intent is None else intent
+    return {
+        "protocol_version": "1",
+        "request_id": request_id,
+        "intent_id": intent["intent_id"],
+        "capability_id": "parking.move",
+        "token": token,
+        "payload": intent,
+    }
+
+
+def _send(
+    bridge: CarlaExecutionBridge, request: dict, *, token: str | None = None
+) -> dict:
+    request = dict(request)
+    if token is not None:
+        request["token"] = token
+    with socket.create_connection(tuple(bridge.endpoint.split(":"))) as sock:
+        sock.sendall(json.dumps(request).encode("utf-8") + b"\n")
+        received = b""
+        while b"\n" not in received:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            received += chunk
+    return json.loads(received.split(b"\n", 1)[0])
+
+
+def _result(status: str = "completed", **overrides) -> dict:
+    result = {
+        "status": status,
+        "stop_reason": "success",
+        "pre_state": {"x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "speed": 0.0},
+        "post_state": {"x": 1.5, "y": 0.0, "z": 0.0, "yaw": 0.0, "speed": 0.0},
+        "stopped": True,
+        "segment_success": status == "completed",
+        "steps": 4,
+        "records": [],
+    }
+    result.update(overrides)
+    return result
+
+
+def _register(bridge: CarlaExecutionBridge, request: dict, context=None) -> None:
+    intent = request["payload"]
+    bridge.register_permit(
+        request_id=request["request_id"],
+        intent_id=request["intent_id"],
+        target=intent["target"],
+        payload=json.dumps(intent),
+        context=context,
+    )
+
+
+def test_authorized_request_runs_handler_once_and_returns_real_displacement() -> None:
+    calls = []
+
+    def handler(permit):
+        calls.append(permit)
+        return _result()
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "completed"
+    assert response["execution_mode"] == "carla"
+    assert response["request_id"] == "r-1"
+    assert response["intent_id"] == "i-1"
+    assert response["vehicle"]["moved_m"] == pytest.approx(1.5)
+    assert response["vehicle"]["stopped"] is True
+    assert len(calls) == 1
+    assert transaction is not None
+    assert transaction["authorized"] is True
+    assert transaction["handler_started"] is True
+    assert transaction["handler_finished"] is True
+
+    # A second request for the same id has no permit and cannot move anything.
+    with CarlaExecutionBridge(handler, token="t") as second:
+        assert _send(second, request)["status"] == "rejected"
+    assert len(calls) == 1
+
+
+def test_token_mismatch_never_reaches_the_handler() -> None:
+    calls = []
+
+    def handler(permit):
+        calls.append(permit)
+        return _result()
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request, token="wrong")
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "rejected"
+    assert "token" in response["reason"]
+    assert calls == []
+    assert transaction["authorized"] is False
+    assert transaction["handler_started"] is False
+
+
+def test_request_without_permit_never_reaches_the_handler() -> None:
+    calls = []
+
+    def handler(permit):
+        calls.append(permit)
+        return _result()
+
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        response = _send(bridge, _request())
+
+    assert response["status"] == "rejected"
+    assert "permit" in response["reason"]
+    assert calls == []
+
+
+def test_intent_identity_or_target_mismatch_is_rejected() -> None:
+    calls = []
+
+    def handler(permit):
+        calls.append(permit)
+        return _result()
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        forged = json.loads(json.dumps(request))
+        forged["payload"]["target"] = {"x": 9.0, "y": 2.0, "heading": 0.0}
+        forged["payload"]["intent_id"] = "i-other"
+        forged["intent_id"] = "i-other"
+        response = _send(bridge, forged)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "rejected"
+    assert calls == []
+    assert transaction["authorized"] is False
+
+
+def test_second_execution_with_same_request_id_does_not_reach_handler() -> None:
+    calls = []
+
+    def handler(permit):
+        calls.append(permit)
+        return _result()
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        first = _send(bridge, request)
+        second = _send(bridge, request)
+
+    assert first["status"] == "completed"
+    assert second["status"] == "rejected"
+    assert len(calls) == 1
+
+
+def test_failed_handler_result_is_returned_without_claiming_completion() -> None:
+    def handler(permit):
+        return _result(
+            status="failed",
+            stop_reason="controller_exception",
+            stopped=False,
+            segment_success=False,
+            error={"type": "RuntimeError", "message": "boom"},
+        )
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "failed"
+    assert response["vehicle"]["stopped"] is False
+    assert response["error"]["type"] == "RuntimeError"
+    assert transaction["authorized"] is True
+
+
+def test_stop_diagnostics_are_preserved_in_vehicle_and_transaction() -> None:
+    diagnostics = {
+        "schema_version": "1",
+        "stop_reason": "obstacle",
+        "stop_detail": "ground_bad_inside_ego",
+        "ground_inside_ego": True,
+        "safety": {"ground_probes": [{"inside_ego_footprint": True}]},
+    }
+
+    def handler(permit):
+        return _result(
+            status="stopped",
+            stop_reason="obstacle",
+            segment_success=False,
+            stop_diagnostics=diagnostics,
+            stop_detail=diagnostics["stop_detail"],
+        )
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["vehicle"]["stop_diagnostics"] == diagnostics
+    assert response["vehicle"]["stop_detail"] == "ground_bad_inside_ego"
+    assert transaction["vehicle"]["stop_diagnostics"] == diagnostics
+
+
+def test_completed_result_without_confirmed_stop_is_rejected() -> None:
+    def handler(permit):
+        return _result(stopped=False)
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+
+    assert response["status"] == "rejected"
+    assert "stopped" in response["reason"]
+
+
+def test_handler_exception_is_contained_and_recorded() -> None:
+    def handler(permit):
+        raise RuntimeError("controller exploded")
+
+    request = _request()
+    with CarlaExecutionBridge(handler, token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "rejected"
+    assert transaction["authorized"] is True
+    assert transaction["handler_started"] is True
+    assert transaction["handler_finished"] is False
+    assert transaction["error"]["type"] == "RuntimeError"
+
+
+def test_registering_the_same_permit_twice_is_refused() -> None:
+    request = _request()
+    with CarlaExecutionBridge(lambda permit: _result(), token="t") as bridge:
+        _register(bridge, request)
+        with pytest.raises(Exception):
+            _register(bridge, request)
+
+
+def test_handler_can_be_switched_between_stages() -> None:
+    calls = []
+
+    def first(permit):
+        calls.append("first")
+        return _result()
+
+    def second(permit):
+        calls.append("second")
+        return _result()
+
+    request1 = _request(request_id="r-1")
+    request2 = _request(
+        request_id="r-2", intent=_intent(intent_id="i-2")
+    )
+    with CarlaExecutionBridge(first, token="t") as bridge:
+        _register(bridge, request1)
+        response1 = _send(bridge, request1)
+        bridge.set_handler(second)
+        _register(bridge, request2)
+        response2 = _send(bridge, request2)
+
+    assert response1["status"] == "completed"
+    assert response2["status"] == "completed"
+    assert calls == ["first", "second"]
+
+
+def test_transaction_records_monotonic_timing_and_emits_spans(tmp_path) -> None:
+    import json
+
+    from vln.observability import trace as trace_module
+
+    def handler(permit):
+        return _result()
+
+    request = _request()
+    recorder = trace_module.TraceRecorder(
+        tmp_path / "trace.jsonl", session_id="s-bridge", producer="live_parking"
+    )
+    with trace_module.temporary_recorder(recorder):
+        with CarlaExecutionBridge(handler, token="t") as bridge:
+            _register(bridge, request)
+            response = _send(bridge, request)
+            transaction = bridge.get_transaction("r-1")
+    recorder.close()
+
+    assert response["status"] == "completed"
+    timing = transaction["timing_ms"]
+    assert timing["total"] >= timing["handler"] >= 0.0
+    assert transaction["received_monotonic_ns"] <= transaction["finished_monotonic_ns"]
+    assert transaction["handler_finished_monotonic_ns"] >= transaction[
+        "handler_started_monotonic_ns"
+    ]
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    by_name = {row["event_name"]: row for row in rows}
+    assert {"carla.bridge_request", "carla.execution"} <= set(by_name)
+    bridge_span = by_name["carla.bridge_request"]
+    execution_span = by_name["carla.execution"]
+    assert bridge_span["status"] == "ok"
+    assert execution_span["status"] == "ok"
+    assert execution_span["parent_span_id"] == bridge_span["span_id"]
+    assert execution_span["metadata"]["moved_m"] == pytest.approx(1.5)
+    assert execution_span["metadata"]["stopped"] is True
+    assert bridge_span["metadata"]["authorized"] is True
+    assert bridge_span["metadata"]["timing_ms"]["total"] >= 0.0
+
+
+def test_rejected_request_emits_an_error_span(tmp_path) -> None:
+    import json
+
+    from vln.observability import trace as trace_module
+
+    def handler(permit):  # pragma: no cover - must never run
+        raise AssertionError("handler must not run")
+
+    recorder = trace_module.TraceRecorder(tmp_path / "trace.jsonl")
+    with trace_module.temporary_recorder(recorder):
+        with CarlaExecutionBridge(handler, token="t") as bridge:
+            response = _send(bridge, _request(), token="wrong")
+    recorder.close()
+
+    assert response["status"] == "rejected"
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    bridge_span = {row["event_name"]: row for row in rows}["carla.bridge_request"]
+    assert bridge_span["status"] == "error"
+    assert bridge_span["metadata"]["authorized"] is False
+    assert "carla.execution" not in {row["event_name"] for row in rows}
+
+
+def test_normal_request_records_session_and_context_provenance() -> None:
+    request = _request()
+    request["session_id"] = "s-normal"
+    request["expected_context_revision"] = 3
+
+    with CarlaExecutionBridge(lambda permit: _result(), token="t") as bridge:
+        _register(bridge, request)
+        response = _send(bridge, request)
+        transaction = bridge.get_transaction("r-1")
+
+    assert response["status"] == "completed"
+    assert transaction is not None
+    assert transaction["session_id"] == "s-normal"
+    assert transaction["context_revision"] == 3
+    assert transaction["authorization_verified"] is False
+    assert transaction["experiment_id"] is None
+    assert transaction["authorized"] is True
+================================================================================
+FILE: tests/vln/test_ipc_client.py
+LINES: 281  BYTES: 8780
+================================================================================
+"""Client-level tests for transport, error and no-retry behavior.
+
+These tests use small purpose-built fake host scripts (not the stub host) so
+each failure mode is isolated and deterministic.
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from vln.client import HostClient
+from vln.ipc.envelope import ErrorCode, ProtocolViolation, Request
+from vln.ipc.errors import (
+    HostTerminatedError,
+    ResponseMismatchError,
+    TransportError,
+    UncertainOutcomeError,
+)
+
+
+def _write_script(tmp_path: Path, name: str, source: str) -> str:
+    path = tmp_path / name
+    path.write_text(source, encoding="utf-8")
+    return str(path)
+
+
+def _command(script: str, *args: str) -> list[str]:
+    return [sys.executable, script, *args]
+
+
+_ECHO_HOST = """
+import json, sys
+sys.stderr.write("fake-host: ready\\n"); sys.stderr.flush()
+for line in sys.stdin.buffer:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    resp = {
+        "protocol_version": "1",
+        "request_id": req["request_id"],
+        "host_kind": "stub",
+        "accepted": True,
+        "submission_status": "completed",
+        "observation_status": "success",
+        "execution_status": None,
+        "output": "OK:" + req["payload"],
+        "error": None,
+    }
+    sys.stdout.write(json.dumps(resp) + "\\n"); sys.stdout.flush()
+"""
+
+
+_WRONG_ID_HOST = """
+import json, sys
+for line in sys.stdin.buffer:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    resp = {
+        "protocol_version": "1",
+        "request_id": "some-other-id",
+        "host_kind": "stub",
+        "accepted": True,
+        "submission_status": "completed",
+        "observation_status": "success",
+        "execution_status": None,
+        "output": "OK",
+        "error": None,
+    }
+    sys.stdout.write(json.dumps(resp) + "\\n"); sys.stdout.flush()
+"""
+
+
+_EXIT_IMMEDIATELY_HOST = """
+import sys
+sys.stderr.write("fake-host: exiting\\n"); sys.stderr.flush()
+sys.exit(0)
+"""
+
+
+_COUNT_ONCE_HOST = """
+import sys
+count_file = sys.argv[1]
+line = sys.stdin.buffer.readline()
+with open(count_file, "a", encoding="utf-8") as handle:
+    handle.write("x")
+sys.exit(3)
+"""
+
+
+_LAUNCH_MARKER_HOST = """
+import sys
+launch_file = sys.argv[1]
+with open(launch_file, "a", encoding="utf-8") as handle:
+    handle.write("L")
+sys.stdin.buffer.readline()
+sys.exit(3)
+"""
+
+
+_NON_JSON_STDOUT_HOST = """
+import sys
+sys.stdin.buffer.readline()
+sys.stdout.write("this is not json\\n"); sys.stdout.flush()
+sys.exit(0)
+"""
+
+
+_BAD_ENVELOPE_HOST = """
+import json, sys
+sys.stdin.buffer.readline()
+sys.stdout.write(json.dumps({"protocol_version": "1"}) + "\\n"); sys.stdout.flush()
+sys.exit(0)
+"""
+
+
+def _wait_for(predicate, timeout: float = 5.0, interval: float = 0.02) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(interval)
+    return predicate()
+
+
+def test_send_returns_matching_response(tmp_path: Path) -> None:
+    client = HostClient(_command(_write_script(tmp_path, "echo.py", _ECHO_HOST)))
+    try:
+        response = client.send(
+            Request(request_id="a", capability_id="test.echo", payload="p")
+        )
+        assert response.ok is True
+        assert response.output == "OK:p"
+    finally:
+        client.close()
+
+
+def test_response_id_mismatch_raises(tmp_path: Path) -> None:
+    client = HostClient(_command(_write_script(tmp_path, "wrong.py", _WRONG_ID_HOST)))
+    try:
+        with pytest.raises(ResponseMismatchError):
+            client.send(Request(request_id="a", capability_id="test.echo", payload="p"))
+    finally:
+        client.close()
+
+
+def test_host_termination_raises(tmp_path: Path) -> None:
+    client = HostClient(_command(_write_script(tmp_path, "exit.py", _EXIT_IMMEDIATELY_HOST)))
+    try:
+        with pytest.raises((TransportError, HostTerminatedError)):
+            client.send(Request(request_id="a", capability_id="test.echo", payload="p"))
+    finally:
+        client.close()
+
+
+def test_no_automatic_retry_after_uncertain_outcome(tmp_path: Path) -> None:
+    count_file = tmp_path / "count.txt"
+    script = _write_script(tmp_path, "count.py", _COUNT_ONCE_HOST)
+    client = HostClient(_command(script, str(count_file)))
+    request = Request(request_id="a", capability_id="test.echo", payload="p")
+    try:
+        with pytest.raises((TransportError, HostTerminatedError)):
+            client.send(request)
+        # A second attempt must not silently resend on the caller's behalf;
+        # and the host must have been written to exactly once.
+        with pytest.raises((TransportError, HostTerminatedError)):
+            client.send(request)
+    finally:
+        client.close()
+    assert count_file.read_text(encoding="utf-8") == "x"
+
+
+def test_uncertain_outcome_does_not_restart_the_host(tmp_path: Path) -> None:
+    """A request that may have executed must not trigger a restart + resend.
+
+    The host appends one marker per process launch, so this proves no second
+    host was started after the first terminated - independently of any payload
+    side effect.
+    """
+
+    launch_file = tmp_path / "launch.txt"
+    script = _write_script(tmp_path, "marker.py", _LAUNCH_MARKER_HOST)
+    client = HostClient(_command(script, str(launch_file)))
+    request = Request(request_id="a", capability_id="test.echo", payload="p")
+    try:
+        with pytest.raises((TransportError, HostTerminatedError)):
+            client.send(request)
+        with pytest.raises((TransportError, HostTerminatedError)):
+            client.send(request)
+    finally:
+        client.close()
+    # Exactly one host process was ever started.
+    assert launch_file.read_text(encoding="utf-8") == "L"
+
+
+def test_uncertain_outcome_is_reported_as_uncertain(tmp_path: Path) -> None:
+    """Refusing to resubmit surfaces as an identifiable uncertain outcome.
+
+    The second attempt must fail as a transport-class uncertainty and must not
+    be dressed up as a deterministic failure or a fabricated success.
+    """
+
+    count_file = tmp_path / "count.txt"
+    script = _write_script(tmp_path, "count.py", _COUNT_ONCE_HOST)
+    client = HostClient(_command(script, str(count_file)))
+    request = Request(request_id="a", capability_id="test.echo", payload="p")
+    try:
+        with pytest.raises(TransportError):
+            client.send(request)
+        with pytest.raises(UncertainOutcomeError) as exc:
+            client.send(request)
+        assert isinstance(exc.value, TransportError)
+        assert not isinstance(exc.value, ProtocolViolation)
+    finally:
+        client.close()
+
+
+def test_confirmed_outcomes_still_allow_reuse(tmp_path: Path) -> None:
+    """A confirmed exchange leaves the client usable for further requests."""
+
+    script = _write_script(tmp_path, "echo.py", _ECHO_HOST)
+    client = HostClient(_command(script))
+    try:
+        for index in range(3):
+            response = client.send(
+                Request(
+                    request_id=f"r-{index}",
+                    capability_id="test.echo",
+                    payload=f"p{index}",
+                )
+            )
+            assert response.ok is True
+            assert response.output == f"OK:p{index}"
+    finally:
+        client.close()
+
+
+def test_invalid_response_envelope_rejected(tmp_path: Path) -> None:
+    client = HostClient(
+        _command(_write_script(tmp_path, "badenv.py", _BAD_ENVELOPE_HOST))
+    )
+    try:
+        with pytest.raises(ProtocolViolation) as exc:
+            client.send(Request(request_id="a", capability_id="test.echo", payload="p"))
+        assert exc.value.code == ErrorCode.INVALID_RESPONSE
+    finally:
+        client.close()
+
+
+def test_non_json_stdout_is_protocol_violation(tmp_path: Path) -> None:
+    client = HostClient(
+        _command(_write_script(tmp_path, "nonjson.py", _NON_JSON_STDOUT_HOST))
+    )
+    try:
+        with pytest.raises(ProtocolViolation) as exc:
+            client.send(Request(request_id="a", capability_id="test.echo", payload="p"))
+        assert exc.value.code == ErrorCode.INVALID_RESPONSE
+    finally:
+        client.close()
+
+
+def test_stderr_is_separated_from_stdout(tmp_path: Path) -> None:
+    client = HostClient(_command(_write_script(tmp_path, "echo2.py", _ECHO_HOST)))
+    try:
+        response = client.send(
+            Request(request_id="a", capability_id="test.echo", payload="p")
+        )
+        assert response.output == "OK:p"
+        assert _wait_for(
+            lambda: any("fake-host: ready" in line for line in client.stderr_lines)
+        )
+        # Diagnostics never leak into the protocol output.
+        assert "fake-host" not in (response.output or "")
+    finally:
+        client.close()

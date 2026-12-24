@@ -785,6 +785,7 @@ def test_classify_actor_kind_keeps_unknown_raw():
     assert classify_actor_kind("walker.pedestrian.0001") == KIND_PEDESTRIAN
     assert classify_actor_kind("sensor.camera.rgb") == "SENSOR"
     assert classify_actor_kind("controller.ai.walker") == "CONTROLLER"
+    assert classify_actor_kind("spectator") == "SPECTATOR"
     assert classify_actor_kind("traffic.traffic_light") == "TRAFFIC_INFRASTRUCTURE"
     assert classify_actor_kind("static.prop.streetbarrier") == "STATIC_PROP"
     assert classify_actor_kind("mystery.actor") == KIND_UNKNOWN
@@ -889,6 +890,31 @@ def test_footprint_hull_is_consistent_with_yaw_only_rectangle():
     assert len(hull) == 4
     assert sorted({round(p[0], 6) for p in hull}) == pytest.approx([9.0, 11.0])
     assert sorted({round(p[1], 6) for p in hull}) == pytest.approx([17.5, 22.5])
+
+
+def test_non_obstacle_sensor_without_box_does_not_block_scene_completeness():
+    sensor = FakeActor(
+        5,
+        type_id="sensor.other.collision",
+        role_name="vln_collision",
+        box=FakeBox(0.0, 0.0, 0.0, -1.0, 1.0, 1.0),
+    )
+    spectator = FakeActor(
+        20,
+        type_id="spectator",
+        role_name="",
+        box=FakeBox(0.0, 0.0, 0.0, -1.0, 1.0, 1.0),
+    )
+    snapshot = _snapshot(FakeWorld([_ego(), sensor, spectator]))
+    by_id = {item.actor_id: item for item in snapshot.actors}
+    assert by_id[5].kind == "SENSOR"
+    assert by_id[5].status == "UNKNOWN"
+    assert by_id[5].counts_as_obstacle() is False
+    assert by_id[20].kind == "SPECTATOR"
+    assert by_id[20].status == "UNKNOWN"
+    assert by_id[20].counts_as_obstacle() is False
+    assert snapshot.collection_status.actors == "COMPLETE"
+    assert snapshot.collection_status.overall == "COMPLETE"
 
 
 def test_unknown_actor_ids_do_not_collide():

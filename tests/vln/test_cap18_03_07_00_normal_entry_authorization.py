@@ -65,29 +65,27 @@ def _normal_bridge_block(text: str) -> str:
     return text[start:end]
 
 
-def test_normal_entry_bridge_uses_the_optional_loader() -> None:
+def test_normal_entry_bridge_uses_local_signer_configuration() -> None:
     text = ENTRY_SCRIPT.read_text(encoding="utf-8")
     block = _normal_bridge_block(text)
-    assert "optional_authorization_config_from_env" in block
+    assert "resolve_local_authorization_config" in block
     assert "load_authorization_config_from_env()" not in block
-    # Experiment mode remains strict: the strict loader guards the
-    # authorization-key specific error, not the earlier session checks.
-    experiment_error = text.index("VLN_KERNEL_AUTHORIZATION_KEY and ")
-    assert "load_authorization_config_from_env()" in text[
-        text.index("if args.experiment_spec is not None"):experiment_error
+    experiment_block = text[
+        text.index("if args.experiment_spec is not None"):
+        text.index("experiment authorization configuration invalid")
     ]
+    assert "resolve_local_authorization_config" in experiment_block
 
 
-def test_normal_alignment_bridge_uses_the_optional_loader() -> None:
+def test_normal_alignment_bridge_uses_local_signer_configuration() -> None:
     text = ALIGN_SCRIPT.read_text(encoding="utf-8")
     start = text.index("Normal Alignment must not depend")
     end = text.index("bridge.start()", start)
     block = text[start:end]
-    assert "optional_authorization_config_from_env" in block
+    assert "resolve_local_authorization_config" in block
     assert "load_authorization_config_from_env()" not in block
-    # Experiment mode remains strict: the strict loader guards the
-    # authorization-key specific error, not the earlier session checks.
-    experiment_error = text.index("VLN_KERNEL_AUTHORIZATION_KEY and ")
-    assert "load_authorization_config_from_env()" in text[
-        text.index("if args.experiment_spec is not None"):experiment_error
+    experiment_block = text[
+        text.index("if args.experiment_spec is not None"):
+        text.index("experiment authorization configuration invalid")
     ]
+    assert "resolve_local_authorization_config" in experiment_block

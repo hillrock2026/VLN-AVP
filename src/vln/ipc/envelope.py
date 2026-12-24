@@ -118,8 +118,11 @@ class HostKind:
     STUB = "stub"
     #: A host backed by the real Agent-Kernel runtime (Phase 3B-2+).
     KERNEL = "kernel"
+    #: An in-process simulation-development motion gateway. It has no
+    #: Agent-Kernel session, permit, HMAC or production capability.
+    SIMULATION = "simulation"
 
-    ALL = frozenset({STUB, KERNEL})
+    ALL = frozenset({STUB, KERNEL, SIMULATION})
 
 
 def is_non_blank(value: str) -> bool:

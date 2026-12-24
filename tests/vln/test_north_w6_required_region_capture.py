@@ -632,6 +632,33 @@ def test_horizontal_hits_outside_cell_do_not_make_the_cell_obstacle():
     assert record["final_status"] == CLASS_CLEAR_AT_TESTED_QUERY
 
 
+def test_horizontal_origin_inside_unrelated_geometry_retries_reversed():
+    floor = FakeEnvironmentObject(
+        "floor", "floor", FakeBox(0.0, 0.0, 5.7955, 60.0, 10.0, 0.0055)
+    )
+    # The default 1.2 m cross-section origin (x=-1.2) falls inside this wall.
+    # The wall is outside the 0.6 m nearby margin; a small object on the other
+    # side triggers the horizontal probe without moving x_low.
+    wall = FakeEnvironmentObject(
+        "wall", "wall", FakeBox(-1.3, 0.0, 6.5, 0.3, 2.0, 0.5)
+    )
+    nearby = FakeEnvironmentObject(
+        "nearby", "nearby", FakeBox(0.6, 0.0, 6.5, 0.1, 0.2, 0.5)
+    )
+    world = FakeWorld(objects=(floor, wall, nearby), actors=())
+    plan, result = _capture([_cell(0, 0)], world=world)
+    record = result.cells[0]
+    assert record["final_status"] == CLASS_CLEAR_AT_TESTED_QUERY
+    records = record["horizontal_evidence"]["records"]
+    retried = [item for item in records if item.get("reverse_origin_retry_query_id")]
+    assert retried
+    assert all(item["origin_inside_geometry"] is False for item in retried)
+    assert any(
+        query["purpose"] == "horizontal_cross_section_reverse_origin_retry"
+        for query in result.queries
+    )
+
+
 def test_max_cells_records_untreated_cells_explicitly():
     cells = [_cell(0, 0), _cell(10, 0)]
     plan, result = _capture(cells, max_cells=1)
@@ -813,7 +840,214 @@ def test_safe_probe_placement_raises_tall_object_above_short_neighbour():
     assert z > barrier.world_box.z_span[1] + tol
 
 
-def test_ego_self_only_dynamic_overlap_is_not_environment_unknown():
+def test_safe_probe_placement_lifts_above_a_short_blocker_row():
+    # R7 bay09: a thin bracket is embedded in a continuous streetbarrier row
+    # with a taller column behind it. Every placement below the barrier top is
+    # occluded, so the search must climb just above the measured blocker top
+    # instead of falling back to the occluded centre ray.
+    from vln.carla.north_w6_required_region_capture import _safe_probe_placement
+
+    barrier = _probe_stub("barrier", (-1.98, 4.73), (-19.06, -18.69), (5.81, 6.87))
+    base = _probe_stub("base", (0.81, 1.79), (-19.41, -18.57), (5.80, 6.80))
+    column = _probe_stub("column", (0.99, 1.61), (-19.31, -18.69), (5.80, 8.60))
+    bracket = _probe_stub("bracket", (0.68, 0.75), (-19.25, -18.75), (5.80, 7.70))
+    objects = [bracket, barrier, base, column]
+    through, z = _safe_probe_placement(
+        bracket.world_box, objects, "bracket", "x", 6.4
+    )
+    assert -19.25 <= through <= -18.75
+    assert 5.80 <= z <= 7.70
+    assert z > barrier.world_box.z_span[1]
+    assert z != pytest.approx(6.4)
+
+
+def test_safe_probe_placement_clears_blocker_with_clean_ray():
+    # A tall column whose only legal ray is above the short blocker row; the
+    # placement must move above the barrier even if another structure lies
+    # behind the target along the same pair.
+    from vln.carla.north_w6_required_region_capture import _safe_probe_placement
+
+    barrier = _probe_stub("barrier", (-1.98, 4.73), (-19.06, -18.69), (5.81, 6.87))
+    base = _probe_stub("base", (0.81, 1.79), (-19.41, -18.57), (5.80, 6.80))
+    bracket = _probe_stub("bracket", (0.68, 0.75), (-19.25, -18.75), (5.80, 7.70))
+    column = _probe_stub("column", (0.99, 1.61), (-19.31, -18.69), (5.80, 8.60))
+    objects = [column, barrier, base, bracket]
+    through, z = _safe_probe_placement(
+        column.world_box, objects, "column", "x", 6.4
+    )
+    assert 5.80 <= z <= 8.60
+    assert z > barrier.world_box.z_span[1]
+    assert z != pytest.approx(6.4)
+
+
+def test_safe_probe_placement_falls_back_when_no_clean_ray_exists():
+    # A small box fully enclosed by a larger solid cannot be uniquely probed.
+    # The helper must return the unchanged centre placement (the caller then
+    # records the probe as unresolved); it must never fabricate a clean ray.
+    from vln.carla.north_w6_required_region_capture import _safe_probe_placement
+
+    outer = _probe_stub("outer", (-1.0, 1.0), (-1.0, 1.0), (5.5, 8.0))
+    inner = _probe_stub("inner", (-0.2, 0.2), (-0.2, 0.2), (6.0, 7.0))
+    objects = [outer, inner]
+    first = _safe_probe_placement(inner.world_box, objects, "inner", "x", 6.5)
+    second = _safe_probe_placement(inner.world_box, objects, "inner", "x", 6.5)
+    assert first == second == (0.0, 6.5)
+
+
+# Measured CARLA boxes from CAP-SIM-LOOP-13-C1-R9-02 (bay09 binder cluster):
+# the binder's real surface protrudes ~10 mm past its environment AABB at the
+# through centre line, so a height-only (centre-through) probe reports NONE
+# hits inside the target bbox and stays unresolved.
+_R9_02_BRACKET = (
+    (0.6809174567461014, 0.7462481707334518),
+    (-19.25216582417488, -18.74783417582512),
+    (5.8, 7.7),
+)
+_R9_02_BASE = ((0.812378, 1.787617), (-19.407072, -18.574205), (5.8, 6.800001))
+_R9_02_COLUMN = ((0.993315, 1.613369), (-19.306685, -18.686628), (5.8, 8.6))
+
+
+def _r9_02_objects():
+    bracket = _probe_stub("bracket", *_R9_02_BRACKET)
+    base = _probe_stub("base", *_R9_02_BASE)
+    column = _probe_stub("column", *_R9_02_COLUMN)
+    return bracket, [bracket, base, column]
+
+
+def test_safe_probe_placement_pairs_blocker_top_with_through_offset():
+    # Regression for the R9-02 gap: the safe placement (through off the centre
+    # line, i.e. the measured-clean band around y=-19.2, and just above the
+    # short binder top) must be enumerated and selected instead of the
+    # centre-through, blocker-top-only placement that the real ray rejects.
+    from vln.carla.north_w6_required_region_capture import _safe_probe_placement
+
+    bracket, objects = _r9_02_objects()
+    y0, y1 = _R9_02_BRACKET[1]
+    t_center = 0.5 * (y0 + y1)
+    through, z = _safe_probe_placement(
+        bracket.world_box, objects, "bracket", "x", 6.5
+    )
+    assert y0 <= through <= y1
+    assert z > _R9_02_BASE[2][1]  # clear of the short binder's measured top
+    offset = abs(through - t_center)
+    # R9-02's read-only sweep measured the band 0.05..0.20 m off centre as
+    # fully attributable; the chosen offset must leave the bulged centre line.
+    assert 0.05 <= offset <= 0.25
+
+
+def test_safe_probe_placement_keeps_fail_closed_with_blocker_tops():
+    # A target fully enclosed by a solid cannot be uniquely probed no matter
+    # which extra (through, blocker-top) pairs are enumerated: the helper must
+    # still return the unchanged centre placement and let the caller record the
+    # probe as unresolved.
+    from vln.carla.north_w6_required_region_capture import _safe_probe_placement
+
+    outer = _probe_stub("outer", (-1.0, 1.0), (-1.0, 1.0), (5.5, 8.0))
+    inner = _probe_stub("inner", (-0.2, 0.2), (-0.2, 0.2), (6.0, 7.0))
+    blocker = _probe_stub("blocker", (-0.9, 0.9), (-0.9, 0.9), (5.5, 6.5))
+    objects = [outer, inner, blocker]
+    first = _safe_probe_placement(inner.world_box, objects, "inner", "x", 6.5)
+    second = _safe_probe_placement(inner.world_box, objects, "inner", "x", 6.5)
+    assert first == second == (0.0, 6.5)
+
+
+def test_probe_placement_candidates_are_deduplicated():
+    # The combined enumeration can emit the same (through, z) pair more than
+    # once (a blocker top landing on a z fraction, or a repeated top); the
+    # evaluation order must not then see a pair twice.
+    from vln.carla.north_w6_required_region_capture import _dedupe_probe_placements
+
+    raw = [
+        (0.0, 6.5),
+        (0.1, 6.5),
+        (0.0, 6.5),
+        (0.1, 6.5000000000001),
+        (0.2, 6.8),
+    ]
+    assert _dedupe_probe_placements(raw) == [
+        (0.0, 6.5),
+        (0.1, 6.5),
+        (0.2, 6.8),
+    ]
+
+
+def _probe_record(confirmed, hits):
+    return {
+        "ray_confirmed": confirmed,
+        "hits": hits,
+        "error": None,
+    }
+
+
+def _probe_hit(candidates, attribution, inside, location):
+    return {
+        "candidate_object_ids": list(candidates),
+        "attribution": attribution,
+        "inside_target_bbox": inside,
+        "location_m": list(location),
+    }
+
+
+def test_targeted_unresolved_ignores_ambiguous_hits_on_other_structures():
+    # The target's own face is uniquely confirmed; a deeper ambiguous hit is
+    # another structure inside the coarse AABB and must not poison the target.
+    from vln.carla.north_w6_required_region_capture import _targeted_unresolved
+
+    box = _probe_stub("t", (0.0, 1.0), (-1.0, 1.0), (6.0, 7.0)).world_box
+    records = [
+        _probe_record(
+            True,
+            [
+                _probe_hit(("t",), "UNIQUE", True, (0.0, 0.0, 6.5)),
+                _probe_hit(("other", "third"), "AMBIGUOUS", True, (0.5, 0.2, 6.5)),
+            ],
+        )
+    ]
+    assert _targeted_unresolved("t", True, records, box=box) is False
+
+
+def test_targeted_unresolved_keeps_ambiguous_hit_on_target_face():
+    from vln.carla.north_w6_required_region_capture import _targeted_unresolved
+
+    box = _probe_stub("t", (0.0, 1.0), (-1.0, 1.0), (6.0, 7.0)).world_box
+    records = [
+        _probe_record(
+            True,
+            [
+                _probe_hit(("t",), "UNIQUE", True, (0.0, 0.0, 6.5)),
+                _probe_hit(("t", "other"), "AMBIGUOUS", True, (1.0, 0.0, 6.5)),
+            ],
+        )
+    ]
+    assert _targeted_unresolved("t", True, records, box=box) is True
+
+
+def test_targeted_unresolved_keeps_unattributed_hit_inside_target():
+    from vln.carla.north_w6_required_region_capture import _targeted_unresolved
+
+    box = _probe_stub("t", (0.0, 1.0), (-1.0, 1.0), (6.0, 7.0)).world_box
+    records = [
+        _probe_record(
+            True,
+            [
+                _probe_hit(("t",), "UNIQUE", True, (0.0, 0.0, 6.5)),
+                _probe_hit((), "NONE", True, (0.5, 0.0, 6.5)),
+            ],
+        )
+    ]
+    assert _targeted_unresolved("t", True, records, box=box) is True
+
+
+def test_targeted_unresolved_requires_confirmation_and_keeps_errors():
+    from vln.carla.north_w6_required_region_capture import _targeted_unresolved
+
+    assert _targeted_unresolved("t", False, [_probe_record(False, [])]) is True
+    record = _probe_record(True, [])
+    record["error"] = "RuntimeError: ray failed"
+    assert _targeted_unresolved("t", True, [record]) is True
+
+
+
     # The ego is not an obstacle to itself: when the only body-band dynamic
     # actor overlapping a cell is the ego (identified by ego_actor_id, no
     # non-ego overlap), the cell must fall through to the environment evidence

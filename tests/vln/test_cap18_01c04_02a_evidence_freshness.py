@@ -26,6 +26,7 @@ from vln.carla.entry_maneuver_extension import sample_primitives_points
 from vln.carla.entry_maneuvers import (
     ENTRY_SELECTION_INFEASIBLE,
     ENTRY_SELECTION_SELECTED,
+    ENTRY_SELECTION_UNKNOWN,
     RECOVERY_COMMAND_CLAMP,
     RECOVERY_EXHAUSTED,
     RECOVERY_OBSERVED_RESPONSE,
@@ -453,9 +454,14 @@ def test_observed_response_recovery_requires_fresh_evidence():
 def test_stale_evidence_blocks_live_entry_recovery_through_the_production_entry():
     selection = _select_archive(now_utc=EXPIRED_NOW)
 
-    assert selection.status == ENTRY_SELECTION_INFEASIBLE
+    assert selection.status == ENTRY_SELECTION_UNKNOWN
     assert selection.selected is None
     assert selection.execution_ready is False
+    assert all(
+        row["state"] != "INFEASIBLE"
+        for row in selection.candidate_states
+        if row["status"] == "VALIDATED"
+    )
     recovery = selection.recovery
     assert recovery is not None
     assert recovery["status"] == RECOVERY_EXHAUSTED

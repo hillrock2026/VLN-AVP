@@ -29,11 +29,19 @@ The executor is still the existing Alignment skill: one Agent-Kernel
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import Optional, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from vln.carla.alignment_control import alignment_overall_improved
 from vln.carla.alignment_route import AlignmentPlan, validate_alignment_poses
+from vln.carla.evidence_deadline import (
+    EvidenceDeadline,
+    EvidenceDeadlineExpired,
+    active_deadline_context,
+    deadline_snapshot,
+    evidence_deadline_scope,
+)
 from vln.carla.entry_reachability import (
     EVIDENCE_MODE_LIVE,
     SteeringEvidenceExpectation,
@@ -42,7 +50,13 @@ from vln.carla.entry_reachability import (
     evaluate_steering_evidence_validity,
 )
 from vln.carla.entry_scene import ENTRY_ROUTE_SELECTORS
-from vln.carla.route_control import WHEELBASE, clamp, wrap_angle
+from vln.carla.route_control import (
+    MAX_STEER_EFF,
+    STEER_COMMAND_LIMIT,
+    WHEELBASE,
+    clamp,
+    wrap_angle,
+)
 from vln.parking.alignment import (
     AlignmentBudget,
     AlignmentMeasurement,
@@ -58,6 +72,7 @@ from vln.parking.entry import (
 
 __all__ = [
     "EntryRecoveryStatus",
+    "EntryFeasibilityState",
     "EntryStartFeasibility",
     "RestagePhase",
     "RestagePlan",
@@ -100,6 +115,19 @@ class EntryRecoveryStatus:
     ALL = frozenset({NOT_NEEDED, SELECTED, NO_FEASIBLE_RESTAGE})
 
 
+class EntryFeasibilityState:
+    """Clear separation between planning, production readiness and execution."""
+
+    PLANNING_ONLY = "PLANNING_ONLY"
+    PRODUCTION_FEASIBLE = "PRODUCTION_FEASIBLE"
+    NOT_EVALUABLE = "NOT_EVALUABLE"
+    SAFE_STOP = "SAFE_STOP"
+
+    ALL = frozenset(
+        {PLANNING_ONLY, PRODUCTION_FEASIBLE, NOT_EVALUABLE, SAFE_STOP}
+    )
+
+
 def _require_target(target: object) -> AlignmentTarget:
     if not isinstance(target, AlignmentTarget):
         raise TypeError("target must be an AlignmentTarget")
@@ -134,6 +162,26 @@ class EntryStartFeasibility:
     support_envelope_deg: Optional[float] = None
     evidence_status: str = "NOT_REQUESTED"
     reachability: Optional[dict] = None
+    summary_route_source: Optional[str] = None
+    returned_route_source: Optional[str] = None
+    reachability_counts: Mapping[str, Any] = field(default_factory=dict)
+    candidate_rejection_reasons: Mapping[str, Any] = field(
+        default_factory=dict
+    )
+    supported_steering_bounds_deg: Mapping[str, Any] = field(
+        default_factory=dict
+    )
+    candidate_required_steer_deg: Optional[float] = None
+    support_margin_deg: Optional[float] = None
+    evidence_timestamp: Optional[str] = None
+    evidence_provenance: Mapping[str, Any] = field(default_factory=dict)
+    candidate_states: tuple[Mapping[str, Any], ...] = ()
+    candidate_evaluation_complete: bool = False
+    feasibility_state: Optional[str] = None
+    production_feasible: bool = False
+    planning_only: bool = False
+    selected_route_points: Optional[tuple] = None
+    selected_route_directions: Optional[tuple] = None
 
     def __post_init__(self) -> None:
         if type(self.ok) is not bool:
@@ -146,6 +194,50 @@ class EntryStartFeasibility:
             raise ValueError("a feasible Entry start cannot carry reasons")
         if not self.ok and not self.reasons:
             raise ValueError("an infeasible Entry start must carry a reason")
+        if type(self.candidate_states) is not tuple:
+            raise ValueError("candidate_states must be a tuple")
+        if type(self.candidate_evaluation_complete) is not bool:
+            raise ValueError("candidate_evaluation_complete must be a bool")
+        if type(self.production_feasible) is not bool:
+            raise ValueError("production_feasible must be a bool")
+        if type(self.planning_only) is not bool:
+            raise ValueError("planning_only must be a bool")
+        state = self.feasibility_state
+        if state is None:
+            if (
+                self.ok
+                and self.execution_ready
+                and self.evidence_status == "VALID"
+            ):
+                state = EntryFeasibilityState.PRODUCTION_FEASIBLE
+            elif self.ok:
+                state = EntryFeasibilityState.PLANNING_ONLY
+            elif self.evidence_status in ("UNAVAILABLE", "INVALID", "ERROR", "EXPIRED"):
+                state = EntryFeasibilityState.NOT_EVALUABLE
+            else:
+                state = EntryFeasibilityState.SAFE_STOP
+            object.__setattr__(self, "feasibility_state", state)
+        if state not in EntryFeasibilityState.ALL:
+            raise ValueError(f"unknown feasibility_state {state!r}")
+        if state == EntryFeasibilityState.PRODUCTION_FEASIBLE and not (
+            self.ok and self.execution_ready and self.evidence_status == "VALID"
+        ):
+            raise ValueError(
+                "PRODUCTION_FEASIBLE requires ok, execution_ready and VALID "
+                "steering evidence"
+            )
+        if state != EntryFeasibilityState.PRODUCTION_FEASIBLE:
+            object.__setattr__(self, "production_feasible", False)
+        else:
+            object.__setattr__(self, "production_feasible", True)
+        if state == EntryFeasibilityState.PLANNING_ONLY:
+            object.__setattr__(self, "planning_only", True)
+        elif self.planning_only:
+            raise ValueError(
+                "planning_only is only valid for PLANNING_ONLY state"
+            )
+        if state != EntryFeasibilityState.PRODUCTION_FEASIBLE and self.production_feasible:
+            raise ValueError("production_feasible requires PRODUCTION_FEASIBLE")
 
     def to_metadata(self) -> dict:
         return {
@@ -174,7 +266,68 @@ class EntryStartFeasibility:
             "support_envelope_deg": self.support_envelope_deg,
             "evidence_status": self.evidence_status,
             "reachability": self.reachability,
+            "summary_route_source": self.summary_route_source,
+            "returned_route_source": self.returned_route_source,
+            "reachability_counts": dict(self.reachability_counts),
+            "candidate_rejection_reasons": dict(
+                self.candidate_rejection_reasons
+            ),
+            "supported_steering_bounds_deg": dict(
+                self.supported_steering_bounds_deg
+            ),
+            "candidate_required_steer_deg": self.candidate_required_steer_deg,
+            "support_margin_deg": self.support_margin_deg,
+            "evidence_timestamp": self.evidence_timestamp,
+            "evidence_provenance": dict(self.evidence_provenance),
+            "candidate_states": [
+                dict(row) for row in self.candidate_states
+            ],
+            "candidate_state_counts": {
+                state: sum(
+                    1
+                    for row in self.candidate_states
+                    if row.get("state") == state
+                )
+                for state in sorted(
+                    {
+                        str(row.get("state") or "")
+                        for row in self.candidate_states
+                    }
+                )
+            },
+            "candidate_evaluation_complete": bool(
+                self.candidate_evaluation_complete
+            ),
+            "feasibility_state": self.feasibility_state,
+            "production_feasible": bool(self.production_feasible),
+            "planning_only": bool(self.planning_only),
         }
+
+
+def _rejection_diagnostics(selection: Optional[Mapping[str, Any]]) -> dict:
+    if not isinstance(selection, Mapping):
+        return {}
+    per_class: dict[str, dict] = {}
+    for item in selection.get("candidates") or ():
+        if not isinstance(item, Mapping) or item.get("selected") is True:
+            continue
+        family = str(item.get("family") or "UNKNOWN")
+        bucket = per_class.setdefault(
+            family, {"candidate_count": 0, "reason_counts": {}}
+        )
+        bucket["candidate_count"] += 1
+        reasons = [str(reason) for reason in (item.get("reasons") or ())]
+        reachability = item.get("reachability")
+        if isinstance(reachability, Mapping):
+            reasons.extend(
+                str(reason) for reason in (reachability.get("reasons") or ())
+            )
+        for reason in reasons:
+            key = reason.split(":", 1)[0]
+            bucket["reason_counts"][key] = (
+                bucket["reason_counts"].get(key, 0) + 1
+            )
+    return dict(sorted(per_class.items()))
 
 
 def evaluate_entry_start_feasibility(
@@ -188,6 +341,12 @@ def evaluate_entry_start_feasibility(
     evidence_validity: Optional[SteeringEvidenceValidity] = None,
     evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
     require_fresh_evidence: bool = False,
+    evidence_unavailable_reason: Optional[str] = None,
+    evidence_deadline: Optional[EvidenceDeadline] = None,
+    evidence_clock: Optional[Callable[[], datetime]] = None,
+    include_alignment_replan: bool = True,
+    evidence_now_utc: Optional[datetime] = None,
+    geometry_evaluation_regardless_of_evidence: bool = False,
 ) -> EntryStartFeasibility:
     """Run the production Entry route audit from ``pose`` (no motion).
 
@@ -202,39 +361,126 @@ def evaluate_entry_start_feasibility(
     task_id = task_id or target.task_id
     if len(pose) != 3:
         raise ValueError("pose must be (x, y, z)")
-    evidence_required = bool(
-        require_fresh_evidence
-        or closed_loop_evidence is not None
-        or evidence_validity is not None
-    )
-    if evidence_required and closed_loop_evidence is None:
+    if evidence_deadline is None or evidence_clock is None:
+        active_deadline = active_deadline_context()
+        if active_deadline is not None:
+            evidence_deadline, evidence_clock = active_deadline
+    if evidence_deadline is not None and evidence_clock is None:
+        evidence_clock = lambda: datetime.now(timezone.utc)  # noqa: E731
+
+    def _clock_utc() -> Optional[datetime]:
+        if evidence_clock is None:
+            return None
+        value = evidence_clock()
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        if not isinstance(value, datetime):
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def _deadline_expired_now() -> bool:
+        if evidence_deadline is None or evidence_clock is None:
+            return False
+        now = _clock_utc()
+        if now is None:
+            return True
+        return bool(evidence_deadline.expired(now))
+
+    def _deadline_failed(reason: str) -> EntryStartFeasibility:
+        now = _clock_utc()
+        snapshot = (
+            deadline_snapshot(evidence_deadline, now)
+            if evidence_deadline is not None
+            and now is not None
+            and getattr(evidence_deadline, "has_deadline", False)
+            else {
+                "eligible": False,
+                "expired": True,
+                "reasons": ["evidence_deadline_missing"],
+            }
+        )
         return EntryStartFeasibility(
             ok=False,
-            reasons=(
-                "telemetry_evidence_unavailable: fresh closed-loop telemetry "
-                "is required and none was supplied",
-            ),
+            reasons=(reason,),
             required_steer_deg=None,
             max_steer_deg=None,
             route_length_m=None,
             min_obstacle_clearance_m=None,
             terminal_footprint_inside_bay=None,
             execution_ready=False,
-            evidence_status="UNAVAILABLE",
+            evidence_status="EXPIRED",
+            evidence_provenance={
+                "evidence_deadline": snapshot,
+                "deadline_reason": reason,
+            },
         )
+
+    if _deadline_expired_now():
+        return _deadline_failed(
+            "evidence_deadline_expired_before_entry_feasibility"
+        )
+    evidence_required = bool(
+        require_fresh_evidence
+        or closed_loop_evidence is not None
+        or evidence_validity is not None
+    )
+    planning_only_evidence_missing = bool(
+        evidence_required and closed_loop_evidence is None
+    )
+    geometry_only = bool(
+        geometry_evaluation_regardless_of_evidence
+        and evidence_required
+        and not planning_only_evidence_missing
+    )
+    telemetry_unavailable_reason = (
+        "telemetry_evidence_unavailable:"
+        + (
+            str(evidence_unavailable_reason)
+            if evidence_unavailable_reason
+            else (
+                "fresh closed-loop telemetry is required and none was "
+                "supplied"
+            )
+        )
+    )
     try:
         builder = ENTRY_ROUTE_SELECTORS[
             (target.bay_id, target.slot_node_id)
         ]
-        _, audit = builder(
+        builder_kwargs = dict(
             task_id=task_id,
             actual_pose=(float(pose[0]), float(pose[1]), float(pose[2])),
             obstacle_points=target.obstacle_points,
             tolerances=tolerances or EntryTolerances(),
             budget=budget or EntryBudget(),
-            recover_from_rejection=evidence_required,
+            recover_from_rejection=bool(
+                evidence_required
+                and not planning_only_evidence_missing
+                and not geometry_only
+            ),
             recovery_closed_loop_evidence=closed_loop_evidence,
             recovery_evidence_expectation=evidence_expectation,
+            recovery_evidence_now_utc=evidence_now_utc,
+            include_alignment_replan=bool(include_alignment_replan),
+        )
+        if planning_only_evidence_missing or geometry_only:
+            # Missing/insufficient steering evidence must not skip real-scene
+            # geometry analysis: generate and evaluate the production
+            # candidate family as PLANNING_ONLY while the production verdict
+            # stays fail-closed.
+            builder_kwargs["planning_only"] = True
+        with evidence_deadline_scope(evidence_deadline, evidence_clock):
+            selected_route, audit = builder(**builder_kwargs)
+    except EvidenceDeadlineExpired as error:
+        return _deadline_failed(
+            str(error)
+            if str(error).startswith("evidence_deadline_expired")
+            else f"evidence_deadline_expired_during_entry_feasibility:{error}"
         )
     except EntryGeometryError as error:
         return EntryStartFeasibility(
@@ -263,6 +509,10 @@ def evaluate_entry_start_feasibility(
             evidence_status="ERROR",
         )
 
+    if _deadline_expired_now():
+        return _deadline_failed(
+            "evidence_deadline_expired_after_entry_feasibility"
+        )
     turn = audit.get("turn") or {}
     selection = audit.get("candidate_selection") or {}
     selection_status = selection.get("status")
@@ -270,16 +520,44 @@ def evaluate_entry_start_feasibility(
     selected_candidate_id = selection.get("selected_candidate_id")
     selection_selected = selection_status in (None, "SELECTED")
     reasons = tuple(str(reason) for reason in audit.get("reasons") or ())
+    if geometry_only and selection_selected and selected_route is not None:
+        from vln.carla.entry_reachability import evaluate_entry_reachability
+
+        directions = tuple(
+            str(item) for item in (selected_meta.get("directions") or ())
+        ) or ("FORWARD",)
+        live_reachability = evaluate_entry_reachability(
+            selected_route,
+            closed_loop_evidence=closed_loop_evidence,
+            evidence_validity=evidence_validity,
+            motion_directions=directions,
+        )
+        live_meta = live_reachability.to_metadata()
+        audit = dict(audit)
+        audit["reachability"] = live_meta
+        audit["execution_ready"] = bool(
+            live_reachability.execution_ready is True
+        )
+        audit["execution_reasons"] = list(live_reachability.reasons)
     reachability = audit.get("reachability")
     geometry_ok = audit.get("ok") is True
     evidence_status = "NOT_REQUESTED"
-    if evidence_required:
+    if planning_only_evidence_missing:
+        evidence_status = "UNAVAILABLE"
+        execution_ready = False
+        reasons = tuple(
+            dict.fromkeys(
+                [telemetry_unavailable_reason, *reasons]
+            )
+        )
+    elif evidence_required:
         validity = evidence_validity
         if validity is None:
             validity = evaluate_steering_evidence_validity(
                 closed_loop_evidence,
                 mode=EVIDENCE_MODE_LIVE,
                 expectation=evidence_expectation,
+                now_utc=_clock_utc(),
             )
         evidence_status = "VALID" if validity.live_eligible else "INVALID"
         execution_ready = bool(
@@ -326,6 +604,136 @@ def evaluate_entry_start_feasibility(
     if not ok and not reasons:
         reasons = ("entry_audit_rejected",)
     counts = selection.get("counts") or {}
+    selected_route_source = (
+        selected_meta.get("route_source")
+        if selected_meta
+        else None
+    )
+    summary_route_source = audit.get("summary_route_source")
+    if summary_route_source is None:
+        summary_route_source = (
+            selected_route_source or "SELECTED_ROUTE"
+            if selection_status == "SELECTED" and selected_meta
+            else "NONE_UNSELECTED"
+        )
+    returned_route_source = audit.get("returned_route_source")
+    if returned_route_source is None and selected_route is not None:
+        returned_route_source = getattr(selected_route, "source", None)
+    support_lower = (reachability or {}).get("support_envelope_deg")
+    support_upper = (reachability or {}).get("support_upper_envelope_deg")
+    if support_lower is None and evidence_status == "VALID":
+        support_lower = getattr(closed_loop_evidence, "support_envelope_deg", None)
+    if support_upper is None and evidence_status == "VALID":
+        high = getattr(closed_loop_evidence, "response_ratio_high", None)
+        if type(high) in (int, float) and math.isfinite(float(high)):
+            support_upper = (
+                float(high)
+                * math.degrees(MAX_STEER_EFF)
+                * float(STEER_COMMAND_LIMIT)
+            )
+    required_steer = turn.get("max_required_steer_deg")
+    support_margin = (
+        None
+        if support_lower is None or required_steer is None
+        else round(float(support_lower) - float(required_steer), 6)
+    )
+    evidence_provenance = {
+        "timestamp": getattr(closed_loop_evidence, "captured_at", None),
+        "source_id": getattr(closed_loop_evidence, "source_id", None),
+        "source_episode_id": getattr(
+            closed_loop_evidence, "source_episode_id", None
+        ),
+        "source_telemetry_ref": getattr(
+            closed_loop_evidence, "source_telemetry_ref", None
+        ),
+        "quality": getattr(closed_loop_evidence, "quality", None),
+        "provenance": list(
+            getattr(closed_loop_evidence, "provenance", ()) or ()
+        ),
+        "context_revision": getattr(
+            closed_loop_evidence, "context_revision", None
+        ),
+        "high_command_sample_count": getattr(
+            closed_loop_evidence, "high_command_sample_count", None
+        ),
+        "response_ratio_low": getattr(
+            closed_loop_evidence, "response_ratio_low", None
+        ),
+        "response_ratio_median": getattr(
+            closed_loop_evidence, "response_ratio_median", None
+        ),
+        "response_ratio_high": getattr(
+            closed_loop_evidence, "response_ratio_high", None
+        ),
+    }
+    candidate_meta: dict[str, Mapping[str, Any]] = {}
+    for item in selection.get("candidates") or ():
+        if isinstance(item, Mapping) and item.get("candidate_id") is not None:
+            candidate_meta[str(item.get("candidate_id"))] = item
+    enriched_states: list[dict[str, Any]] = []
+    for raw_row in selection.get("candidate_states") or ():
+        if not isinstance(raw_row, Mapping):
+            continue
+        row = dict(raw_row)
+        meta = candidate_meta.get(str(row.get("candidate_id"))) or {}
+        for field in (
+            "planning_state",
+            "directions",
+            "execution_supported",
+            "required_steer_deg",
+            "min_radius_m",
+            "min_obstacle_clearance_m",
+            "terminal_boundary_clearance_m",
+            "terminal_footprint_inside_bay",
+            "route_length_m",
+            "direction_planning_audit",
+            "tracking_preview",
+        ):
+            if field not in row and field in meta:
+                row[field] = meta[field]
+        if row.get("planning_state") is None:
+            if row.get("state") == "FEASIBLE":
+                row["planning_state"] = EntryFeasibilityState.PLANNING_ONLY
+            elif row.get("state") in ("UNKNOWN", "PENDING_EVIDENCE"):
+                row["planning_state"] = EntryFeasibilityState.NOT_EVALUABLE
+            else:
+                row["planning_state"] = EntryFeasibilityState.SAFE_STOP
+        enriched_states.append(row)
+    candidate_states = tuple(enriched_states)
+    candidate_evaluation_complete = (
+        selection.get("candidate_evaluation_complete") is True
+    )
+    candidate_count = int(counts.get("generated") or 0)
+    has_planning_candidate = any(
+        row.get("planning_state")
+        in (
+            EntryFeasibilityState.PLANNING_ONLY,
+            EntryFeasibilityState.PRODUCTION_FEASIBLE,
+        )
+        or row.get("state") == "FEASIBLE"
+        for row in candidate_states
+    ) or (
+        selection.get("feasibility_state")
+        in (
+            EntryFeasibilityState.PLANNING_ONLY,
+            EntryFeasibilityState.PRODUCTION_FEASIBLE,
+        )
+    )
+    if (
+        ok
+        and execution_ready
+        and evidence_status == "VALID"
+        and audit.get("execution_ready") is True
+    ):
+        feasibility_state = EntryFeasibilityState.PRODUCTION_FEASIBLE
+    elif has_planning_candidate:
+        feasibility_state = EntryFeasibilityState.PLANNING_ONLY
+    elif evidence_status in ("UNAVAILABLE", "INVALID", "ERROR", "EXPIRED"):
+        feasibility_state = EntryFeasibilityState.NOT_EVALUABLE
+    elif candidate_count > 0:
+        feasibility_state = EntryFeasibilityState.SAFE_STOP
+    else:
+        feasibility_state = EntryFeasibilityState.NOT_EVALUABLE
     return EntryStartFeasibility(
         ok=ok,
         reasons=reasons,
@@ -337,13 +745,52 @@ def evaluate_entry_start_feasibility(
         selected_candidate_id=selected_candidate_id,
         selection_status=selection_status,
         candidate_count=int(counts.get("generated") or 0),
-        route_source=selected_meta.get("route_source"),
+        route_source=selected_route_source,
         alignment_replan_required=selection.get("alignment_replan_required"),
         execution_ready=execution_ready,
         required_command=(reachability or {}).get("required_command"),
-        support_envelope_deg=(reachability or {}).get("support_envelope_deg"),
+        support_envelope_deg=(
+            None if support_lower is None else round(float(support_lower), 4)
+        ),
         evidence_status=evidence_status,
         reachability=reachability,
+        summary_route_source=summary_route_source,
+        returned_route_source=returned_route_source,
+        reachability_counts=dict(selection.get("reachability_counts") or {}),
+        candidate_rejection_reasons=_rejection_diagnostics(selection),
+        supported_steering_bounds_deg={
+            "lower": (
+                None if support_lower is None else round(float(support_lower), 4)
+            ),
+            "upper": (
+                None if support_upper is None else round(float(support_upper), 4)
+            ),
+        },
+        candidate_required_steer_deg=(
+            None if required_steer is None else float(required_steer)
+        ),
+        support_margin_deg=support_margin,
+        evidence_timestamp=evidence_provenance["timestamp"],
+        evidence_provenance=evidence_provenance,
+        candidate_states=candidate_states,
+        candidate_evaluation_complete=candidate_evaluation_complete,
+        feasibility_state=feasibility_state,
+        production_feasible=(
+            feasibility_state == EntryFeasibilityState.PRODUCTION_FEASIBLE
+        ),
+        planning_only=(
+            feasibility_state == EntryFeasibilityState.PLANNING_ONLY
+        ),
+        selected_route_points=(
+            tuple((float(p[0]), float(p[1])) for p in selected_route.points)
+            if selected_route is not None and selection_selected
+            else None
+        ),
+        selected_route_directions=(
+            tuple(str(item) for item in (selected_meta.get("directions") or ()))
+            if selected_meta
+            else None
+        ),
     )
 
 
@@ -741,6 +1188,12 @@ def plan_restage(
     task_id: Optional[str] = None,
     entry_tolerances: Optional[EntryTolerances] = None,
     entry_budget: Optional[EntryBudget] = None,
+    closed_loop_evidence: Any = None,
+    evidence_validity: Optional[SteeringEvidenceValidity] = None,
+    evidence_expectation: Optional[SteeringEvidenceExpectation] = None,
+    require_fresh_evidence: bool = False,
+    evidence_deadline: Optional[EvidenceDeadline] = None,
+    evidence_clock: Optional[Callable[[], datetime]] = None,
 ) -> RestagePlan:
     """Select one bounded restage that makes the Entry route feasible.
 
@@ -770,6 +1223,12 @@ def plan_restage(
         task_id=task_id,
         tolerances=entry_tolerances,
         budget=entry_budget,
+        closed_loop_evidence=closed_loop_evidence,
+        evidence_validity=evidence_validity,
+        evidence_expectation=evidence_expectation,
+        require_fresh_evidence=require_fresh_evidence,
+        evidence_deadline=evidence_deadline,
+        evidence_clock=evidence_clock,
     )
     base = {
         "rounds_remaining": max(0, budget.max_rounds - budget.rounds_used),
@@ -858,6 +1317,12 @@ def plan_restage(
             task_id=task_id,
             tolerances=entry_tolerances,
             budget=entry_budget,
+            closed_loop_evidence=closed_loop_evidence,
+            evidence_validity=evidence_validity,
+            evidence_expectation=evidence_expectation,
+            require_fresh_evidence=require_fresh_evidence,
+            evidence_deadline=evidence_deadline,
+            evidence_clock=evidence_clock,
         )
         reasons: list[str] = []
         reasons.extend(violations)

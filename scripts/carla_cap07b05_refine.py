@@ -52,6 +52,10 @@ from vln.carla.refinement_plan import (  # noqa: E402
     refinement_phase_specs,
 )
 from vln.client import build_request  # noqa: E402
+from vln.simulation_motion import (  # noqa: E402
+    build_stage_motion_request,
+    is_simulation_motion_client,
+)
 from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
 from vln.carla.target_profiles import (  # noqa: E402
@@ -283,8 +287,9 @@ def _run_phase(
     # Keep the whole parking session in one persistent Kernel Session/Context.
     # When entry04.SESSION_ID is unset the original one-shot behavior is
     # unchanged.
-    request = build_request(
+    request = build_stage_motion_request(
         intent,
+        host_client=host_client,
         request_id=request_id,
         session_id=entry04.SESSION_ID,
         expected_context_revision=entry04.CONTEXT_REVISION,
@@ -315,6 +320,7 @@ def _run_phase(
             "phase_label": phase_label,
         },
     )
+    simulation_stage = is_simulation_motion_client(host_client)
     kernel = {
         "called": True,
         "capability_id": request.capability_id,
@@ -322,11 +328,18 @@ def _run_phase(
         "intent_id": intent.intent_id,
         "target": intent.target.to_object(),
         "authorization": (
-            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
-            "Runtime::Run -> registered parking.move invoker"
+            "simulation_development explicit motion boundary "
+            "(SimulationMotionDelegate; no Kernel authorization, no permit, "
+            "no HMAC)"
+            if simulation_stage
+            else (
+                "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
+                "Runtime::Run -> registered parking.move invoker"
+            )
         ),
         "phase_label": phase_label,
-        "single_use_permit": True,
+        "single_use_permit": not simulation_stage,
+        "simulation_development": simulation_stage,
     }
     started = time.monotonic()
     try:
@@ -456,6 +469,7 @@ def _callback(
     collision_monitor=None,
     obstacle_points=None,
     geometry_probe=None,
+    entry_candidate_binding=None,
 ) -> dict:
     out_dir = Path(out_dir)
     _set_active_profile(binding)
@@ -474,6 +488,21 @@ def _callback(
             "final_measurement": final_measurement.to_metadata(),
             "final_verification": final_verification.to_metadata(),
             "entry_authorization": entry_authorization.to_metadata(),
+            **(
+                {
+                    "entry_candidate_binding_id": getattr(
+                        entry_candidate_binding, "binding_id", None
+                    ),
+                    "entry_candidate_id": getattr(
+                        entry_candidate_binding, "candidate_id", None
+                    ),
+                    "entry_candidate_route_hash": getattr(
+                        entry_candidate_binding, "route_hash", None
+                    ),
+                }
+                if entry_candidate_binding is not None
+                else {}
+            ),
             "entry_first_motion_frame": (
                 int(round_records[0]["pre_state"]["frame"])
                 if round_records

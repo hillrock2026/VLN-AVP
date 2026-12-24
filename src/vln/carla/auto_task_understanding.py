@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -131,6 +132,8 @@ __all__ = [
     "AutonomousParkingTask",
     "build_task_understanding_prompt",
     "taichu_text_generator",
+    "taichu_vision_callable",
+    "taichu_vision_generator",
     "understand_parking_task",
     "autonomous_parking_task_from_metadata",
     "load_autonomous_parking_task",
@@ -908,6 +911,7 @@ def build_task_understanding_prompt(
     *,
     vehicle_dimensions_m: Optional[tuple[float, float]] = None,
     max_candidates: int = MODEL_OBSERVATION_MAX_CANDIDATES,
+    observation_images: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> tuple[str, dict]:
     """Return the full Taichu prompt and its provenance metadata."""
 
@@ -926,12 +930,24 @@ def build_task_understanding_prompt(
         _finite(vehicle_dimensions_m[0], "vehicle length")
         _finite(vehicle_dimensions_m[1], "vehicle width")
 
+    image_entries: list[dict] = []
+    if observation_images is not None:
+        if not isinstance(observation_images, (list, tuple)):
+            raise TypeError("observation_images must be a sequence of mappings")
+        for index, item in enumerate(observation_images):
+            if not isinstance(item, Mapping):
+                raise TypeError(
+                    f"observation_images[{index}] must be a mapping"
+                )
+            image_entries.append(dict(item))
     context = _scene_context_payload(
         constraints,
         runtime_state,
         max_candidates=max_candidates,
         vehicle_dimensions_m=vehicle_dimensions_m,
     )
+    if image_entries:
+        context["observation_images"] = image_entries
     context_json = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
     prompt = (
         "你是自主泊车任务理解与场景任务接地模块。请只依据用户指令和下面的场景/"
@@ -989,6 +1005,9 @@ def build_task_understanding_prompt(
         "runtime_state_included": runtime_state is not None,
         "vehicle_dimensions_included": vehicle_dimensions_m is not None,
     }
+    if image_entries:
+        metadata["observation_images"] = image_entries
+        metadata["observation_image_count"] = len(image_entries)
     return prompt, metadata
 
 
@@ -1011,6 +1030,85 @@ def taichu_text_generator(backend: Any) -> Callable[[str], str]:
         if type(prompt) is not str or not prompt.strip():
             raise ValueError("prompt must be a non-blank str")
         return backend.generate(observation, prompt)
+
+    return generate
+
+
+def taichu_vision_callable(backend: Any) -> Callable[[str, Sequence[str]], tuple[str, dict]]:
+    """Adapt a multimodal backend to ``(prompt, image_paths) -> (text, meta)``.
+
+    The real images are sent through the existing server-client data-URI
+    image path; a backend without multimodal support is refused instead of
+    silently degrading to a text-only call.
+    """
+
+    method = getattr(backend, "generate_images_with_metadata", None)
+    if callable(method):
+
+        def call(
+            prompt: str, image_paths: Sequence[str]
+        ) -> tuple[str, dict]:
+            if type(prompt) is not str or not prompt.strip():
+                raise ValueError("prompt must be a non-blank str")
+            if not isinstance(image_paths, (list, tuple)) or not image_paths:
+                raise ValueError(
+                    "image_paths must be a non-empty sequence of paths"
+                )
+            result = method(list(image_paths), prompt)
+            if not isinstance(result, tuple) or len(result) != 2:
+                raise RuntimeError(
+                    "multimodal backend must return (text, metadata)"
+                )
+            return result[0], result[1]
+
+        return call
+    single = getattr(backend, "generate_image_with_metadata", None)
+    if callable(single):
+
+        def call_single(
+            prompt: str, image_paths: Sequence[str]
+        ) -> tuple[str, dict]:
+            if type(prompt) is not str or not prompt.strip():
+                raise ValueError("prompt must be a non-blank str")
+            if not isinstance(image_paths, (list, tuple)) or len(image_paths) != 1:
+                raise TypeError(
+                    "backend supports only one image at a time; supply a "
+                    "multi-image backend for multiple paths"
+                )
+            result = single(str(image_paths[0]), prompt)
+            if not isinstance(result, tuple) or len(result) != 2:
+                raise RuntimeError(
+                    "image backend must return (text, metadata)"
+                )
+            return result[0], result[1]
+
+        return call_single
+    raise TypeError(
+        "backend must expose generate_images_with_metadata or "
+        "generate_image_with_metadata for vision input"
+    )
+
+
+def taichu_vision_generator(
+    backend: Any,
+    image_paths: Sequence[str | Path],
+    *,
+    metadata_out: Optional[dict] = None,
+) -> Callable[[str], str]:
+    """Return a prompt-only generator that sends real images to Taichu."""
+
+    paths = tuple(os.fspath(path) for path in image_paths)
+    if not paths:
+        raise ValueError("image_paths must be non-empty")
+    call = taichu_vision_callable(backend)
+
+    def generate(prompt: str) -> str:
+        text, metadata = call(prompt, paths)
+        if metadata_out is not None:
+            metadata_out.clear()
+            metadata_out.update(metadata or {})
+            metadata_out["image_paths"] = list(paths)
+        return text
 
     return generate
 
@@ -1518,6 +1616,11 @@ def understand_parking_task(
     runtime_state: Optional[RuntimeSceneState] = None,
     *,
     generate: Callable[[str], str],
+    image_paths: Optional[Sequence[str | Path]] = None,
+    generate_images: Optional[
+        Callable[[str, Sequence[str]], tuple[str, dict]]
+    ] = None,
+    image_provenance: Optional[Sequence[Mapping[str, Any]]] = None,
     vehicle_dimensions_m: Optional[tuple[float, float]] = None,
     max_prompt_candidates: int = MODEL_OBSERVATION_MAX_CANDIDATES,
     task_id: Optional[str] = None,
@@ -1527,6 +1630,9 @@ def understand_parking_task(
     """Run one real/injected Taichu call and return the grounded task definition.
 
     ``generate`` receives the full prompt and must return the model's raw text.
+    When ``image_paths`` is supplied, ``generate_images(prompt, image_paths)``
+    must return ``(raw_text, model_metadata)`` and the real images are sent to
+    the multimodal model; there is no text-only fallback for image input.
     Every model failure or malformed answer becomes a typed, fail-closed result;
     none is replaced by fabricated task fields.
     """
@@ -1541,18 +1647,79 @@ def understand_parking_task(
     if not callable(generate):
         raise TypeError("generate must be callable")
 
+    provenance_rows: Optional[list[Mapping[str, Any]]] = None
+    if image_provenance is not None:
+        if not isinstance(image_provenance, (list, tuple)):
+            raise TypeError("image_provenance must be a sequence of mappings")
+        if image_paths is None or len(image_provenance) != len(image_paths):
+            raise ValueError(
+                "image_provenance must match image_paths one-to-one"
+            )
+        provenance_rows = []
+        for index, item in enumerate(image_provenance):
+            if not isinstance(item, Mapping):
+                raise TypeError(
+                    f"image_provenance[{index}] must be a mapping"
+                )
+            provenance_rows.append(dict(item))
+
+    image_entries: list[dict] = []
+    resolved_image_paths: list[str] = []
+    if image_paths is not None:
+        if not isinstance(image_paths, (list, tuple)) or not image_paths:
+            raise ValueError("image_paths must be a non-empty sequence")
+        if not callable(generate_images):
+            raise TypeError(
+                "image_paths requires a multimodal generate_images callable; "
+                "refusing a text-only fallback"
+            )
+        for index, path in enumerate(image_paths):
+            resolved = os.fspath(path)
+            source = Path(resolved)
+            entry: dict[str, Any] = {
+                "path": resolved,
+                "exists": source.is_file(),
+            }
+            if source.is_file():
+                data = source.read_bytes()
+                entry["bytes"] = len(data)
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+            if provenance_rows is not None:
+                for key, value in provenance_rows[index].items():
+                    if key in ("path", "exists", "bytes", "sha256"):
+                        continue
+                    entry[key] = value
+            image_entries.append(entry)
+            resolved_image_paths.append(resolved)
+
     prompt, prompt_metadata = build_task_understanding_prompt(
         instruction,
         constraints,
         runtime_state,
         vehicle_dimensions_m=vehicle_dimensions_m,
         max_candidates=max_prompt_candidates,
+        observation_images=image_entries or None,
     )
+    if image_entries:
+        prompt_metadata = dict(prompt_metadata)
+        prompt_metadata["vision_input_requested"] = True
+        prompt_metadata["vision_input_mode"] = "IMAGE_PARTS_DATA_URI"
+        prompt_metadata["vision_model_metadata"] = None
     paths = dict(source_paths or {})
     started = time.monotonic()
     try:
-        raw_output = generate(prompt)
+        if resolved_image_paths:
+            raw_output, vision_metadata = generate_images(
+                prompt, tuple(resolved_image_paths)
+            )
+            prompt_metadata["vision_model_metadata"] = vision_metadata
+        else:
+            raw_output = generate(prompt)
     except Exception as exc:  # noqa: BLE001 - model boundary
+        if image_entries:
+            prompt_metadata["vision_call_error"] = (
+                f"{type(exc).__name__}: {exc}"[:512]
+            )
         duration = round((time.monotonic() - started) * 1000.0, 3)
         filters, _ = _default_filters(
             None,

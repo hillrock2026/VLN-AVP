@@ -45,6 +45,7 @@ import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 for _path in (str(REPO_ROOT / "src"), str(REPO_ROOT / "scripts")):
@@ -70,6 +71,9 @@ from vln.carla.approach_feasibility import (  # noqa: E402
 from vln.carla.entry_scene import build_bay03_entry_route  # noqa: E402
 from vln.carla.terminal_approach import (  # noqa: E402
     joint_terminal_stage_required,
+)
+from vln.carla.authorization import (  # noqa: E402
+    authorization_config_environment,
 )
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
 from vln.carla.parking_geometry import Footprint, footprint_clearance  # noqa: E402
@@ -111,16 +115,27 @@ from vln.skills import (  # noqa: E402
     BindingKind,
     JointCandidateEvidence,
     ParkingTaskSpec,
+    PlannerGraphStatus,
     PlanningEvidence,
     SkillGraphValidator,
     TaskConstraints,
     VehicleSnapshot,
     approach_verdict_from_endpoint_plan,
+    build_default_registry,
     build_production_graph_context,
     compose_planner_graph,
     submit_to_runtime,
 )
+from vln.runtime_mode import (  # noqa: E402
+    DeploymentAuthorizationRequired,
+    RunMode,
+    RunModeError,
+    require_production_authorization,
+    runtime_policy_for_mode,
+    verify_signer_capable_host,
+)
 from vln.skills.requirement_composition import (  # noqa: E402
+    compose_requirement_graph,
     requirement_report_payloads,
 )
 from vln.carla.planner_adapter import (  # noqa: E402
@@ -161,18 +176,38 @@ from vln.carla.targeted_observation import (  # noqa: E402
 from vln.carla.parking_entities import EgoPose2D, bay_entity  # noqa: E402
 from vln.nav.binding_recovery import (  # noqa: E402
     EVIDENCE_SOURCE_ACTIVE_OBSERVATION,
+    RECOVERY_VACANT,
     assess_target_occupancy,
+    build_recovery_binding,
 )
+from vln.nav.target_binding import CandidateObservation  # noqa: E402
 from vln.carla.auto_task_understanding import (  # noqa: E402
+    UNDERSTANDING_MODEL_CALL_FAILED,
+    UNDERSTANDING_MODEL_OUTPUT_INVALID,
     taichu_text_generator,
+    taichu_vision_callable,
     understand_parking_task,
 )
 from vln.carla.live_planning import (  # noqa: E402
     build_live_runtime_state,
+    build_live_scene_geometry_input,
     capture_live_occupancy,
     derive_live_bay_identities,
+    live_scene_dynamic_evidence,
     probe_live_dynamic_identities,
     qualified_identity_mappings,
+    verify_live_boundary_evidence,
+)
+from vln.carla.dynamic_obstacle_constraint import (  # noqa: E402
+    build_dynamic_obstacle_constraint,
+)
+from vln.carla.wp2_live_integration import (  # noqa: E402
+    apply_wp2_r2_gate_to_requirements,
+    build_wp2_skill_graph_evidence,
+    run_live_wp2_r2_staging_planning,
+)
+from vln.carla.steering_calibration import (  # noqa: E402
+    load_forward_evidence_from_run,
 )
 from vln.carla.planner_observation_requirements import (  # noqa: E402
     build_planner_observation_requirements,
@@ -225,10 +260,23 @@ from vln.skills.production_stages import (  # noqa: E402
     MeasuredTargetEvidence,
     RuntimeObservationEvidence,
     SceneGraphResult,
+    attach_simulation_stage_executors,
     attach_stage_executors,
     build_production_registry,
     plan_scene_skill_graph,
     resolve_measured_alignment_target,
+)
+from vln.simulation_motion import (  # noqa: E402
+    DirectTaichuModelClient,
+    SIMULATION_MOTION_CAPABILITY,
+    SimulationMotionDelegate,
+    SimulationMotionError,
+    SimulationMotionGateway,
+    SimulationMotionNotAuthorized,
+    SimulationSessionLink,
+    build_stage_motion_request,
+    is_simulation_motion_client,
+    simulation_provenance,
 )
 from vln.skills.production_requirement_execution import (  # noqa: E402
     ProductionRequirementStatus,
@@ -257,6 +305,7 @@ from vln.carla.scene_derived_planning import (  # noqa: E402
 )
 from vln.skills.requirement_extraction import (  # noqa: E402
     PlannerRequirementEvidence,
+    extract_skill_requirements,
 )
 from vln.skills.runtime_replan import (  # noqa: E402
     replan_after_runtime_observation,
@@ -272,7 +321,7 @@ from vln.skills.session_runtime import (  # noqa: E402
 TASK_ID = "cap13-01-02"
 SCHEMA = "vln.cap130102.graph_parking.v1"
 DEFAULT_KERNEL_HOST = Path(
-    "/home/gaosong/workspace/Agentic_Program/m1-cap08b02-build/kernel_host"
+    "/home/gaosong/workspace/Agentic_Program/cap18-03-08-43-r3a-build/kernel_host"
 )
 
 STAGE_OF_NODE = {
@@ -332,6 +381,577 @@ def _write_json(path: Path, payload) -> None:
         + "\n",
         encoding="utf-8",
     )
+
+
+def _write_live_identity_probe_evidence(
+    path: Path, evidence, *, summary_path: Optional[Path] = None
+) -> dict:
+    """Persist full hit-level semantic-lidar evidence, failing loudly.
+
+    Raw hit evidence and the summary live in separate documents:
+    ``path`` carries every hit (frame + rig + validity) and the evidence
+    digest; ``summary_path`` carries only the summary fields plus the digest
+    and raw-file reference.
+    """
+
+    try:
+        payload = evidence.to_metadata(include_hits=True)
+    except Exception as error:  # noqa: BLE001 - explicit serialization failure
+        raise RuntimeError(
+            "dynamic identity probe evidence serialization failed: "
+            f"{type(error).__name__}: {error}"
+        ) from error
+    try:
+        text = (
+            json.dumps(
+                payload,
+                indent=2,
+                sort_keys=True,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+            + "\n"
+        )
+    except (TypeError, ValueError) as error:
+        raise RuntimeError(
+            "dynamic identity probe evidence JSON encoding failed: "
+            f"{type(error).__name__}: {error}"
+        ) from error
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        raise RuntimeError(
+            "dynamic identity probe evidence write failed: "
+            f"{type(error).__name__}: {error}"
+        ) from error
+    file_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    summary_file_sha256 = None
+    if summary_path is not None:
+        try:
+            summary_payload = evidence.to_metadata(include_hits=False)
+            summary_payload["evidence_digest"] = payload["evidence_digest"]
+            summary_payload["raw_evidence_path"] = str(path)
+            summary_payload["raw_evidence_file_sha256"] = file_sha256
+            summary_text = (
+                json.dumps(
+                    summary_payload,
+                    indent=2,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+                + "\n"
+            )
+        except Exception as error:  # noqa: BLE001
+            raise RuntimeError(
+                "dynamic identity probe summary serialization failed: "
+                f"{type(error).__name__}: {error}"
+            ) from error
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            summary_path.write_text(summary_text, encoding="utf-8")
+        except OSError as error:
+            raise RuntimeError(
+                "dynamic identity probe summary write failed: "
+                f"{type(error).__name__}: {error}"
+            ) from error
+        summary_file_sha256 = hashlib.sha256(
+            summary_text.encode("utf-8")
+        ).hexdigest()
+    return {
+        "schema": payload.get("schema"),
+        "path": str(path),
+        "file_sha256": file_sha256,
+        "summary_path": (
+            None if summary_path is None else str(summary_path)
+        ),
+        "summary_file_sha256": summary_file_sha256,
+        "evidence_digest": payload.get("evidence_digest"),
+        "raw_hits_included": "hits" in payload,
+        "hit_count": len(payload.get("hits") or ()),
+        "probe_frame_before": payload.get("frame_before"),
+        "probe_frame_after": payload.get("frame_after"),
+        "captured_at_utc": payload.get("captured_at_utc"),
+        "frame_provenance": payload.get("frame_provenance"),
+        "hit_summary": payload.get("hit_summary"),
+    }
+
+
+def _capture_live_vision_views(session, ego, out_dir: Path) -> list[dict]:
+    """Capture the current live ego RGB views with the existing camera helper.
+
+    Uses ``carla_vln_bind_target.capture_binding_frame`` (the same helper as
+    the production binding views) for each production ``GOAL_VIEWS`` spec.
+    The helper spawns and destroys its own temporary sensor camera per view;
+    no vehicle control is applied and no extra scene actor is created.
+    """
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    records: list[dict] = []
+    for view_name, offset, pitch, yaw, fov in session01.GOAL_VIEWS:
+        observation_id = f"live_task_vision_{view_name}"
+        started = _utc_now()
+        (
+            frame,
+            raw_path,
+            camera_meta,
+            ego_meta,
+            camera_pose,
+            ego_pose,
+        ) = binder.capture_binding_frame(
+            session,
+            ego,
+            out_dir,
+            name=observation_id,
+            fov=fov,
+            camera_offset=offset,
+            camera_pitch=pitch,
+            camera_yaw=yaw,
+        )
+        finished = _utc_now()
+        path = Path(raw_path).resolve()
+        payload = path.read_bytes()
+        records.append(
+            {
+                "observation_id": observation_id,
+                "view": view_name,
+                "path": str(path),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+                "bytes": len(payload),
+                "width": int(frame.width),
+                "height": int(frame.height),
+                "frame_id": int(frame.frame_id),
+                "timestamp_s": float(frame.timestamp),
+                "camera": dict(camera_meta),
+                "ego": dict(ego_meta),
+                "camera_offset": list(offset),
+                "camera_pitch": float(pitch),
+                "camera_yaw": float(yaw),
+                "fov": float(fov),
+                "capture_started_utc": started,
+                "capture_completed_utc": finished,
+                "source": (
+                    "carla.sensor.camera.rgb via "
+                    "carla_vln_bind_target.capture_binding_frame"
+                ),
+            }
+        )
+    return records
+
+
+def _run_live_vision_task_understanding(
+    instruction: str,
+    constraints,
+    runtime_state,
+    *,
+    backend,
+    image_paths,
+    image_provenance=None,
+    max_prompt_candidates: int = 12,
+    task_id=None,
+    source_paths=None,
+    target_candidate_key=None,
+):
+    """Run production task understanding with real live RGB images.
+
+    No text-only fallback is permitted: missing images fail before any call,
+    and a multimodal call that did not carry every image or did not return a
+    parsed understanding raises instead of being reported as vision success.
+    """
+
+    paths = tuple(os.fspath(path) for path in (image_paths or ()))
+    if not paths:
+        raise ValueError(
+            "live vision task understanding requires real image_paths; "
+            "refusing a text-only fallback"
+        )
+    def _forbid_text_only(prompt: str) -> str:
+        raise RuntimeError(
+            "text-only fallback is forbidden when live RGB images are required"
+        )
+
+    task = understand_parking_task(
+        instruction,
+        constraints,
+        runtime_state,
+        generate=_forbid_text_only,
+        image_paths=paths,
+        generate_images=taichu_vision_callable(backend),
+        image_provenance=image_provenance,
+        max_prompt_candidates=max_prompt_candidates,
+        task_id=task_id,
+        source_paths=source_paths,
+        target_candidate_key=target_candidate_key,
+    )
+    metadata = dict(task.prompt_metadata or {})
+    vision_meta = metadata.get("vision_model_metadata")
+    reasons: list[str] = []
+    if metadata.get("vision_input_requested") is not True:
+        reasons.append("vision_input_not_requested")
+    if metadata.get("vision_input_mode") != "IMAGE_PARTS_DATA_URI":
+        reasons.append("vision_input_mode_not_data_uri")
+    if metadata.get("vision_call_error"):
+        reasons.append(
+            "vision_call_error:" + str(metadata.get("vision_call_error"))
+        )
+    if metadata.get("observation_image_count") != len(paths):
+        reasons.append(
+            "observation_image_count_mismatch:"
+            f"{metadata.get('observation_image_count')}!={len(paths)}"
+        )
+    if not isinstance(vision_meta, dict):
+        reasons.append("vision_model_metadata_missing")
+    else:
+        if vision_meta.get("image_count") != len(paths):
+            reasons.append(
+                "request_image_count_mismatch:"
+                f"{vision_meta.get('image_count')}!={len(paths)}"
+            )
+        if vision_meta.get("payload_image_count") != len(paths):
+            reasons.append(
+                "payload_image_count_mismatch:"
+                f"{vision_meta.get('payload_image_count')}!={len(paths)}"
+            )
+        if vision_meta.get("http_status") != 200:
+            reasons.append(
+                f"http_status:{vision_meta.get('http_status')}"
+            )
+        if not str(vision_meta.get("server_response_id") or "").strip():
+            reasons.append("server_response_id_missing")
+    if task.taichu_called is not True:
+        reasons.append("taichu_not_called")
+    if task.understanding_status in (
+        UNDERSTANDING_MODEL_CALL_FAILED,
+        UNDERSTANDING_MODEL_OUTPUT_INVALID,
+    ):
+        reasons.append(f"understanding_status:{task.understanding_status}")
+    if reasons:
+        raise RuntimeError(
+            "live vision task understanding failed: " + "; ".join(reasons)
+        )
+    return task
+
+
+def _vision_request_proof(vision_meta: dict, expected_count: int) -> dict:
+    """Client-side proof that the HTTP body carried every live image data URI."""
+
+    images = vision_meta.get("images") or []
+    payload = vision_meta.get("image_provenance") or {}
+    payload_images = (
+        payload.get("images") if isinstance(payload, dict) else None
+    ) or []
+    content_parts_ok = (
+        len(images) == expected_count
+        and all(
+            isinstance(item, dict)
+            and item.get("content_part_type") == "image_url"
+            and int(item.get("encoded_chars") or 0) > 0
+            for item in images
+        )
+    )
+    payload_ok = (
+        isinstance(payload, dict)
+        and payload.get("count") == expected_count
+        and payload.get("status") == "OK"
+        and len(payload_images) == expected_count
+        and all(item.get("status") == "OK" for item in payload_images)
+    )
+    source_shas = [
+        item.get("sha256") for item in images if isinstance(item, dict)
+    ]
+    serialized_shas = [
+        item.get("sha256") for item in payload_images if isinstance(item, dict)
+    ]
+    hashes_match = (
+        len(source_shas) == expected_count
+        and len(serialized_shas) == expected_count
+        and source_shas == serialized_shas
+    )
+    return {
+        "evidence_level": "CLIENT_HTTP_REQUEST",
+        "expected_image_count": expected_count,
+        "request_image_parts": len(images),
+        "payload_image_count": vision_meta.get("payload_image_count"),
+        "content_parts_are_image_url_data_uri": bool(content_parts_ok),
+        "payload_image_provenance_ok": bool(payload_ok),
+        "source_matches_serialized_sha256": bool(hashes_match),
+        "image_data_uri_verified": bool(
+            content_parts_ok and payload_ok and hashes_match
+        ),
+        "non_claim": (
+            "client-side HTTP request body evidence only; server internal "
+            "visual reasoning correctness is not verified here"
+        ),
+    }
+
+
+def _live_vision_provenance_payload(
+    *,
+    task,
+    instruction: str,
+    session_id: str,
+    run_id: str,
+    runtime_scene_id: str,
+    captured_at_utc: str,
+    records,
+) -> dict:
+    metadata = dict(task.prompt_metadata or {})
+    vision_meta = metadata.get("vision_model_metadata") or {}
+    raw_bytes = (task.raw_model_output or "").encode("utf-8")
+    provenance = {
+        "schema": "vln.cap130102.live_vision_task_understanding.v1",
+        "task_id": TASK_ID,
+        "run_id": run_id,
+        "session_id": session_id,
+        "runtime_scene_id": runtime_scene_id,
+        "scene_id": runtime_scene_id,
+        "captured_at_utc": captured_at_utc,
+        "instruction": instruction,
+        "image_count": len(records),
+        "images": [dict(item) for item in records],
+        "vision_input_requested": bool(
+            metadata.get("vision_input_requested")
+        ),
+        "vision_input_mode": metadata.get("vision_input_mode"),
+        "prompt_metadata": {
+            "prompt_chars": metadata.get("prompt_chars"),
+            "prompt_sha256": metadata.get("prompt_sha256"),
+            "context_sha256": metadata.get("context_sha256"),
+            "observation_image_count": metadata.get(
+                "observation_image_count"
+            ),
+            "observation_images": metadata.get("observation_images"),
+        },
+        "vision_model_metadata": vision_meta,
+        "http_summary": {
+            "http_status": vision_meta.get("http_status"),
+            "server_response_id": vision_meta.get("server_response_id"),
+            "request_body_sha256": vision_meta.get(
+                "request_body_sha256"
+            ),
+            "request_body_bytes": vision_meta.get("request_body_bytes"),
+            "response_body_sha256": vision_meta.get(
+                "response_body_sha256"
+            ),
+            "response_bytes": vision_meta.get("response_bytes"),
+            "assistant_content_sha256": vision_meta.get(
+                "assistant_content_sha256"
+            ),
+            "image_count": vision_meta.get("image_count"),
+            "payload_image_count": vision_meta.get("payload_image_count"),
+            "image_provenance": vision_meta.get("image_provenance"),
+            "images": vision_meta.get("images"),
+            "request_contains_image_data_uri": _vision_request_proof(
+                vision_meta, len(records)
+            ),
+        },
+        "model_output": {
+            "raw_output_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "raw_output_bytes": len(raw_bytes),
+            "taichu_called": task.taichu_called,
+            "model_duration_ms": task.model_duration_ms,
+        },
+        "parsed_understanding": {
+            "understanding_status": task.understanding_status,
+            "grounding_status": task.grounding_status,
+            "planning_readiness": task.planning_readiness,
+            "target_selection": task.filters.target_selection,
+            "target_bay_id": task.filters.target_bay_id,
+            "floor_requirement": task.filters.floor_requirement,
+            "side_requirement": task.filters.side_requirement,
+            "preferred_entry_side": getattr(
+                task.filters, "preferred_entry_side", None
+            ),
+            "eligible_candidate_count": len(
+                task.eligible_candidate_keys
+            ),
+        },
+        "constraint_handling": {
+            "user_instruction": instruction,
+            "user_explicit_constraint_preserved": (
+                task.filters.target_selection is not None
+            ),
+            "constraint_provenance": task.constraint_provenance,
+            "conflicts": list(task.conflicts),
+            "reasons": list(task.reasons),
+            "model_understanding": (
+                None
+                if task.model_understanding is None
+                else task.model_understanding.to_metadata()
+                if hasattr(task.model_understanding, "to_metadata")
+                else str(task.model_understanding)
+            ),
+        },
+        "safety": {
+            "model_output_is_advisory": True,
+            "unknown_occupied_conflict_not_promoted": True,
+            "kernel_authorization": "ABSENT_BY_DESIGN",
+            "motion_allowed": False,
+        },
+    }
+    return provenance
+
+
+def _build_live_integration_skill_graph_evidence(
+    *,
+    live_wp2_r2: dict,
+    live_task,
+    live_grounding,
+    live_planner,
+    registry,
+    profile,
+    target,
+    start,
+    cells,
+    obstacle_points,
+    scene_id: str,
+    task_id: str,
+    provenance: dict,
+) -> dict:
+    """Build real SkillGraph requirements/contracts that consume WP2-R2.
+
+    The planner result is wrapped with the existing production adapter, the
+    requirements are extracted with the production extractor, the WP2-R2
+    verdict is applied as a hard gate, and the graph is composed/validated by
+    the production composer. No Kernel session, authorization or motion is
+    created. A blocked WP2-R2 result can only yield EVIDENCE_PENDING/BLOCKED.
+    """
+
+    plan = None
+    extraction = None
+    composition = None
+    validation = None
+    plan_reasons: list[str] = []
+    if (
+        live_planner is not None
+        and profile is not None
+        and target is not None
+        and start is not None
+        and cells is not None
+    ):
+        try:
+            plan = build_production_scene_plan(
+                live_planner,
+                profile,
+                target,
+                start,
+                cells,
+                scene_id=scene_id,
+                task_id=task_id,
+                obstacle_points=tuple(
+                    (float(point[0]), float(point[1]))
+                    for point in (obstacle_points or ())
+                ),
+            )
+            extraction = extract_skill_requirements(
+                plan,
+                evidence=PlannerRequirementEvidence(
+                    require_refinement=True
+                ),
+                registry=registry,
+            )
+            extraction = apply_wp2_r2_gate_to_requirements(
+                extraction, live_wp2_r2
+            )
+            composition = compose_requirement_graph(
+                extraction,
+                registry,
+                facts={
+                    "carla_session": "SATISFIED",
+                    "vehicle_stopped": "SATISFIED",
+                    "occupancy_grid_available": "SATISFIED",
+                },
+                task_id=task_id,
+            )
+            validation = composition.validation
+        except Exception as error:  # noqa: BLE001 - recorded fail-closed
+            plan_reasons.append(
+                f"SKILL_GRAPH_EXTRACTION_ERROR:{type(error).__name__}:{error}"
+            )
+    else:
+        plan_reasons.append(
+            "LIVE_SKILL_GRAPH_INPUT_UNAVAILABLE:"
+            "live_planner/profile/target/start/cells missing"
+        )
+    evidence_provenance = dict(provenance)
+    if plan_reasons:
+        evidence_provenance["skill_graph_plan_reasons"] = plan_reasons
+    evidence = build_wp2_skill_graph_evidence(
+        live_wp2_r2,
+        task=live_task,
+        grounding=live_grounding,
+        requirement_extraction=extraction,
+        registry=registry,
+        graph_validation=validation,
+        provenance=evidence_provenance,
+    )
+    if plan_reasons:
+        evidence["graph_blocking_reasons"] = list(
+            dict.fromkeys(
+                [
+                    *evidence.get("graph_blocking_reasons", []),
+                    *plan_reasons,
+                ]
+            )
+        )
+        evidence["graph_readiness"] = False
+        evidence["graph_readiness_status"] = "EVIDENCE_PENDING"
+    return {
+        "plan": None if plan is None else plan.to_metadata(),
+        "extraction": (
+            None if extraction is None else extraction.to_metadata()
+        ),
+        "composition": (
+            None if composition is None else composition.to_metadata()
+        ),
+        "validation": (
+            None
+            if validation is None
+            else validation.to_dict()
+            if hasattr(validation, "to_dict")
+            else validation
+        ),
+        "evidence": evidence,
+    }
+
+
+def _write_live_integration_artifacts(
+    output: Path,
+    *,
+    live_scene_input: dict,
+    live_wp2_r2: dict,
+    skill_graph_bundle: dict,
+    run_provenance: dict,
+) -> None:
+    """Write the three correlated integration artifacts at the run root."""
+
+    def _attach(payload: dict) -> dict:
+        document = dict(payload)
+        document["run_provenance"] = dict(run_provenance)
+        return document
+
+    _write_json(
+        output / "live_scene_geometry_input.json",
+        _attach(live_scene_input),
+    )
+    _write_json(
+        output / "live_wp2_r2_result.json", _attach(live_wp2_r2)
+    )
+    _write_json(
+        output / "wp2_skill_graph_evidence.json",
+        _attach(skill_graph_bundle["evidence"]),
+    )
+    _write_json(
+        output / "wp2_skill_graph_plan.json",
+        {
+            "plan": skill_graph_bundle.get("plan"),
+            "extraction": skill_graph_bundle.get("extraction"),
+            "composition": skill_graph_bundle.get("composition"),
+            "validation": skill_graph_bundle.get("validation"),
+        },
+    )
+    _write_json(output / "run_provenance.json", run_provenance)
 
 
 def _planner_unknown_observation_round(
@@ -1166,6 +1786,9 @@ def _run_live_pipeline_production_path(
     observation: dict,
     grounding: dict,
     scene_id: str,
+    wp2_r2_planning: dict | None = None,
+    live_task=None,
+    live_grounding=None,
 ) -> dict:
     """CAP-15-DEMO-01-03: live scene half -> ``run_live_pipeline``.
 
@@ -1380,6 +2003,7 @@ def _run_live_pipeline_production_path(
             "reason": "reobserve requested by the live pipeline",
         },
         planner_evidence=PlannerRequirementEvidence(require_refinement=True),
+        wp2_r2_planning=dict(wp2_r2_planning or {}),
         observation_revision_source=_pipeline_revision,
     )
     adapters = LiveDriverAdapters(
@@ -1421,6 +2045,22 @@ def _run_live_pipeline_production_path(
     requirement = pipeline.requirement
     composition = None if requirement is None else requirement.composition
     validation = None if composition is None else composition.validation
+    wp2_graph_evidence = None
+    if wp2_r2_planning:
+        wp2_graph_evidence = build_wp2_skill_graph_evidence(
+            wp2_r2_planning,
+            task=live_task,
+            grounding=live_grounding,
+            requirement_extraction=(
+                None if requirement is None else requirement.extraction
+            ),
+            registry=registry,
+            graph_validation=validation,
+        )
+        _write_json(
+            graph_dir / "wp2_skill_graph_evidence.json",
+            wp2_graph_evidence,
+        )
     _write_json(graph_dir / "live_pipeline_result.json", pipeline.to_metadata())
     _write_json(
         graph_dir / "live_pipeline_events.json",
@@ -1454,6 +2094,7 @@ def _run_live_pipeline_production_path(
         "plan": plan_record,
         "driver_evidence": outcome.evidence,
         "events": sink.events,
+        "wp2_skill_graph_evidence": wp2_graph_evidence,
     }
 
 
@@ -1690,6 +2331,18 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--live-integration-only",
+        action="store_true",
+        help=(
+            "with --live-planning: run the live RGB vision task "
+            "understanding, live scene geometry input, WP2-R2 staging "
+            "planning and the SkillGraph evidence integration, then exit "
+            "before any Agent-Kernel session, authorization or motion. "
+            "Artifacts are written even when evidence gates produce "
+            "SAFE_STOP/EVIDENCE_PENDING"
+        ),
+    )
+    parser.add_argument(
         "--live-pipeline",
         action="store_true",
         help=(
@@ -1720,6 +2373,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live-model-url", default="http://127.0.0.1:8100")
     parser.add_argument("--live-max-new-tokens", type=int, default=256)
     parser.add_argument("--live-max-prompt-candidates", type=int, default=12)
+    parser.add_argument("--live-wp2-max-poses", type=int, default=5)
+    parser.add_argument(
+        "--live-wp2-reverse-profile-dir",
+        default=str(REPO_ROOT / "docs" / "evidence" / "cap-sim-loop-11-wp1-05"),
+    )
+    parser.add_argument(
+        "--forward-steering-evidence-run",
+        default=None,
+        help=(
+            "path to a completed real forward calibration run (or its "
+            "alignment directory). Fresh forward steering evidence is rebuilt "
+            "from that run's raw kernel_bridge_transactions with the unchanged "
+            "calibration-only producer and validated against the current "
+            "vehicle/map/freshness (1800 s TTL). Omitted means no stale static "
+            "evidence is used: the WP2 live gate fails closed"
+        ),
+    )
+    parser.add_argument(
+        "--forward-steering-evidence-experiment-id",
+        default=None,
+        help=(
+            "optional calibration experiment id override/selection for the "
+            "evidence run; default derives it from the calibration artifact"
+        ),
+    )
     parser.add_argument(
         "--live-binding-max-new-tokens", type=int, default=512
     )
@@ -1771,10 +2449,56 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="path to a graph_run_state.json from an interrupted run",
     )
+    parser.add_argument(
+        "--run-mode",
+        choices=sorted(RunMode.ALL),
+        default=RunMode.DEFAULT,
+        help=(
+            "explicit runtime capability boundary: development_planning "
+            "(no deployment key/session/motion), simulation_development "
+            "(explicit local simulation, no production evidence) or "
+            "production_execution (strict authorization + Agent-Kernel motion)"
+        ),
+    )
+    parser.add_argument(
+        "--simulation-motion",
+        action="store_true",
+        default=False,
+        help=(
+            "explicitly enable the simulation_development motion execution "
+            "boundary. Motion is forbidden by default; this flag is only "
+            "valid with --run-mode simulation_development and never creates "
+            "a production Kernel session/permit/HMAC."
+        ),
+    )
     args = parser.parse_args(argv)
+    try:
+        runtime_policy = runtime_policy_for_mode(args.run_mode)
+    except RunModeError as error:
+        parser.error(str(error))
+    if args.simulation_motion and not runtime_policy.simulation_development:
+        parser.error(
+            "--simulation-motion requires --run-mode simulation_development"
+        )
+    if args.live_pipeline and not runtime_policy.production_execution:
+        parser.error(
+            "--live-pipeline requires --run-mode production_execution"
+        )
 
     if args.live_grounding_only and not args.live_planning:
         parser.error("--live-grounding-only requires --live-planning")
+    if args.live_integration_only and not args.live_planning:
+        parser.error("--live-integration-only requires --live-planning")
+    if args.live_integration_only and args.live_grounding_only:
+        parser.error(
+            "--live-integration-only and --live-grounding-only are mutually "
+            "exclusive"
+        )
+    if args.live_integration_only and args.live_pipeline:
+        parser.error(
+            "--live-integration-only is read-only and cannot be combined "
+            "with --live-pipeline"
+        )
 
     if args.live_pipeline:
         if not args.live_planning:
@@ -1953,9 +2677,6 @@ def main(argv: list[str] | None = None) -> int:
         path.mkdir(parents=True, exist_ok=True)
 
     host_exe = Path(args.kernel_host)
-    if not host_exe.is_file() or not os.access(host_exe, os.X_OK):
-        raise SystemExit(f"kernel_host is not executable: {host_exe}")
-
     result: dict = {
         "schema": SCHEMA,
         "task_id": TASK_ID,
@@ -1970,6 +2691,8 @@ def main(argv: list[str] | None = None) -> int:
         if (REPO_ROOT / ".git").exists()
         else None,
         "compose_only": bool(args.compose_only),
+        "run_mode": runtime_policy.mode,
+        "runtime_mode": runtime_policy.to_metadata(),
         "status": "NOT_RUN",
         "parking_completed": False,
         "graph": None,
@@ -2267,10 +2990,56 @@ def main(argv: list[str] | None = None) -> int:
     if args.compose_only:
         result["status"] = "COMPOSED_ONLY"
         result["graph"] = composition.graph.to_dict()
+        result["validation"] = validation.to_dict()
+        _write_json(dirs["graph"] / "graph.json", composition.graph.to_dict())
+        _write_json(dirs["graph"] / "validation.json", validation.to_dict())
         result["finished_utc"] = _utc_now()
         _write_json(output / "result.json", result)
         print(json.dumps({"status": result["status"], "nodes": composition.graph.node_ids}))
         return 0
+
+    if not runtime_policy.production_execution and not args.live_planning:
+        # Development/Planning mode without live planning: compose and validate
+        # the declared SkillGraph only. No CARLA, no Kernel Host/Bridge/Session
+        # and no motion capability are initialized.
+        result["status"] = (
+            "DEVELOPMENT_PLANNING_COMPOSED"
+            if validation.ok
+            else "DEVELOPMENT_PLANNING_GRAPH_INVALID"
+        )
+        result["graph"] = composition.graph.to_dict()
+        result["validation"] = validation.to_dict()
+        result["development_planning"] = {
+            "schema": "vln.development_planning.result.v1",
+            "run_mode": runtime_policy.mode,
+            "runtime_mode": runtime_policy.to_metadata(),
+            "scene_id": scene_id,
+            "instruction": instruction,
+            "graph_validated": bool(validation.ok),
+            "execution_profile": "development_planning",
+            "execution_authorized": False,
+            "kernel_session_created": False,
+            "motion_allowed": False,
+            "production_evidence_allowed": False,
+            "entry_executed": False,
+            "parking_completed": False,
+            "error": None if validation.ok else "; ".join(validation.error_codes()),
+        }
+        result["error"] = result["development_planning"]["error"]
+        result["finished_utc"] = _utc_now()
+        _write_json(dirs["graph"] / "development_graph.json", composition.graph.to_dict())
+        _write_json(dirs["graph"] / "development_validation.json", validation.to_dict())
+        _write_json(output / "result.json", result)
+        print(
+            json.dumps(
+                {
+                    "status": result["status"],
+                    "run_mode": runtime_policy.mode,
+                    "nodes": composition.graph.node_ids,
+                }
+            )
+        )
+        return 0 if validation.ok else 3
 
     # ------------------------------------------------------------------
     # 2. one CARLA world, one bridge, one Kernel session
@@ -2351,29 +3120,30 @@ def main(argv: list[str] | None = None) -> int:
         return response
 
     try:
-        bridge_state = live.bridge_runner._start_planner_bridge(
-            args.python,
-            max_new_tokens=args.max_new_tokens,
-            model_timeout=args.model_timeout,
-            enable_thinking=True,
-            log_path=output / "planner_bridge_stderr.log",
-            cwd=REPO_ROOT,
-        )
-        result["planner_bridge"] = {
-            "endpoint": bridge_state["endpoint"],
-            "ready": bridge_state["ready"],
-            "command_without_token": bridge_state["command_without_token"],
-        }
-        old_env = {
-            key: os.environ.get(key)
-            for key in (
-                "VLN_TAICHU_PLANNER_BRIDGE",
-                "VLN_TAICHU_PLANNER_TOKEN",
-                "VLN_TAICHU_PLANNER_TIMEOUT_MS",
-                "PYTHONPATH",
+        if runtime_policy.production_execution:
+            bridge_state = live.bridge_runner._start_planner_bridge(
+                args.python,
+                max_new_tokens=args.max_new_tokens,
+                model_timeout=args.model_timeout,
+                enable_thinking=True,
+                log_path=output / "planner_bridge_stderr.log",
+                cwd=REPO_ROOT,
             )
-        }
-        os.environ.update(live.bridge_runner._planner_env(bridge_state))
+            result["planner_bridge"] = {
+                "endpoint": bridge_state["endpoint"],
+                "ready": bridge_state["ready"],
+                "command_without_token": bridge_state["command_without_token"],
+            }
+            old_env = {
+                key: os.environ.get(key)
+                for key in (
+                    "VLN_TAICHU_PLANNER_BRIDGE",
+                    "VLN_TAICHU_PLANNER_TOKEN",
+                    "VLN_TAICHU_PLANNER_TIMEOUT_MS",
+                    "PYTHONPATH",
+                )
+            }
+            os.environ.update(live.bridge_runner._planner_env(bridge_state))
 
         session = nav01b.Session(
             args.host, args.port, str(output), map_name="UndergroundCarPark"
@@ -2421,10 +3191,57 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.live_planning:
             map_name = str(session.world.get_map().name)
+            # Phase A: capture the current live ego RGB views before any
+            # snapshot/occupancy so every observation belongs to this run.
+            # There is no text-only fallback: a capture failure stops here.
+            live_vision_records: list[dict] = []
+            try:
+                live_vision_records = _capture_live_vision_views(
+                    session, ego, output / "live_vision"
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                result["status"] = "LIVE_VISION_CAPTURE_FAILED"
+                result["error"] = f"{type(error).__name__}: {error}"
+                result["live_vision_capture"] = {
+                    "status": "FAILED",
+                    "error": result["error"],
+                    "image_count": 0,
+                    "source": "live CARLA sensor.camera.rgb",
+                }
+                _write_json(output / "result.json", result)
+                return 3
+            result["live_vision_capture"] = {
+                "status": "CAPTURED" if live_vision_records else "FAILED",
+                "image_count": len(live_vision_records),
+                "images": [
+                    {
+                        "view": item["view"],
+                        "path": item["path"],
+                        "sha256": item["sha256"],
+                        "bytes": item["bytes"],
+                        "width": item["width"],
+                        "height": item["height"],
+                        "frame_id": item["frame_id"],
+                        "timestamp_s": item["timestamp_s"],
+                    }
+                    for item in live_vision_records
+                ],
+                "source": "live CARLA sensor.camera.rgb",
+            }
+            if not live_vision_records:
+                result["status"] = "LIVE_VISION_CAPTURE_FAILED"
+                result["error"] = "no live RGB view was captured"
+                _write_json(output / "result.json", result)
+                return 3
+            _write_json(
+                output / "live_vision_capture.json",
+                result["live_vision_capture"],
+            )
             # The semantic-lidar identity probe ticks the simulator. Run it
             # before the snapshot so the snapshot, the occupancy capture and
             # the runtime association all share one world frame.
             transform = ego.get_transform()
+            identity_probe_evidence_ref: dict = {}
             identity_probe = None
             if args.live_dynamic_identity_probe:
                 identity_probe = probe_live_dynamic_identities(
@@ -2457,14 +3274,66 @@ def main(argv: list[str] | None = None) -> int:
                 identity_probe = replace(
                     identity_probe, scene_id=runtime_scene_id
                 )
+                live_occupancy_timestamp = _utc_now()
+                probe_capture_frame = int(session.world.get_snapshot().frame)
+                identity_probe = identity_probe.bind_capture_frame(
+                    capture_frame_before=probe_capture_frame,
+                    capture_frame_after=probe_capture_frame,
+                    capture_timestamp_utc=live_occupancy_timestamp,
+                )
                 result["live_identity_probe"] = identity_probe.to_metadata()
+                try:
+                    identity_probe_evidence_ref = (
+                        _write_live_identity_probe_evidence(
+                            output / "live_dynamic_identity_probe.json",
+                            identity_probe,
+                            summary_path=(
+                                output
+                                / "live_dynamic_identity_probe_summary.json"
+                            ),
+                        )
+                    )
+                except Exception as error:  # noqa: BLE001 - fail closed
+                    result["status"] = (
+                        "LIVE_DYNAMIC_IDENTITY_EVIDENCE_WRITE_FAILED"
+                    )
+                    result["error"] = (
+                        f"{type(error).__name__}: {error}"
+                    )
+                    _write_json(output / "result.json", result)
+                    return 3
+                result["live_dynamic_identity_probe_evidence"] = (
+                    identity_probe_evidence_ref
+                )
+                if (
+                    identity_probe.frame_provenance is None
+                    or not identity_probe.frame_provenance.valid
+                ):
+                    result["status"] = (
+                        "LIVE_DYNAMIC_IDENTITY_PROVENANCE_INVALID"
+                    )
+                    result["error"] = (
+                        "probe evidence is invalid for the occupancy capture "
+                        "frame: "
+                        + (
+                            ""
+                            if identity_probe.frame_provenance is None
+                            else "|".join(
+                                identity_probe.frame_provenance.reasons
+                            )
+                        )
+                    )
+                    _write_json(output / "result.json", result)
+                    return 3
+            else:
+                live_occupancy_timestamp = _utc_now()
             live_capture = capture_live_occupancy(
                 session.world,
                 carla,
                 target=measured_target,
                 scene_id=runtime_scene_id,
                 run_id=f"{TASK_ID}-live-occupancy-{int(time.time())}",
-                timestamp_utc=_utc_now(),
+                timestamp_utc=live_occupancy_timestamp,
                 ego_x=float(transform.location.x),
                 ego_y=float(transform.location.y),
                 ego_yaw_rad=math.radians(float(transform.rotation.yaw)),
@@ -2473,7 +3342,23 @@ def main(argv: list[str] | None = None) -> int:
                 ego_actor_id=int(ego.id),
                 enable_dynamic_identity_probe=args.live_dynamic_identity_probe,
                 identity_probe_evidence=identity_probe,
+                identity_probe_evidence_ref=identity_probe_evidence_ref,
             )
+            if (
+                identity_probe is not None
+                and live_capture.identity_probe is not None
+                and live_capture.identity_probe.evidence_digest()
+                != identity_probe_evidence_ref.get("evidence_digest")
+            ):
+                result["status"] = (
+                    "LIVE_DYNAMIC_IDENTITY_PROBE_CAPTURE_FRAME_MISMATCH"
+                )
+                result["error"] = (
+                    "capture re-bound the probe evidence to a different frame "
+                    "window; refusing to continue"
+                )
+                _write_json(output / "result.json", result)
+                return 3
             result["live_occupancy"] = live_capture.to_dict()
             _write_json(
                 dirs["graph"] / "live_occupancy.json",
@@ -2600,22 +3485,125 @@ def main(argv: list[str] | None = None) -> int:
                 temperature=0.0,
                 enable_thinking=False,
             )
-            live_task = understand_parking_task(
-                instruction,
-                live_constraints,
-                live_runtime_state,
-                generate=taichu_text_generator(backend),
-                max_prompt_candidates=args.live_max_prompt_candidates,
-                task_id=f"{TASK_ID}-live-task-{int(time.time())}",
-                source_paths={
-                    "constraints": str(live_constraints_path),
-                    "runtime_state": str(
-                        dirs["graph"] / "live_runtime_state.json"
-                    ),
-                },
-                target_candidate_key=live_target_identity.candidate_key,
-            )
+            live_vision_run_id = f"{TASK_ID}-{args.session_id}"
+            try:
+                live_task = _run_live_vision_task_understanding(
+                    instruction,
+                    live_constraints,
+                    live_runtime_state,
+                    backend=backend,
+                    image_paths=[item["path"] for item in live_vision_records],
+                    image_provenance=[
+                        {
+                            "view": item["view"],
+                            "observation_id": item["observation_id"],
+                            "frame_id": item["frame_id"],
+                            "timestamp_s": item["timestamp_s"],
+                            "camera": item["camera"],
+                            "ego": item["ego"],
+                            "camera_offset": item["camera_offset"],
+                            "camera_pitch": item["camera_pitch"],
+                            "camera_yaw": item["camera_yaw"],
+                            "fov": item["fov"],
+                            "capture_started_utc": item["capture_started_utc"],
+                            "capture_completed_utc": item[
+                                "capture_completed_utc"
+                            ],
+                            "source": item["source"],
+                        }
+                        for item in live_vision_records
+                    ],
+                    max_prompt_candidates=args.live_max_prompt_candidates,
+                    task_id=f"{TASK_ID}-live-task-{int(time.time())}",
+                    source_paths={
+                        "constraints": str(live_constraints_path),
+                        "runtime_state": str(
+                            dirs["graph"] / "live_runtime_state.json"
+                        ),
+                    },
+                    target_candidate_key=live_target_identity.candidate_key,
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                result["status"] = "LIVE_VISION_TASK_UNDERSTANDING_FAILED"
+                result["error"] = f"{type(error).__name__}: {error}"
+                result["live_vision_task_understanding"] = {
+                    "status": "FAILED",
+                    "error": result["error"],
+                    "image_count": len(live_vision_records),
+                    "images": [
+                        {
+                            "view": item["view"],
+                            "path": item["path"],
+                            "sha256": item["sha256"],
+                            "frame_id": item["frame_id"],
+                        }
+                        for item in live_vision_records
+                    ],
+                    "text_only_fallback": False,
+                }
+                _write_json(output / "result.json", result)
+                return 3
             live_task.save(output / "live_parking_task.json")
+            live_vision_provenance = _live_vision_provenance_payload(
+                task=live_task,
+                instruction=instruction,
+                session_id=args.session_id,
+                run_id=live_vision_run_id,
+                runtime_scene_id=runtime_scene_id,
+                captured_at_utc=live_capture.captured_at_utc,
+                records=live_vision_records,
+            )
+            _write_json(
+                output / "live_vision_provenance.json",
+                live_vision_provenance,
+            )
+            vision_meta = live_task.prompt_metadata.get(
+                "vision_model_metadata"
+            ) or {}
+            result["live_vision_task_understanding"] = {
+                "status": "COMPLETED",
+                "run_id": live_vision_run_id,
+                "image_count": len(live_vision_records),
+                "images": [
+                    {
+                        "view": item["view"],
+                        "path": item["path"],
+                        "sha256": item["sha256"],
+                        "frame_id": item["frame_id"],
+                        "timestamp_s": item["timestamp_s"],
+                    }
+                    for item in live_vision_records
+                ],
+                "vision_input_mode": live_task.prompt_metadata.get(
+                    "vision_input_mode"
+                ),
+                "http_status": vision_meta.get("http_status"),
+                "server_response_id": vision_meta.get(
+                    "server_response_id"
+                ),
+                "request_body_sha256": vision_meta.get(
+                    "request_body_sha256"
+                ),
+                "assistant_content_sha256": vision_meta.get(
+                    "assistant_content_sha256"
+                ),
+                "payload_image_count": vision_meta.get(
+                    "payload_image_count"
+                ),
+                "model_output_sha256": hashlib.sha256(
+                    (live_task.raw_model_output or "").encode("utf-8")
+                ).hexdigest(),
+                "model_output_bytes": len(
+                    (live_task.raw_model_output or "").encode("utf-8")
+                ),
+                "understanding_status": live_task.understanding_status,
+                "grounding_status": live_task.grounding_status,
+                "conflicts": list(live_task.conflicts),
+                "constraint_provenance": live_task.constraint_provenance,
+                "request_proof": _vision_request_proof(
+                    vision_meta, len(live_vision_records)
+                ),
+            }
             result["live_task"] = {
                 "task_id": live_task.task_id,
                 "understanding_status": live_task.understanding_status,
@@ -2673,6 +3661,9 @@ def main(argv: list[str] | None = None) -> int:
                 identity_observations=live_identities_observed,
                 current_frame=current_frame,
                 min_views=args.binding_recovery_min_vacant,
+                dynamic_obstacle_constraint=build_dynamic_obstacle_constraint(
+                    live_scene_dynamic_evidence(live_capture)
+                ),
                 constraints_path=str(live_constraints_path),
                 runtime_path=str(dirs["graph"] / "live_runtime_state.json"),
             )
@@ -3155,6 +4146,84 @@ def main(argv: list[str] | None = None) -> int:
                     # constraints, task understanding and bindings all
                     # reference that id.
                     transform = ego.get_transform()
+                    # Reobserve never reuses a probe from an earlier frame
+                    # window. When the probe is enabled it runs fresh in the
+                    # reobserved capture frame; otherwise no stale evidence is
+                    # supplied at all.
+                    reobserve_probe = None
+                    reobserve_probe_ref: dict = {}
+                    reobserve_timestamp = _utc_now()
+                    if args.live_dynamic_identity_probe:
+                        reobserve_probe = probe_live_dynamic_identities(
+                            session.world,
+                            carla,
+                            target=measured_target,
+                            scene_id=runtime_scene_id,
+                            timestamp_utc=reobserve_timestamp,
+                            ego_x=float(transform.location.x),
+                            ego_y=float(transform.location.y),
+                            ego_yaw_rad=math.radians(
+                                float(transform.rotation.yaw)
+                            ),
+                            ego_actor_id=int(ego.id),
+                            resolution_m=args.live_resolution_m,
+                        )
+                        reobserve_probe = reobserve_probe.bind_capture_frame(
+                            capture_frame_before=int(
+                                session.world.get_snapshot().frame
+                            ),
+                            capture_frame_after=int(
+                                session.world.get_snapshot().frame
+                            ),
+                            capture_timestamp_utc=reobserve_timestamp,
+                        )
+                        try:
+                            reobserve_probe_ref = (
+                                _write_live_identity_probe_evidence(
+                                    output
+                                    / "live_dynamic_identity_probe_reobserve.json",
+                                    reobserve_probe,
+                                    summary_path=(
+                                        output
+                                        / "live_dynamic_identity_probe_reobserve_summary.json"
+                                    ),
+                                )
+                            )
+                        except Exception as error:  # noqa: BLE001
+                            result["status"] = (
+                                "LIVE_DYNAMIC_IDENTITY_EVIDENCE_WRITE_FAILED"
+                            )
+                            result["error"] = (
+                                f"{type(error).__name__}: {error}"
+                            )
+                            _write_json(output / "result.json", result)
+                            return 3
+                        result[
+                            "live_dynamic_identity_probe_evidence_reobserve"
+                        ] = reobserve_probe_ref
+                        identity_probe = reobserve_probe
+                        identity_probe_evidence_ref = reobserve_probe_ref
+                        if (
+                            reobserve_probe.frame_provenance is None
+                            or not reobserve_probe.frame_provenance.valid
+                        ):
+                            result["status"] = (
+                                "LIVE_DYNAMIC_IDENTITY_PROVENANCE_INVALID"
+                            )
+                            result["error"] = (
+                                "reobserve probe evidence is invalid for the "
+                                "occupancy capture frame: "
+                                + (
+                                    ""
+                                    if reobserve_probe.frame_provenance
+                                    is None
+                                    else "|".join(
+                                        reobserve_probe.frame_provenance.reasons
+                                    )
+                                )
+                            )
+                            _write_json(output / "result.json", result)
+                            return 3
                     reobserved_capture = capture_live_occupancy(
                         session.world,
                         carla,
@@ -3164,7 +4233,7 @@ def main(argv: list[str] | None = None) -> int:
                             f"{TASK_ID}-live-occupancy-reobserve-"
                             f"{int(time.time())}"
                         ),
-                        timestamp_utc=_utc_now(),
+                        timestamp_utc=reobserve_timestamp,
                         ego_x=float(transform.location.x),
                         ego_y=float(transform.location.y),
                         ego_yaw_rad=math.radians(
@@ -3174,8 +4243,24 @@ def main(argv: list[str] | None = None) -> int:
                         max_cells=args.live_max_cells,
                         ego_actor_id=int(ego.id),
                         enable_dynamic_identity_probe=False,
-                        identity_probe_evidence=identity_probe,
+                        identity_probe_evidence=reobserve_probe,
+                        identity_probe_evidence_ref=reobserve_probe_ref,
                     )
+                    if (
+                        reobserve_probe is not None
+                        and reobserved_capture.identity_probe is not None
+                        and reobserved_capture.identity_probe.evidence_digest()
+                        != reobserve_probe_ref.get("evidence_digest")
+                    ):
+                        result["status"] = (
+                            "LIVE_DYNAMIC_IDENTITY_PROBE_CAPTURE_FRAME_MISMATCH"
+                        )
+                        result["error"] = (
+                            "reobserve capture re-bound the probe evidence to "
+                            "a different frame window; refusing to continue"
+                        )
+                        _write_json(output / "result.json", result)
+                        return 3
                     _write_json(
                         dirs["graph"] / "live_occupancy_after_reobserve.json",
                         reobserved_capture.to_dict(),
@@ -3267,6 +4352,11 @@ def main(argv: list[str] | None = None) -> int:
                         identity_observations=all_identities,
                         current_frame=current_frame_after,
                         min_views=args.binding_recovery_min_vacant,
+                        dynamic_obstacle_constraint=(
+                            build_dynamic_obstacle_constraint(
+                                live_scene_dynamic_evidence(live_capture)
+                            )
+                        ),
                         constraints_path=str(live_constraints_path),
                         runtime_path=str(
                             dirs["graph"] / "live_runtime_state.json"
@@ -3293,68 +4383,459 @@ def main(argv: list[str] | None = None) -> int:
                 live_grounding.grounding_status != GROUNDING_GROUNDED
                 or live_grounding.planning_readiness != PLANNING_READY
             ):
-                result["status"] = (
+                grounding_status = (
                     "LIVE_GROUNDING_NOT_READY_AFTER_REOBSERVE"
                     if active_attempted
                     else "LIVE_GROUNDING_NOT_READY"
                 )
-                result["error"] = "; ".join(live_grounding.blocking_reasons)
-                if args.live_pipeline:
-                    result["live_pipeline_blocked_at"] = result["status"]
-                    result["live_pipeline_note"] = (
-                        "the live pipeline was not entered: live grounding "
-                        "refused before any Agent-Kernel session or motion"
+                if args.live_integration_only:
+                    result.setdefault(
+                        "live_integration_grounding_gate", {}
+                    ).update(
+                        {
+                            "status": grounding_status,
+                            "grounding_status": (
+                                live_grounding.grounding_status
+                            ),
+                            "planning_readiness": (
+                                live_grounding.planning_readiness
+                            ),
+                            "blocking_reasons": list(
+                                live_grounding.blocking_reasons
+                            ),
+                        }
                     )
-                _write_json(output / "result.json", result)
-                return 3
-            if (
+                else:
+                    result["status"] = grounding_status
+                    result["error"] = "; ".join(
+                        live_grounding.blocking_reasons
+                    )
+                    if args.live_pipeline:
+                        result["live_pipeline_blocked_at"] = result["status"]
+                        result["live_pipeline_note"] = (
+                            "the live pipeline was not entered: live grounding "
+                            "refused before any Agent-Kernel session or motion"
+                        )
+                    _write_json(output / "result.json", result)
+                    return 3
+            target_mismatch = (
                 live_grounding.selected_bay_id != scenario.target_bay
                 or live_grounding.selected_slot_node_id
                 != scenario.target_slot_node
-            ):
-                result["status"] = "LIVE_TARGET_MISMATCH"
-                result["error"] = (
-                    "live grounding selected "
-                    f"{live_grounding.selected_bay_id}/"
-                    f"{live_grounding.selected_slot_node_id}, but the session "
-                    f"scenario is {scenario.target_bay}/"
-                    f"{scenario.target_slot_node}"
-                )
-                _write_json(output / "result.json", result)
-                return 3
-            live_target_geometry = resolve_measured_alignment_target(
-                live_grounding.selected_bay_id,
-                live_grounding.selected_slot_node_id,
-                task_id=live_task.task_id,
             )
-            if live_target_geometry is None:
-                result["status"] = "LIVE_TARGET_GEOMETRY_MISSING"
-                result["error"] = (
-                    "no measured AlignmentTarget for the live selected target"
+            live_target_geometry = None
+            if target_mismatch:
+                if args.live_integration_only:
+                    result.setdefault(
+                        "live_integration_grounding_gate", {}
+                    )["target_mismatch"] = (
+                        "live grounding selected "
+                        f"{live_grounding.selected_bay_id}/"
+                        f"{live_grounding.selected_slot_node_id}, scenario is "
+                        f"{scenario.target_bay}/"
+                        f"{scenario.target_slot_node}"
+                    )
+                else:
+                    result["status"] = "LIVE_TARGET_MISMATCH"
+                    result["error"] = (
+                        "live grounding selected "
+                        f"{live_grounding.selected_bay_id}/"
+                        f"{live_grounding.selected_slot_node_id}, but the "
+                        f"session scenario is {scenario.target_bay}/"
+                        f"{scenario.target_slot_node}"
+                    )
+                    _write_json(output / "result.json", result)
+                    return 3
+            else:
+                live_target_geometry = resolve_measured_alignment_target(
+                    live_grounding.selected_bay_id,
+                    live_grounding.selected_slot_node_id,
+                    task_id=live_task.task_id,
                 )
-                _write_json(output / "result.json", result)
-                return 3
+            if live_target_geometry is None:
+                if args.live_integration_only:
+                    live_target_geometry = measured_target
+                    result.setdefault(
+                        "live_integration_grounding_gate", {}
+                    )["target_geometry_source"] = (
+                        "scenario measured target (grounding not selected)"
+                    )
+                else:
+                    result["status"] = "LIVE_TARGET_GEOMETRY_MISSING"
+                    result["error"] = (
+                        "no measured AlignmentTarget for the live selected target"
+                    )
+                    _write_json(output / "result.json", result)
+                    return 3
             runtime_ego = live_runtime_state.ego
+            live_ego = None
             if (
                 not runtime_ego.available
                 or runtime_ego.location_xyz_m is None
                 or runtime_ego.yaw_deg is None
             ):
-                result["status"] = "LIVE_EGO_MISSING"
+                if args.live_integration_only:
+                    result.setdefault(
+                        "live_integration_grounding_gate", {}
+                    )["ego_missing"] = True
+                else:
+                    result["status"] = "LIVE_EGO_MISSING"
+                    result["error"] = "runtime scene state has no live ego pose"
+                    _write_json(output / "result.json", result)
+                    return 3
+            else:
+                ego_x, ego_y, ego_z = runtime_ego.location_xyz_m
+                live_ego = VehicleStartPose(
+                    x=float(ego_x),
+                    y=float(ego_y),
+                    z=float(ego_z),
+                    yaw_rad=math.radians(float(runtime_ego.yaw_deg)),
+                    speed_mps=0.0,
+                    source="live runtime scene snapshot ego (vehicle braked)",
+                    captured_at_utc=_utc_now(),
+                    frame=runtime_ego.frame,
+                )
+            # WP3-B Phase 2A/2C: hand the current real CARLA scene evidence to
+            # the WP2-R2 production staging discovery. Reverse is only passed
+            # when the existing freshness policy accepts it as live; the
+            # historical STALE calibration stays disqualified.
+            live_descriptor = _require_target_descriptor(
+                live_target_geometry, context="live_wp2_r2"
+            )
+            live_floor_z = None
+            if live_capture.floor_measurement is not None:
+                live_floor_z = live_capture.floor_measurement.median_ground_z_m
+            if (
+                live_floor_z is None
+                and live_runtime_state.runtime_floor_evidence.z_m is not None
+            ):
+                live_floor_z = float(
+                    live_runtime_state.runtime_floor_evidence.z_m
+                )
+            live_observation_id = (
+                live_capture.occupancy.views[0].observation_id
+                if live_capture.occupancy.views
+                else None
+            )
+            try:
+                live_boundary_evidence = verify_live_boundary_evidence(
+                    session.world,
+                    carla,
+                    target=live_target_geometry,
+                    descriptor=live_descriptor,
+                    floor_z_m=live_floor_z,
+                    timestamp_utc=live_capture.captured_at_utc,
+                    frame=live_capture.frame_after,
+                    scene_id=runtime_scene_id,
+                    observation_id=live_observation_id,
+                )
+                live_boundary_status = live_boundary_evidence["status"]
+            except Exception as error:  # noqa: BLE001 - fail closed
+                live_boundary_status = "BOUNDARY_UNVERIFIED"
+                live_boundary_evidence = {
+                    "schema": "vln.carla.live_boundary_evidence.v1",
+                    "status": live_boundary_status,
+                    "verified": False,
+                    "source": (
+                        "vln.carla.live_planning:"
+                        "verify_live_boundary_evidence"
+                    ),
+                    "error": f"{type(error).__name__}: {error}",
+                    "descriptor_boundary_verified": bool(
+                        live_descriptor.boundary_verified
+                    ),
+                    "boundary_semantics": [],
+                    "reasons": ["LIVE_BOUNDARY_VERIFICATION_ERROR"],
+                }
+            live_boundary_evidence = {
+                **live_boundary_evidence,
+                "geometry_production_ready": bool(
+                    live_descriptor.geometry_production_ready
+                ),
+            }
+            session01._write_json(
+                dirs["graph"] / "live_boundary_evidence.json",
+                live_boundary_evidence,
+            )
+            result["live_boundary_verification"] = {
+                "status": live_boundary_status,
+                "verified": bool(
+                    live_boundary_evidence.get("verified", False)
+                ),
+                "live_verification_status": live_boundary_evidence.get(
+                    "live_verification_status"
+                ),
+                "descriptor_boundary_verified": live_boundary_evidence.get(
+                    "descriptor_boundary_verified"
+                ),
+                "entry_edge_id": live_boundary_evidence.get("entry_edge_id"),
+                "entry_status": live_boundary_evidence.get("entry_status"),
+                "semantics_status_counts": live_boundary_evidence.get(
+                    "semantics_status_counts"
+                ),
+                "reasons": list(
+                    live_boundary_evidence.get("reasons") or ()
+                ),
+            }
+            live_scene_input = build_live_scene_geometry_input(
+                scene_id=runtime_scene_id,
+                captured_at_utc=live_capture.captured_at_utc,
+                map_name=str(session.world.get_map().name),
+                carla_endpoint=f"{args.host}:{args.port}",
+                runtime_state=live_runtime_state,
+                capture=live_capture,
+                target=live_target_geometry,
+                scene_revision=runtime_scene_id,
+                boundary_status=live_boundary_status,
+                boundary_evidence=live_boundary_evidence,
+                source_paths={
+                    "snapshot": str(output / "live_scene_snapshot.json"),
+                    "occupancy": str(dirs["graph"] / "live_occupancy.json"),
+                    "constraints": str(live_constraints_path),
+                    "runtime_state": str(
+                        dirs["graph"] / "live_runtime_state.json"
+                    ),
+                    **(
+                        {
+                            "dynamic_identity_probe": str(
+                                live_capture.identity_probe_evidence_ref.get(
+                                    "path"
+                                )
+                            )
+                        }
+                        if live_capture.identity_probe_evidence_ref.get(
+                            "path"
+                        )
+                        else {}
+                    ),
+                },
+                provenance={
+                    "scene_capture": (
+                        "collect_scene_snapshot+capture_live_occupancy"
+                    ),
+                    "runtime_scene_id": runtime_scene_id,
+                },
+            )
+            session01._write_json(
+                dirs["graph"] / "live_scene_geometry_input.json",
+                live_scene_input,
+            )
+            evidence_expectation = align03._entry_expectation(session, ego)
+            forward_evidence = None
+            if args.forward_steering_evidence_run:
+                forward_evidence, forward_evidence_loader_meta = (
+                    load_forward_evidence_from_run(
+                        args.forward_steering_evidence_run,
+                        vehicle_id=ego.type_id,
+                        map_name=str(session.world.get_map().name),
+                        now_utc=datetime.now(timezone.utc),
+                        experiment_id=(
+                            args.forward_steering_evidence_experiment_id
+                        ),
+                        expectation=evidence_expectation,
+                    )
+                )
+            else:
+                forward_evidence_loader_meta = {
+                    "schema": "vln.carla.forward_evidence_loader.v1",
+                    "source": "unavailable",
+                    "run_path": None,
+                    "reasons": [
+                        "forward_steering_evidence_run_not_configured"
+                    ],
+                    "live_eligible": False,
+                    "non_claim": (
+                        "no stale static evidence is used; pass "
+                        "--forward-steering-evidence-run with a completed real "
+                        "calibration run"
+                    ),
+                }
+            session01._write_json(
+                dirs["graph"] / "forward_steering_evidence_loader.json",
+                forward_evidence_loader_meta,
+            )
+            result["forward_steering_evidence_loader"] = (
+                forward_evidence_loader_meta
+            )
+            live_wp2_r2 = run_live_wp2_r2_staging_planning(
+                task_id=TASK_ID,
+                scene_input=live_scene_input,
+                target=live_target_geometry,
+                now_utc=datetime.now(timezone.utc),
+                forward_evidence=forward_evidence,
+                evidence_expectation=evidence_expectation,
+                reverse_profile_path=args.live_wp2_reverse_profile_dir,
+                max_poses=int(args.live_wp2_max_poses),
+            )
+            session01._write_json(
+                dirs["graph"] / "live_wp2_r2_result.json", live_wp2_r2
+            )
+            live_wp2_r2_summary = {
+                "schema": live_wp2_r2.get("schema"),
+                "status": live_wp2_r2.get("status"),
+                "decision": live_wp2_r2.get("decision"),
+                "termination_reason": live_wp2_r2.get("termination_reason"),
+                "planner_invoked": live_wp2_r2.get("planner_invoked"),
+                "discovery_entrypoint": live_wp2_r2.get("discovery_entrypoint"),
+                "direction_counts": live_wp2_r2.get("direction_counts"),
+                "candidate_generation_counts": live_wp2_r2.get(
+                    "candidate_generation_counts"
+                ),
+                "candidate_count": live_wp2_r2.get("candidate_count"),
+                "evaluated_candidate_count": live_wp2_r2.get(
+                    "evaluated_candidate_count"
+                ),
+                "selector_invocation_count": (
+                    (live_wp2_r2.get("entry_route_selector") or {}).get(
+                        "invocation_count"
+                    )
+                ),
+                "entry_qualification_invocation_count": (
+                    (live_wp2_r2.get("entry_qualification") or {}).get(
+                        "invocation_count"
+                    )
+                ),
+                "execution_ready": live_wp2_r2.get("execution_ready"),
+                "kernel_authorization": live_wp2_r2.get(
+                    "kernel_authorization"
+                ),
+                "top_rejection_reasons": live_wp2_r2.get(
+                    "top_rejection_reasons"
+                ),
+                "live_scene_input": live_wp2_r2.get("live_scene_input"),
+                "dynamic_attribution_evidence": live_wp2_r2.get(
+                    "dynamic_attribution_evidence"
+                ),
+                "forward_evidence_valid": (
+                    (live_wp2_r2.get("forward_evidence") or {}).get("valid")
+                ),
+                "reverse_profile": {
+                    key: (live_wp2_r2.get("reverse_profile") or {}).get(key)
+                    for key in (
+                        "freshness_status",
+                        "qualification_status",
+                        "live_eligible",
+                        "production_fresh",
+                        "reverse_qualified_live",
+                        "profile_passed_to_discovery",
+                        "reasons",
+                    )
+                },
+            }
+            result["live_scene_geometry_input"] = {
+                "schema": live_scene_input.get("schema"),
+                "adapter_status": live_scene_input.get("adapter_status"),
+                "obstacle_point_count": live_scene_input.get(
+                    "obstacle_point_count"
+                ),
+                "occupancy_status": (
+                    live_scene_input.get("occupancy") or {}
+                ).get("status"),
+                "boundary_status": (
+                    live_scene_input.get("boundary") or {}
+                ).get("status"),
+                "live_ego_status": (
+                    live_scene_input.get("live_ego_pose") or {}
+                ).get("status"),
+                "dynamic_identity_status": (
+                    live_scene_input.get("dynamic_actor_identity") or {}
+                ).get("status"),
+                "dynamic_attribution_status": (
+                    live_scene_input.get(
+                        "dynamic_actor_to_cell_attribution"
+                    )
+                    or {}
+                ).get("status"),
+                "dynamic_attribution_evidence_digest": (
+                    live_scene_input.get(
+                        "dynamic_attribution_evidence_digest"
+                    )
+                ),
+                "aabb_overlap_confirmed_cell_count": (
+                    live_scene_input.get(
+                        "dynamic_actor_to_cell_attribution"
+                    )
+                    or {}
+                ).get("aabb_overlap_confirmed_cell_count"),
+                "semantic_hit_attributed_cell_count": (
+                    live_scene_input.get(
+                        "dynamic_actor_to_cell_attribution"
+                    )
+                    or {}
+                ).get("semantic_hit_attributed_cell_count"),
+                "remaining_unknown_cell_count": (
+                    live_scene_input.get(
+                        "dynamic_actor_to_cell_attribution"
+                    )
+                    or {}
+                ).get("remaining_unknown_cell_count"),
+                "unknown_fields": live_scene_input.get("unknown_fields"),
+            }
+            result["live_wp2_r2"] = live_wp2_r2_summary
+            if live_ego is None:
+                # Only the read-only integration path can reach here without a
+                # live ego (normal production planning already stopped above).
+                run_provenance = {
+                    "schema": "vln.cap130102.live_integration_provenance.v1",
+                    "run_id": f"{TASK_ID}-{args.session_id}",
+                    "task_id": TASK_ID,
+                    "session_id": args.session_id,
+                    "runtime_scene_id": runtime_scene_id,
+                    "scene_id": runtime_scene_id,
+                    "scene_revision": runtime_scene_id,
+                    "captured_at_utc": live_capture.captured_at_utc,
+                    "frame_before": live_capture.frame_before,
+                    "frame_after": live_capture.frame_after,
+                    "instruction": instruction,
+                    "live_ego_actor_id": int(ego.id),
+                    "kernel_session_created": False,
+                    "kernel_authorization": "ABSENT_BY_DESIGN",
+                    "motion_allowed": False,
+                    "parking_completed": False,
+                }
+                live_profile = resolve_target_profile(
+                    scenario.target_bay, scenario.target_slot_node
+                )
+                skill_graph_bundle = (
+                    _build_live_integration_skill_graph_evidence(
+                        live_wp2_r2=live_wp2_r2,
+                        live_task=live_task,
+                        live_grounding=live_grounding,
+                        live_planner=None,
+                        registry=registry,
+                        profile=live_profile,
+                        target=live_target_geometry,
+                        start=None,
+                        cells=live_capture.grid,
+                        obstacle_points=live_scene_input.get(
+                            "obstacle_points"
+                        ),
+                        scene_id=runtime_scene_id,
+                        task_id=TASK_ID,
+                        provenance=run_provenance,
+                    )
+                )
+                _write_live_integration_artifacts(
+                    output,
+                    live_scene_input=live_scene_input,
+                    live_wp2_r2=live_wp2_r2,
+                    skill_graph_bundle=skill_graph_bundle,
+                    run_provenance=run_provenance,
+                )
+                result["wp2_skill_graph_evidence"] = skill_graph_bundle[
+                    "evidence"
+                ]
+                result["live_integration"] = {
+                    "status": "LIVE_INTEGRATION_SAFE_STOP",
+                    "reason": "LIVE_EGO_MISSING",
+                    "graph_readiness": False,
+                    "kernel_authorization": "ABSENT_BY_DESIGN",
+                    "parking_completed": False,
+                }
+                result["status"] = "LIVE_INTEGRATION_SAFE_STOP"
                 result["error"] = "runtime scene state has no live ego pose"
                 _write_json(output / "result.json", result)
                 return 3
-            ego_x, ego_y, ego_z = runtime_ego.location_xyz_m
-            live_ego = VehicleStartPose(
-                x=float(ego_x),
-                y=float(ego_y),
-                z=float(ego_z),
-                yaw_rad=math.radians(float(runtime_ego.yaw_deg)),
-                speed_mps=0.0,
-                source="live runtime scene snapshot ego (vehicle braked)",
-                captured_at_utc=_utc_now(),
-                frame=runtime_ego.frame,
-            )
             live_planner = adapt_and_plan_joint_parking(
                 live_task,
                 live_grounding,
@@ -3458,6 +4939,145 @@ def main(argv: list[str] | None = None) -> int:
                 "selected_plan_candidate_id": live_planner.selected_plan_candidate_id,
                 "blocking_reasons": list(live_planner.blocking_reasons),
             }
+            if args.live_integration_only:
+                # Phase C/D: build real SkillGraph requirements/contracts that
+                # consume the current task, grounding and WP2-R2 result, then
+                # stop before any Agent-Kernel session or motion.
+                run_provenance = {
+                    "schema": "vln.cap130102.live_integration_provenance.v1",
+                    "run_id": f"{TASK_ID}-{args.session_id}",
+                    "task_id": TASK_ID,
+                    "session_id": args.session_id,
+                    "runtime_scene_id": runtime_scene_id,
+                    "scene_id": runtime_scene_id,
+                    "scene_revision": runtime_scene_id,
+                    "captured_at_utc": live_capture.captured_at_utc,
+                    "frame_before": live_capture.frame_before,
+                    "frame_after": live_capture.frame_after,
+                    "instruction": instruction,
+                    "live_ego_actor_id": int(ego.id),
+                    "live_task_id": live_task.task_id,
+                    "live_vision_run_id": live_vision_run_id,
+                    "kernel_session_created": False,
+                    "kernel_authorization": "ABSENT_BY_DESIGN",
+                    "motion_allowed": False,
+                    "parking_completed": False,
+                }
+                live_profile = resolve_target_profile(
+                    scenario.target_bay, scenario.target_slot_node
+                )
+                if live_profile is None:
+                    result["status"] = "LIVE_INTEGRATION_PROFILE_MISSING"
+                    result["error"] = (
+                        "no measured production target profile for "
+                        f"{scenario.target_bay}/{scenario.target_slot_node}"
+                    )
+                    _write_json(output / "result.json", result)
+                    return 3
+                skill_graph_bundle = (
+                    _build_live_integration_skill_graph_evidence(
+                        live_wp2_r2=live_wp2_r2,
+                        live_task=live_task,
+                        live_grounding=live_grounding,
+                        live_planner=live_planner,
+                        registry=registry,
+                        profile=live_profile,
+                        target=live_target_geometry,
+                        start=live_ego,
+                        cells=live_capture.grid,
+                        obstacle_points=live_scene_input.get(
+                            "obstacle_points"
+                        ),
+                        scene_id=runtime_scene_id,
+                        task_id=TASK_ID,
+                        provenance=run_provenance,
+                    )
+                )
+                _write_live_integration_artifacts(
+                    output,
+                    live_scene_input=live_scene_input,
+                    live_wp2_r2=live_wp2_r2,
+                    skill_graph_bundle=skill_graph_bundle,
+                    run_provenance=run_provenance,
+                )
+                _write_json(
+                    dirs["graph"] / "wp2_skill_graph_evidence.json",
+                    skill_graph_bundle["evidence"],
+                )
+                if skill_graph_bundle.get("extraction") is not None:
+                    _write_json(
+                        dirs["graph"] / "requirement_extraction.json",
+                        skill_graph_bundle["extraction"],
+                    )
+                if skill_graph_bundle.get("composition") is not None:
+                    _write_json(
+                        dirs["graph"] / "requirement_composition.json",
+                        skill_graph_bundle["composition"],
+                    )
+                evidence = skill_graph_bundle["evidence"]
+                if evidence.get("graph_readiness") is True:
+                    integration_status = "LIVE_INTEGRATION_READY"
+                elif (
+                    str((live_wp2_r2 or {}).get("decision") or "")
+                    == "SAFE_STOP"
+                    or result.get("live_integration_grounding_gate")
+                ):
+                    integration_status = "LIVE_INTEGRATION_SAFE_STOP"
+                else:
+                    integration_status = (
+                        "LIVE_INTEGRATION_EVIDENCE_PENDING"
+                    )
+                result["wp2_skill_graph_evidence"] = evidence
+                result["live_integration"] = {
+                    "status": integration_status,
+                    "run_id": run_provenance["run_id"],
+                    "runtime_scene_id": runtime_scene_id,
+                    "scene_revision": runtime_scene_id,
+                    "frame_before": live_capture.frame_before,
+                    "frame_after": live_capture.frame_after,
+                    "graph_readiness": evidence.get("graph_readiness"),
+                    "graph_readiness_status": evidence.get(
+                        "graph_readiness_status"
+                    ),
+                    "graph_blocking_reasons": list(
+                        evidence.get("graph_blocking_reasons") or ()
+                    ),
+                    "wp2_decision": (live_wp2_r2 or {}).get("decision"),
+                    "wp2_termination_reason": (live_wp2_r2 or {}).get(
+                        "termination_reason"
+                    ),
+                    "kernel_session_created": False,
+                    "kernel_authorization": "ABSENT_BY_DESIGN",
+                    "motion_allowed": False,
+                    "parking_completed": False,
+                }
+                result["status"] = integration_status
+                result["error"] = (
+                    None
+                    if evidence.get("graph_readiness") is True
+                    else "; ".join(
+                        evidence.get("graph_blocking_reasons") or ()
+                    )
+                    or integration_status
+                )
+                result["finished_utc"] = _utc_now()
+                _write_json(output / "result.json", result)
+                print(
+                    json.dumps(
+                        {
+                            "status": result["status"],
+                            "run_id": run_provenance["run_id"],
+                            "graph_readiness": evidence.get(
+                                "graph_readiness"
+                            ),
+                            "kernel_authorization": "ABSENT_BY_DESIGN",
+                            "motion_allowed": False,
+                            "parking_completed": False,
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 0 if evidence.get("graph_readiness") is True else 3
             if live_planner.status != "PLANNED":
                 result["status"] = "LIVE_PLANNER_NOT_FEASIBLE"
                 result["error"] = "; ".join(live_planner.blocking_reasons)
@@ -3557,6 +5177,853 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             planner_adapter_result = live_planner
 
+        if not runtime_policy.production_execution:
+            if planner_adapter_result is None:
+                result["status"] = "DEVELOPMENT_PLANNING_NO_PLANNER_RESULT"
+                result["error"] = "no live planner result is available"
+                result["finished_utc"] = _utc_now()
+                _write_json(output / "result.json", result)
+                return 3
+            ego_pose = live_ego_start(ego, captured_at_utc=_utc_now())
+            if not ego_pose.stopped:
+                result["status"] = "DEVELOPMENT_PLANNING_EGO_NOT_STOPPED"
+                result["error"] = (
+                    "development planning requires a stopped ego; "
+                    f"speed={ego_pose.speed_mps:.3f} m/s"
+                )
+                result["finished_utc"] = _utc_now()
+                _write_json(output / "result.json", result)
+                return 3
+            if runtime_policy.simulation_development and args.simulation_motion:
+                if not isinstance(live_binding, dict):
+                    live_binding = {}
+                if (
+                    not live_binding.get("ok")
+                    or live_binding.get("binding") is None
+                    or not live_binding.get("binding_path")
+                ):
+                    # The live-planning front half may have resolved an
+                    # occupancy conflict through targeted observation after the
+                    # initial binding round. Reuse the same final occupancy
+                    # evidence and the existing recovery-binding builder; no
+                    # new model call and no invented target identity.
+                    if (
+                        live_grounding.grounding_status != GROUNDING_GROUNDED
+                        or live_grounding.selected_bay_id
+                        != scenario.target_bay
+                        or live_grounding.selected_slot_node_id
+                        != scenario.target_slot_node
+                    ):
+                        result["status"] = "SIMULATION_BINDING_UNAVAILABLE"
+                        result["error"] = (
+                            "simulation motion requires a real accepted live "
+                            "binding from the live planning front half"
+                        )
+                        result["finished_utc"] = _utc_now()
+                        _write_json(output / "result.json", result)
+                        return 3
+                    final_assessment = assess_target_occupancy(
+                        list(live_evidence),
+                        target_bay_id=scenario.target_bay,
+                        target_slot_node_id=scenario.target_slot_node,
+                        identity_observations=list(
+                            live_identities_observed
+                        ),
+                        current_frame=current_frame,
+                        min_views=args.binding_recovery_min_vacant,
+                        max_frame_age=300,
+                    )
+                    identity_observation = next(
+                        (
+                            item
+                            for item in live_identities_observed
+                            if item.parking_bay_id
+                            == scenario.target_bay
+                            and item.slot_node_id
+                            == scenario.target_slot_node
+                            and item.identity_status == "CONFIRMED"
+                        ),
+                        None,
+                    )
+                    if (
+                        final_assessment.occupancy != RECOVERY_VACANT
+                        or not final_assessment.sufficient
+                        or identity_observation is None
+                        or not identity_observation.side
+                    ):
+                        result["status"] = "SIMULATION_BINDING_UNAVAILABLE"
+                        result["error"] = (
+                            "live occupancy reassessment did not produce a "
+                            "VACANT sufficient target: "
+                            f"occupancy={final_assessment.occupancy}, "
+                            f"sufficient={final_assessment.sufficient}, "
+                            f"decision_code={final_assessment.decision_code}"
+                        )
+                        result["finished_utc"] = _utc_now()
+                        _write_json(output / "result.json", result)
+                        return 3
+                    candidate = CandidateObservation(
+                        label=(
+                            identity_observation.label
+                            if str(identity_observation.label).strip()
+                            else ""
+                        ),
+                        bay_id=scenario.target_bay,
+                        slot_node_id=scenario.target_slot_node,
+                        occupancy="unknown",
+                        visible=bool(
+                            identity_observation.all_corners_in_frame
+                        ),
+                        side=identity_observation.side,
+                        bearing_deg=float(
+                            identity_observation.bearing_deg
+                        ),
+                        distance_m=float(
+                            identity_observation.distance_m
+                        ),
+                        image_bbox=identity_observation.image_bbox,
+                    )
+                    if not candidate.visible or not candidate.label:
+                        result["status"] = "SIMULATION_BINDING_UNAVAILABLE"
+                        result["error"] = (
+                            "live target identity observation is not a "
+                            "visible labelled candidate"
+                        )
+                        result["finished_utc"] = _utc_now()
+                        _write_json(output / "result.json", result)
+                        return 3
+                    simulation_binding = build_recovery_binding(
+                        SimpleNamespace(raw=instruction),
+                        target_bay_id=scenario.target_bay,
+                        target_slot_node_id=scenario.target_slot_node,
+                        assessment=final_assessment,
+                        candidate=candidate,
+                        round_index=0,
+                        evidence={
+                            "source": (
+                                "simulation_development live occupancy "
+                                "reassessment after targeted observation"
+                            ),
+                            "runtime_mode": (
+                                RunMode.SIMULATION_DEVELOPMENT
+                            ),
+                            "simulation_development": True,
+                            "production_evidence_allowed": False,
+                            "targeted_observation_evidence_count": len(
+                                live_evidence
+                            ),
+                        },
+                    )
+                    if not simulation_binding.executable:
+                        result["status"] = "SIMULATION_BINDING_UNAVAILABLE"
+                        result["error"] = (
+                            "simulation binding builder refused the target: "
+                            f"{simulation_binding.reason}"
+                        )
+                        result["finished_utc"] = _utc_now()
+                        _write_json(output / "result.json", result)
+                        return 3
+                    binding_path = (
+                        dirs["target_binding"]
+                        / "live_grounding"
+                        / "binding.json"
+                    )
+                    session01._write_json(
+                        binding_path, simulation_binding.to_metadata()
+                    )
+                    live_binding = {
+                        **live_binding,
+                        "ok": True,
+                        "binding": simulation_binding,
+                        "binding_metadata": (
+                            simulation_binding.to_metadata()
+                        ),
+                        "binding_path": str(binding_path),
+                        "assessment": final_assessment.to_metadata(),
+                        "assessment_summary": (
+                            final_assessment.to_summary()
+                        ),
+                        "reason": simulation_binding.reason,
+                        "binding_source": (
+                            "live occupancy reassessment + targeted observation"
+                        ),
+                    }
+                    result["live_binding"][
+                        "resolved_binding_from_reassessment"
+                    ] = True
+                try:
+                    sim_gateway = SimulationMotionGateway(
+                        runtime_policy,
+                        simulation_motion_enabled=True,
+                        run_id=args.session_id,
+                        session_id=args.session_id,
+                    )
+                except SimulationMotionNotAuthorized as error:
+                    result["status"] = "SIMULATION_MOTION_NOT_AUTHORIZED"
+                    result["error"] = str(error)
+                    result["finished_utc"] = _utc_now()
+                    _write_json(output / "result.json", result)
+                    return 3
+                try:
+                    sim_gateway.create_session(args.session_id)
+                except SimulationMotionError as error:
+                    result["status"] = "SIMULATION_SESSION_ERROR"
+                    result["error"] = str(error)
+                    result["finished_utc"] = _utc_now()
+                    _write_json(output / "result.json", result)
+                    return 3
+                host_client = sim_gateway.host_client
+                bridge = sim_gateway.bridge
+                sim_link = SimulationSessionLink(sim_gateway, args.session_id)
+                link = sim_link
+                entry04.SESSION_ID = args.session_id
+                align03.SESSION_ID = args.session_id
+                entry04.CONTEXT_REVISION = 0
+                align03.CONTEXT_REVISION = 0
+                entry04.PARKING_CONTEXT = session01._context_payload(state)
+                result["simulation_motion"] = {
+                    "schema": "vln.simulation.motion_run.v1",
+                    "enabled": True,
+                    "runtime_mode": RunMode.SIMULATION_DEVELOPMENT,
+                    "session_id": args.session_id,
+                    "production_session_created": False,
+                    "production_authorization_required": False,
+                    "production_evidence_allowed": False,
+                    "simulation_provenance": sim_gateway.provenance,
+                }
+
+                def _sim_direct_model_factory(**kwargs):
+                    return DirectTaichuModelClient(
+                        session_id=kwargs.get("session_id"),
+                        context_revision=kwargs.get("context_revision"),
+                        request_id_prefix=(
+                            kwargs.get("request_id_prefix") or "sim-verify"
+                        ),
+                        domain=kwargs.get("domain"),
+                        timeout=float(
+                            getattr(args, "model_timeout", 240.0) or 240.0
+                        ),
+                        max_new_tokens=4096,
+                        enable_thinking=True,
+                        simulation_provenance_data=sim_gateway.provenance,
+                    )
+
+                live_task_meta = (
+                    live_task.to_metadata()
+                    if hasattr(live_task, "to_metadata")
+                    else {"instruction": instruction}
+                )
+                sim_understanding = {
+                    "ok": True,
+                    "task_id": getattr(live_task, "task_id", None),
+                    "instruction": instruction,
+                    "understanding_status": getattr(
+                        live_task, "understanding_status", None
+                    ),
+                    "grounding_status": getattr(
+                        live_task, "grounding_status", None
+                    ),
+                    "planning_readiness": getattr(
+                        live_task, "planning_readiness", None
+                    ),
+                    "selected_bay_id": live_grounding.selected_bay_id,
+                    "selected_slot_node_id": (
+                        live_grounding.selected_slot_node_id
+                    ),
+                    "selected_candidate_key": (
+                        live_grounding.selected_candidate_key
+                    ),
+                    "source": (
+                        "live Taichu understand_parking_task (live planning "
+                        "front half)"
+                    ),
+                    "live_task": live_task_meta,
+                }
+
+                session_context = {
+                    "session": session,
+                    "ego": ego,
+                    "host_client": host_client,
+                    "bridge": bridge,
+                    "session_id": args.session_id,
+                    "scenario": scenario,
+                    "instruction": instruction,
+                    "state": state,
+                    "run": run,
+                    "link": sim_link,
+                    "args": args,
+                    "dirs": dirs,
+                    "output": output,
+                    "set_stage": _set_stage,
+                    "scene_graph": scene_graph,
+                    "composition": composition,
+                    "registry": registry,
+                    "task_spec": task_spec,
+                    "dynamic_obstacles": None,
+                    "runtime_geometry_probe": None,
+                    "simulation_motion": sim_gateway,
+                    "verification_model_client_factory": (
+                        _sim_direct_model_factory
+                    ),
+                }
+
+                def sim_task_understanding(inputs):
+                    _set_stage(
+                        "GOAL_UNDERSTANDING",
+                        status="running",
+                        request_id=f"{TASK_ID}-sim-stage-task",
+                    )
+                    state["goal_understanding"] = sim_understanding
+                    state["stage_results"]["GOAL_UNDERSTANDING"] = {
+                        "ok": True,
+                        "source": sim_understanding["source"],
+                    }
+                    _set_stage(
+                        "GOAL_UNDERSTANDING",
+                        status="completed",
+                        completed=["GOAL_UNDERSTANDING"],
+                        request_id=f"{TASK_ID}-sim-stage-task-done",
+                    )
+                    return {
+                        "outcome": "OK",
+                        "task_understanding": sim_understanding,
+                        "binding_instruction": instruction,
+                        "summary": {
+                            "ok": True,
+                            "grounding_status": sim_understanding.get(
+                                "grounding_status"
+                            ),
+                            "planning_readiness": sim_understanding.get(
+                                "planning_readiness"
+                            ),
+                        },
+                        "artifact_refs": [
+                            str(output / "live_parking_task.json")
+                        ],
+                    }
+
+                def sim_bind_target(inputs):
+                    _set_stage(
+                        "TARGET_BINDING",
+                        status="running",
+                        request_id=f"{TASK_ID}-sim-stage-binding",
+                    )
+                    binding = live_binding["binding"]
+                    binding_path = str(live_binding["binding_path"])
+                    assert_binding_matches_target(
+                        binding,
+                        target_bay_id=scenario.target_bay,
+                        target_slot_node_id=scenario.target_slot_node,
+                    )
+                    binding_metadata = live_binding.get(
+                        "binding_metadata"
+                    ) or binding.to_metadata()
+                    run["binding"] = binding
+                    run["binding_path"] = binding_path
+                    state["target"] = {
+                        "bay_id": binding.bay_id,
+                        "slot_node_id": binding.slot_node_id,
+                        "target_id": binding.bay_id,
+                        "approach_node_id": approach_node_for_slot(
+                            binding.slot_node_id
+                        ),
+                    }
+                    state["target_binding"] = binding_metadata
+                    state["binding_recovery"] = live_binding.get(
+                        "recovery_context"
+                    ) or live_binding.get("recovery")
+                    state["target_occupancy_assessment"] = live_binding.get(
+                        "assessment_summary"
+                    )
+                    if args.runtime_observation != "off":
+                        baseline_record, baseline_checkpoint, _ = (
+                            _runtime_observation_record(
+                                session_context,
+                                binding,
+                                args,
+                                checkpoint_id="after_binding",
+                                role="baseline",
+                            )
+                        )
+                        state["runtime_observation_baseline"] = (
+                            baseline_record
+                        )
+                        run["runtime_observation_baseline"] = (
+                            baseline_record
+                        )
+                        session01._write_json(
+                            dirs["target_binding"]
+                            / "runtime_observation_baseline.json",
+                            baseline_record,
+                        )
+                        baseline_failure = _runtime_baseline_failure(
+                            baseline_checkpoint, baseline_record, args
+                        )
+                        if baseline_failure is not None:
+                            _set_stage(
+                                "TARGET_BINDING",
+                                status="blocked",
+                                request_id=f"{TASK_ID}-sim-stage-binding-runtime-baseline",
+                            )
+                            return {
+                                "outcome": "SAFE_STOP",
+                                "failure_reason": baseline_failure,
+                                "summary": baseline_record,
+                                "artifact_refs": [
+                                    str(
+                                        dirs["target_binding"]
+                                        / "runtime_observation_baseline.json"
+                                    )
+                                ],
+                            }
+                        session_context["scene_graph"] = SceneGraphResult(
+                            bundle=baseline_checkpoint.runtime_bundle,
+                            composition=session_context["composition"],
+                        )
+                        session_context["runtime_baseline_checkpoint_id"] = (
+                            "after_binding"
+                        )
+                    state["stage_results"]["TARGET_BINDING"] = {
+                        "ok": True,
+                        "source": (
+                            "live binding from the live planning front half"
+                        ),
+                    }
+                    _set_stage(
+                        "TARGET_BINDING",
+                        status="completed",
+                        completed=[
+                            "GOAL_UNDERSTANDING",
+                            "TARGET_BINDING",
+                        ],
+                        request_id=f"{TASK_ID}-sim-stage-binding-done",
+                    )
+                    return {
+                        "outcome": "OK",
+                        "binding": binding,
+                        "binding_path": binding_path,
+                        "binding_metadata": binding_metadata,
+                        "summary": {
+                            "bay_id": binding.bay_id,
+                            "slot_node_id": binding.slot_node_id,
+                            "status": binding.status,
+                        },
+                        "artifact_refs": [binding_path],
+                    }
+
+                executors = _build_executors(
+                    session_context,
+                    run,
+                    state,
+                    run_state,
+                    dirs,
+                    args,
+                    scenario,
+                    instruction,
+                )
+                executors["vln.task.understanding"] = (
+                    sim_task_understanding
+                )
+                executors["vln.binding.scene"] = sim_bind_target
+                attached = attach_simulation_stage_executors(
+                    registry, executors
+                )
+                result["attached_executors"] = list(attached)
+                vehicle_snapshot = VehicleSnapshot(
+                    stopped=True,
+                    speed_mps=float(ego_pose.speed_mps),
+                    collision_count=0,
+                )
+                planner_graph_result = _compose_simulation_graph(
+                    planner_adapter_result,
+                    registry,
+                    task_spec,
+                    vehicle_snapshot,
+                )
+                result["planner_graph"] = planner_graph_result.to_metadata()
+                _write_json(
+                    dirs["graph"] / "simulation_planner_graph.json",
+                    planner_graph_result.to_metadata(),
+                )
+                if (
+                    not planner_graph_result.graph_validated
+                    or planner_graph_result.graph is None
+                    or planner_graph_result.validation is None
+                ):
+                    result["status"] = (
+                        "SIMULATION_GRAPH_NOT_VALIDATED:"
+                        f"{planner_graph_result.status}"
+                    )
+                    result["error"] = "; ".join(
+                        planner_graph_result.blocking_reasons
+                    )
+                    result["finished_utc"] = _utc_now()
+                    _write_json(output / "result.json", result)
+                    return 3
+                if not planner_graph_result.validation.execution_ready:
+                    result["status"] = "SIMULATION_GRAPH_NOT_EXECUTION_READY"
+                    result["error"] = (
+                        "the composed simulation SkillGraph is validated but "
+                        "not execution-ready"
+                    )
+                    result["finished_utc"] = _utc_now()
+                    _write_json(output / "result.json", result)
+                    return 3
+                composition = planner_graph_result.composition
+                validation = planner_graph_result.validation
+                session_context["composition"] = composition
+                session_context["registry"] = registry
+                result["composition"] = composition.to_dict()
+                result["validation"] = validation.to_dict()
+                result["graph"] = composition.graph.to_dict()
+                _write_json(
+                    dirs["graph"] / "composition.json",
+                    composition.to_dict(),
+                )
+                _write_json(
+                    dirs["graph"] / "validation.json",
+                    validation.to_dict(),
+                )
+                _write_json(
+                    dirs["graph"] / "graph.json",
+                    composition.graph.to_dict(),
+                )
+                selected_joint = (
+                    None
+                    if planner_adapter_result.plan is None
+                    else planner_adapter_result.plan.selected
+                )
+                scene_context_planner = {
+                    **scene_context_from_evidence["scene"],
+                    "scene_id": composition.graph.scene_id,
+                    "scenario": scenario,
+                    **(
+                        {}
+                        if selected_joint is None
+                        else {
+                            "joint_candidate": (
+                                selected_joint.to_metadata()
+                            )
+                        }
+                    ),
+                    "reobserve_request": {
+                        "scene_id": composition.graph.scene_id,
+                        "target_bay_id": scenario.target_bay,
+                        "target_slot_node_id": scenario.target_slot_node,
+                        "reason": "reobserve requested by the simulation graph",
+                    },
+                }
+                context_binding = build_production_graph_context(
+                    composition.graph,
+                    registry,
+                    task_id=composition.graph.task_id,
+                    instruction=instruction,
+                    session_context=session_context,
+                    scene_context=scene_context_planner,
+                    vehicle=vehicle_snapshot,
+                    vehicle_source="SESSION_EGO_SNAPSHOT",
+                    expected_task_id=composition.graph.task_id,
+                    expected_scene_id=composition.graph.scene_id,
+                )
+                result["production_context"] = context_binding.to_dict()
+                _write_json(
+                    dirs["graph"] / "simulation_context_binding.json",
+                    context_binding.to_dict(),
+                )
+                if not context_binding.ready:
+                    result["status"] = "SIMULATION_CONTEXT_BINDING_NOT_READY"
+                    result["error"] = "; ".join(
+                        tuple(context_binding.missing)
+                        + tuple(context_binding.invalid)
+                    )
+                    result["finished_utc"] = _utc_now()
+                    _write_json(output / "result.json", result)
+                    return 3
+                runner = GraphSessionRunner(
+                    registry,
+                    link=sim_link,
+                    state_path=(
+                        output
+                        / "graph"
+                        / "simulation_graph_run_state.json"
+                    ),
+                )
+                submission = submit_to_runtime(
+                    planner_graph_result,
+                    runner,
+                    context_binding=context_binding,
+                )
+                result["runtime_submission"] = submission.to_dict()
+                if not submission.accepted or submission.run_state is None:
+                    result["status"] = "SIMULATION_RUNTIME_NOT_ACCEPTED"
+                    result["error"] = "; ".join(submission.reasons)
+                    result["finished_utc"] = _utc_now()
+                    _write_json(output / "result.json", result)
+                    return 3
+                run_result = submission.run_state
+                try:
+                    live._session_get(
+                        host_client,
+                        args.session_id,
+                        f"{TASK_ID}-sim-final-session-get",
+                    )
+                except Exception:
+                    pass
+                sim_gate = state.get("completion_gate") or {}
+                sim_completed = bool(
+                    state.get("simulation_parking_completed") is True
+                    and sim_gate.get("simulation_parking_completed") is True
+                    and sim_gate.get("parking_completed") is False
+                    and run_result.parking_completed is False
+                )
+                transactions = sim_gateway.bridge.transactions
+                _write_json(
+                    output / "simulation_motion_transactions.json",
+                    {
+                        "schema": "vln.simulation.motion_transactions.v1",
+                        "runtime_mode": RunMode.SIMULATION_DEVELOPMENT,
+                        "simulation_provenance": sim_gateway.provenance,
+                        "transactions": transactions,
+                    },
+                )
+                result["run_state"] = run_result.to_dict()
+                result["status"] = (
+                    "SIMULATION_PARKING_COMPLETED"
+                    if sim_completed
+                    else str(run_result.status or "SIMULATION_NOT_COMPLETED")
+                )
+                result["parking_completed"] = False
+                result["simulation_parking_completed"] = sim_completed
+                result["task_outcome"] = run_result.task_outcome
+                result["kernel_authorizations"] = []
+                result["simulation_motion"]["transactions"] = len(
+                    transactions
+                )
+                result["simulation_motion"]["completion_gate"] = sim_gate
+                result["simulation_motion"]["final_verification"] = (
+                    run.get("final") or {}
+                ).get("verifier")
+                result["simulation_motion"]["final_state"] = (
+                    _state(session, ego)
+                )
+                result["final"] = {
+                    "final_verification": (
+                        (run.get("final") or {}).get("verifier")
+                    ),
+                    "completion_gate": sim_gate,
+                    "simulation_parking_completed": sim_completed,
+                    "parking_completed": False,
+                    "production_completion_emitted": False,
+                }
+                result["refinement"] = {
+                    key: (run.get("refinement") or {}).get(key)
+                    for key in ("status", "decision")
+                    if isinstance(run.get("refinement"), dict)
+                }
+                result["state"] = state
+                result["stage_revisions"] = run_state["revisions"]
+                result["simulation_provenance"] = sim_gateway.provenance
+                result["finished_utc"] = _utc_now()
+                episode_payload = {
+                    "schema": "vln.skill.graph_episode.v1",
+                    "episode_id": "simg-"
+                    + hashlib.sha256(
+                        (
+                            f"{composition.graph.fingerprint()}|"
+                            f"{run_result.task_outcome}|"
+                            f"{sim_completed}"
+                        ).encode("utf-8")
+                    ).hexdigest()[:24],
+                    "task_id": composition.graph.task_id,
+                    "scene_id": composition.graph.scene_id,
+                    "session_id": args.session_id,
+                    "created_at": _utc_now(),
+                    "runtime_mode": RunMode.SIMULATION_DEVELOPMENT,
+                    "evidence_scope": RunMode.SIMULATION_DEVELOPMENT,
+                    "production_evidence_allowed": False,
+                    "simulation_development": True,
+                    "simulation_motion": True,
+                    "simulation_provenance": sim_gateway.provenance,
+                    "graph_id": composition.graph.graph_id,
+                    "graph_sha256": composition.graph.fingerprint(),
+                    "graph": composition.graph.to_dict(),
+                    "composition_status": composition.status,
+                    "validation": validation.to_dict(),
+                    "task_outcome": run_result.task_outcome,
+                    "parking_completed": False,
+                    "simulation_parking_completed": sim_completed,
+                    "production_completion_emitted": False,
+                    "kernel_request_ids": [],
+                    "simulation_motion_transactions": len(transactions),
+                    "runtime_observation_policy": args.runtime_observation,
+                    "runtime_observations": {
+                        "baseline": run.get(
+                            "runtime_observation_baseline"
+                        ),
+                        "after_approach": run.get(
+                            "runtime_observation_after_approach"
+                        ),
+                    },
+                    "dynamic_obstacles": run.get("dynamic_obstacles"),
+                    "final_verification": (
+                        (run.get("final") or {}).get("verifier")
+                    ),
+                    "completion_gate": sim_gate,
+                    "initial_state": result.get("initial_state"),
+                    "final_state": _state(session, ego),
+                    "scene": {
+                        "scenario_id": scenario.scenario_id,
+                        "start_node": scenario.start_node,
+                        "runtime_scene_id": runtime_scene_id,
+                    },
+                }
+                _write_json(output / "episode.json", episode_payload)
+                result["episode"] = {
+                    "episode_id": episode_payload["episode_id"],
+                    "path": str(output / "episode.json"),
+                    "graph_id": episode_payload["graph_id"],
+                    "graph_sha256": episode_payload["graph_sha256"],
+                }
+                _write_json(output / "result.json", result)
+                print(
+                    json.dumps(
+                        {
+                            "status": result["status"],
+                            "run_mode": runtime_policy.mode,
+                            "parking_completed": False,
+                            "simulation_parking_completed": sim_completed,
+                            "transactions": len(transactions),
+                            "output_dir": str(output),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 0 if sim_completed else 3
+            development_registry = build_default_registry()
+            development_graph = _compose_development_graph(
+                planner_adapter_result,
+                development_registry,
+                task_spec,
+                speed_mps=float(ego_pose.speed_mps),
+            )
+            _write_json(
+                dirs["graph"] / "development_planner_graph.json",
+                development_graph.to_metadata(),
+            )
+            if development_graph.composition is not None:
+                _write_json(
+                    dirs["graph"] / "development_composition.json",
+                    development_graph.composition.to_dict(),
+                )
+            if development_graph.validation is not None:
+                _write_json(
+                    dirs["graph"] / "development_validation.json",
+                    development_graph.validation.to_dict(),
+                )
+            if development_graph.graph is not None:
+                _write_json(
+                    dirs["graph"] / "development_graph.json",
+                    development_graph.graph.to_dict(),
+                )
+            development_payload = {
+                "schema": "vln.development_planning.result.v1",
+                "run_mode": runtime_policy.mode,
+                "runtime_mode": runtime_policy.to_metadata(),
+                "scene_id": runtime_scene_id,
+                "instruction": instruction,
+                "live_task": result.get("live_task"),
+                "live_grounding": result.get("live_grounding"),
+                "live_planner": result.get("live_planner"),
+                "planner_graph": development_graph.to_metadata(),
+                "graph_validated": development_graph.graph_validated,
+                "execution_profile": "development_planning",
+                "execution_authorized": False,
+                "kernel_session_created": False,
+                "motion_allowed": False,
+                "production_evidence_allowed": False,
+                "evidence_scope": runtime_policy.evidence_scope,
+                "entry_executed": False,
+                "parking_completed": False,
+                "reasons": list(development_graph.blocking_reasons),
+            }
+            _write_json(
+                dirs["graph"] / "development_planning.json",
+                development_payload,
+            )
+            result["development_planning"] = development_payload
+            result["planner_graph"] = development_graph.to_metadata()
+            result["graph"] = (
+                None
+                if development_graph.graph is None
+                else development_graph.graph.to_dict()
+            )
+            result["validation"] = (
+                None
+                if development_graph.validation is None
+                else development_graph.validation.to_dict()
+            )
+            result["composition"] = (
+                None
+                if development_graph.composition is None
+                else development_graph.composition.to_dict()
+            )
+            result["status"] = (
+                "DEVELOPMENT_PLANNING_GRAPH_VALIDATED"
+                if development_graph.status
+                == PlannerGraphStatus.GRAPH_VALIDATED
+                else "DEVELOPMENT_PLANNING_GRAPH_NOT_VALIDATED"
+            )
+            result["error"] = (
+                None
+                if development_graph.status == PlannerGraphStatus.GRAPH_VALIDATED
+                else "; ".join(development_graph.blocking_reasons)
+                or development_graph.status
+            )
+            result["finished_utc"] = _utc_now()
+            _write_json(output / "result.json", result)
+            print(
+                json.dumps(
+                    {
+                        "status": result["status"],
+                        "run_mode": runtime_policy.mode,
+                        "graph_validated": development_graph.graph_validated,
+                        "motion_allowed": False,
+                        "parking_completed": False,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0 if development_graph.status == PlannerGraphStatus.GRAPH_VALIDATED else 3
+
+        # Production execution capability initialization: strict deployment
+        # authorization and signer-capable Host are required only here.
+        if not host_exe.is_file() or not os.access(host_exe, os.X_OK):
+            result["status"] = "BLOCKED_DEPLOYMENT_AUTHORIZATION"
+            result["error"] = f"kernel_host is not executable: {host_exe}"
+            result["finished_utc"] = _utc_now()
+            _write_json(output / "result.json", result)
+            return 3
+        if not verify_signer_capable_host(host_exe):
+            result["status"] = "BLOCKED_DEPLOYMENT_AUTHORIZATION"
+            result["error"] = (
+                "PRODUCTION_HOST_NOT_SIGNER_CAPABLE: refusing legacy Host "
+                f"{host_exe}"
+            )
+            result["finished_utc"] = _utc_now()
+            _write_json(output / "result.json", result)
+            return 3
+        try:
+            production_key, production_key_id = require_production_authorization(
+                runtime_policy
+            )
+        except DeploymentAuthorizationRequired as error:
+            result["status"] = "BLOCKED_DEPLOYMENT_AUTHORIZATION"
+            result["error"] = str(error)
+            result["finished_utc"] = _utc_now()
+            _write_json(output / "result.json", result)
+            return 3
+        result["production_authorization_configured"] = True
+
         def _no_stage(permit):
             return {
                 "status": "rejected",
@@ -3567,10 +6034,17 @@ def main(argv: list[str] | None = None) -> int:
                 "segment_success": False,
             }
 
-        bridge = CarlaExecutionBridge(_no_stage)
+        bridge = CarlaExecutionBridge(
+            _no_stage,
+            authorization_key=production_key,
+            authorization_key_id=production_key_id,
+        )
         bridge.start()
         host_env = {
             **os.environ.copy(),
+            **authorization_config_environment(
+                production_key, production_key_id
+            ),
             "VLN_CARLA_EXEC_BRIDGE": bridge.endpoint,
             "VLN_CARLA_EXEC_TOKEN": bridge.token,
             "VLN_CARLA_EXEC_TIMEOUT_MS": str(args.kernel_exec_timeout_ms),
@@ -3783,6 +6257,7 @@ def main(argv: list[str] | None = None) -> int:
                         output / "live_scene_snapshot.json"
                     ),
                     "occupancy": live_capture.to_dict(),
+                    "wp2_r2_planning": live_wp2_r2_summary,
                 },
                 grounding={
                     "source": (
@@ -3804,6 +6279,9 @@ def main(argv: list[str] | None = None) -> int:
                         live_grounding.blocking_reasons
                     ),
                 },
+                wp2_r2_planning=live_wp2_r2,
+                live_task=live_task,
+                live_grounding=live_grounding,
                 scene_id=runtime_scene_id,
             )
             requirement_plan_record = pipeline_outcome.get("plan")
@@ -3817,6 +6295,10 @@ def main(argv: list[str] | None = None) -> int:
             result["live_pipeline_driver_evidence"] = pipeline_outcome.get(
                 "driver_evidence"
             )
+            if pipeline_outcome.get("wp2_skill_graph_evidence") is not None:
+                result["wp2_skill_graph_evidence"] = pipeline_outcome[
+                    "wp2_skill_graph_evidence"
+                ]
             if pipeline_outcome.get("failed"):
                 result["status"] = pipeline_outcome["status"]
                 result["error"] = pipeline_outcome.get("error")
@@ -5244,6 +7726,50 @@ def _post_approach_position_problems(
     return problems
 
 
+def _compose_development_graph(
+    planner_adapter_result,
+    development_registry,
+    task_spec,
+    *,
+    speed_mps: float,
+):
+    """Compose the offline development-planning graph (planned-only)."""
+
+    return compose_planner_graph(
+        planner_adapter_result,
+        development_registry,
+        task=task_spec,
+        constraints=TaskConstraints(require_refinement=True),
+        vehicle=VehicleSnapshot(
+            stopped=True,
+            speed_mps=float(speed_mps),
+            collision_count=0,
+        ),
+        execution_profile="offline",
+        session_available=False,
+    )
+
+
+def _compose_simulation_graph(
+    planner_adapter_result,
+    registry,
+    task_spec,
+    vehicle_snapshot,
+):
+    """Compose the live staged SkillGraph for an explicit simulation run."""
+
+    return compose_planner_graph(
+        planner_adapter_result,
+        registry,
+        task=task_spec,
+        constraints=TaskConstraints(require_refinement=True),
+        vehicle=vehicle_snapshot,
+        execution_profile="simulation_development",
+        session_available=True,
+        extra_facts={"carla_session": "SATISFIED"},
+    )
+
+
 def _build_executors(
     ctx: dict,
     run: dict,
@@ -5716,6 +8242,7 @@ def _build_executors(
             mid_obstacle_blueprint=args.mid_obstacle_blueprint,
             mid_obstacle_z=args.mid_obstacle_z,
             mid_obstacle_yaw_offset_deg=args.mid_obstacle_yaw_offset_deg,
+            simulation_motion=ctx.get("simulation_motion"),
         )
         _finish_session_get()
         run["approach_run"] = approach_run
@@ -6115,6 +8642,7 @@ def _build_executors(
             collision_count=len(
                 (inputs["approach_result"] or {}).get("collision_events") or ()
             ),
+            model_client_factory=ctx.get("verification_model_client_factory"),
         )
         result_object = verification.pop("result_object", None)
         run["verification"] = verification
@@ -6411,6 +8939,14 @@ def _build_executors(
                 geometry_probe=_runtime_geometry_probe_path(),
                 entry_result_path=str(dirs["entry"] / "result.json"),
                 captured_at_utc=_utc_now(),
+                entry_candidate_binding=(
+                    kwargs.get("entry_candidate_binding").to_metadata()
+                    if kwargs.get("entry_candidate_binding") is not None
+                    and hasattr(
+                        kwargs.get("entry_candidate_binding"), "to_metadata"
+                    )
+                    else kwargs.get("entry_candidate_binding")
+                ),
             )
             run["entry_after_bundle"] = bundle
             run_state["stages"]["entry"] = {
@@ -6448,6 +8984,15 @@ def _build_executors(
                 "ego": ego,
                 "host_client": host_client,
                 "bridge": bridge,
+                **(
+                    {
+                        "entry_candidate_binding": inputs.get(
+                            "entry_candidate_binding"
+                        )
+                    }
+                    if inputs.get("entry_candidate_binding") is not None
+                    else {}
+                ),
             },
             after_entry=after_entry,
         )
@@ -6657,7 +9202,12 @@ def _build_executors(
                 "failure_reason": "final verification needs the entry runtime context and the refinement result",
             }
         set_stage("FINAL_VERIFICATION", status="running", request_id=f"{TASK_ID}-stage-final")
-        final = final06._run_final_verification(kwargs, outcome, dirs["final"])
+        final = final06._run_final_verification(
+            kwargs,
+            outcome,
+            dirs["final"],
+            simulation_motion=bool(ctx.get("simulation_motion")),
+        )
         run["final"] = final
         session01._write_json(dirs["final"] / "session_final.json", final)
         verifier = final.get("verifier") or {}
@@ -6707,15 +9257,91 @@ def _build_executors(
             "summary": state["final_verification"],
             "artifact_refs": [
                 str(dirs["final"] / "final_verification_result.json"),
-                str(dirs["final"] / "completion_gate_decision.json"),
+                str(
+                    dirs["final"]
+                    / (
+                        "simulation_completion_gate.json"
+                        if ctx.get("simulation_motion") is not None
+                        else "completion_gate_decision.json"
+                    )
+                ),
             ],
         }
 
     def completion_gate(inputs):
         final = run.get("final") or {}
         gate = final.get("gate") or {}
-        composite = session01._composite_completion_decision(final)
         verifier = inputs.get("final_verification") or {}
+        if ctx.get("simulation_motion") is not None:
+            simulated_ok = bool(
+                final.get("final_parking_verified") is True
+                and final.get("simulation_parking_completed") is True
+                and final.get("parking_completed") is False
+                and gate.get("parking_completed") is False
+                and gate.get("production_completion_emitted") is False
+                and final.get("production_completion_emitted") is False
+            )
+            simulation_gate = {
+                "schema": "vln.simulation.completion_gate.v1",
+                "runtime_mode": "simulation_development",
+                "simulation_development": True,
+                "production_evidence_allowed": False,
+                "decision": (
+                    "SIMULATION_PARKING_COMPLETED"
+                    if simulated_ok
+                    else "SIMULATION_NOT_COMPLETED"
+                ),
+                "parking_completed": False,
+                "simulation_parking_completed": simulated_ok,
+                "production_completion_emitted": False,
+                "verifier_decision": verifier.get("decision"),
+                "gate": gate,
+                "simulation_provenance": simulation_provenance(
+                    run_id=args.session_id, session_id=args.session_id
+                ),
+            }
+            state["completion_gate"] = simulation_gate
+            state["simulation_parking_completed"] = simulated_ok
+            state["stage_results"]["COMPLETION"] = {
+                "ok": simulated_ok,
+                "gate": simulation_gate,
+            }
+            gate_path = dirs["final"] / "simulation_completion_gate.json"
+            session01._write_json(gate_path, simulation_gate)
+            if simulated_ok:
+                set_stage(
+                    "SIMULATION_COMPLETED",
+                    status="completed",
+                    completed=[
+                        "GOAL_UNDERSTANDING",
+                        "TARGET_BINDING",
+                        "APPROACH_PLANNING",
+                        "APPROACH",
+                        "TARGET_VERIFICATION",
+                        "ALIGNMENT",
+                        "ENTRY",
+                        "POSE_REFINEMENT",
+                        "FINAL_VERIFICATION",
+                        "SIMULATION_COMPLETION",
+                    ],
+                    request_id=f"{TASK_ID}-stage-simulation-completed",
+                )
+            return {
+                "outcome": "OK",
+                "decision": simulation_gate["decision"],
+                "parking_completed": False,
+                "simulation_parking_completed": simulated_ok,
+                "summary": {
+                    "gate": simulation_gate,
+                    "verifier_decision": verifier.get("decision"),
+                    "note": (
+                        "simulation_development terminal state only; no "
+                        "production PARKING_COMPLETED was issued"
+                    ),
+                },
+                "artifact_refs": [str(gate_path)],
+            }
+        composite = session01._composite_completion_decision(final)
         completed = bool(
             gate.get("parking_completed") is True
             and gate.get("decision") == "PARKING_COMPLETED"
@@ -6897,8 +9523,16 @@ def _build_executors(
         "vln.motion.entry": (enter_bay, "entry"),
         "vln.motion.refinement": (refine_pose, "refinement"),
     }
+    simulation_motion = ctx.get("simulation_motion")
     for skill_id, (stage, name) in motion_stages.items():
-        executors[skill_id] = KernelMotionDelegate(link, stage, stage_name=name)
+        if simulation_motion is not None:
+            executors[skill_id] = SimulationMotionDelegate(
+                stage,
+                stage_name=name,
+                link=ctx.get("link"),
+            )
+        else:
+            executors[skill_id] = KernelMotionDelegate(link, stage, stage_name=name)
     return executors
 
 

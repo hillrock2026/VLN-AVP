@@ -1377,7 +1377,10 @@ def _run_verification_attempts(
     session_id: str,
     state: dict,
     collision_count: int,
+    model_client_factory=None,
 ) -> dict:
+    if model_client_factory is not None and not callable(model_client_factory):
+        raise TypeError("model_client_factory must be callable or None")
     attempts: list[dict] = []
     last_result = None
     prior_observations: list[VerificationObservation] = []
@@ -1520,28 +1523,39 @@ def _run_verification_attempts(
                     prior_views=prior_views,
                     prior_context_revision=entry04.CONTEXT_REVISION,
                 )
-                client = HostPlannerModelClient(
-                    host_client,
-                    session_id=session_id,
-                    context_revision=entry04.CONTEXT_REVISION,
-                    request_id_prefix=(
-                        f"cap08c-verify-a{attempt_index}-o{view_index}"
-                    ),
-                    domain={
-                        "capability": "planner.plan",
-                        "stage": "TARGET_VERIFICATION",
-                        "skill": "vln.parking.autonomous",
-                        "attempt": attempt_index,
-                        "observation_id": observation_id,
-                        "target": binding.bay_id,
-                        "target_kind": "车位",
-                        "route_goal_node_id": binding.slot_node_id,
-                        "frame_id": record["frame_id"],
-                        "image_sha256": record["overlay_image_sha256"],
-                        "view": name,
-                        "parking": _json_clean(_context_payload(state)),
-                    },
-                )
+                client_domain = {
+                    "capability": "planner.plan",
+                    "stage": "TARGET_VERIFICATION",
+                    "skill": "vln.parking.autonomous",
+                    "attempt": attempt_index,
+                    "observation_id": observation_id,
+                    "target": binding.bay_id,
+                    "target_kind": "车位",
+                    "route_goal_node_id": binding.slot_node_id,
+                    "frame_id": record["frame_id"],
+                    "image_sha256": record["overlay_image_sha256"],
+                    "view": name,
+                    "parking": _json_clean(_context_payload(state)),
+                }
+                if model_client_factory is not None:
+                    client = model_client_factory(
+                        session_id=session_id,
+                        context_revision=entry04.CONTEXT_REVISION,
+                        request_id_prefix=(
+                            f"cap08c-verify-a{attempt_index}-o{view_index}"
+                        ),
+                        domain=client_domain,
+                    )
+                else:
+                    client = HostPlannerModelClient(
+                        host_client,
+                        session_id=session_id,
+                        context_revision=entry04.CONTEXT_REVISION,
+                        request_id_prefix=(
+                            f"cap08c-verify-a{attempt_index}-o{view_index}"
+                        ),
+                        domain=client_domain,
+                    )
                 try:
                     model_text = client.generate(
                         record["overlay_image"], prompt

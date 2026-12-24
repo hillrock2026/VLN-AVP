@@ -260,10 +260,20 @@ def _route(start_node: str, goal_node: str):
 
 def test_plan_metadata_carries_terminal_area_to_the_executor(tmp_path):
     target = bay11_alignment_target(task_id=TASK)
+    # The route-constrained bay11 family has no single-phase terminal-feasible
+    # Alignment candidate; metadata still carries the measured terminal area.
     route = _route("w4", BAY11_TURN_NODE_ID)
-    plan = plan_approach_endpoint(
+    route_plan = plan_approach_endpoint(
         task_id=TASK, target=target, route_points=route
     )
+    assert route_plan.selected is None
+    metadata = route_plan.to_metadata()
+    reference = metadata["approach_reference"]
+    assert reference["approach_node_id"] == BAY11_TURN_NODE_ID
+    assert reference["approach_node_xy"] == pytest.approx(list(BAY11_TURN_XY))
+    assert reference["terminal_xy"] == pytest.approx(list(target.reference_xy))
+
+    plan = plan_approach_endpoint(task_id=TASK, target=target)
     assert plan.selected is not None
     metadata = plan.to_metadata()
     reference = metadata["approach_reference"]
@@ -296,68 +306,37 @@ def test_runner_derives_the_route_to_the_target_approach_node(runner):
 
 def test_bay11_endpoint_is_derived_from_route_and_measured_staging_area():
     target = bay11_alignment_target(task_id=TASK)
-    reference = resolve_approach_terminal_reference(target)
     route = _route("w4", BAY11_TURN_NODE_ID)
 
     plan = plan_approach_endpoint(
         task_id=TASK, target=target, route_points=route
     )
-    assert plan.status == ApproachPlanStatus.SELECTED
-    selected = plan.selected
-    assert selected is not None
-    assert selected.endpoint.source == "scene_approach_route_terminal"
-    assert selected.metrics["endpoint_reachable"] is True
-    assert selected.metrics["approach_distance_m"] <= 1.5
-    assert selected.metrics["entry_required_steer_deg"] < 45.0
-    # The node identity stays bay11_turn while the terminal area is staging.
+    # Every route-derived bay11 corrective pose needs more than one Alignment
+    # phase to reach all terminal tolerances; the hard terminal gate refuses
+    # them all instead of selecting an infeasible phase.
+    assert plan.status == ApproachPlanStatus.NO_FEASIBLE_ENDPOINT
+    assert plan.selected is None
+    assert plan.terminal_reference is not None
     assert plan.terminal_reference.approach_node_id == BAY11_TURN_NODE_ID
     assert plan.terminal_reference.approach_node_xy == pytest.approx(BAY11_TURN_XY)
     assert plan.terminal_reference.terminal_xy == pytest.approx(target.reference_xy)
-    assert math.hypot(
-        selected.endpoint.x - BAY11_TURN_XY[0],
-        selected.endpoint.y - BAY11_TURN_XY[1],
-    ) > 1.5
 
 
 def test_bay11_approach_hands_off_to_alignment_and_entry():
     target = bay11_alignment_target(task_id=TASK)
-    reference = resolve_approach_terminal_reference(target)
     route = _route("w4", BAY11_TURN_NODE_ID)
     plan = plan_approach_endpoint(
         task_id=TASK, target=target, route_points=route
     )
-    assert plan.selected is not None
-    selected = plan.selected
-
-    # Alignment can correct from the chosen pose to the measured staging pose.
-    assert selected.alignment_status == "CORRECTIVE_PHASE"
-    assert selected.metrics["entry_required_steer_deg"] < 45.0
-    assert selected.metrics["entry_terminal_footprint_inside_bay"] is True
-
-    from vln.carla.approach_feasibility import predict_alignment
-
-    prediction = predict_alignment(
-        selected.endpoint, target=target, terminal_reference=reference
+    # Route-derived corrective poses are refused by the hard terminal gate;
+    # the planner must fail closed instead of selecting an infeasible phase.
+    assert plan.selected is None
+    assert plan.status == ApproachPlanStatus.NO_FEASIBLE_ENDPOINT
+    assert any(
+        "alignment_refused:refused_terminal" in reason
+        for item in plan.evaluations
+        for reason in item.reasons
     )
-    assert prediction.ok
-    assert prediction.predicted_pose == pytest.approx(
-        (*target.reference_xy, target.reference_heading_rad)
-    )
-    assert abs(prediction.predicted_measurement.lateral_error_m) <= (
-        target.tolerances.lateral_m
-    )
-    assert abs(prediction.predicted_measurement.heading_error_deg) <= (
-        target.tolerances.heading_deg
-    )
-
-    terminal = plan_approach_terminal(
-        route,
-        approach_node_xy=reference.approach_node_xy,
-        approach_node_id=reference.approach_node_id,
-        target=runner_endpoint_target(selected, reference),
-    )
-    assert terminal.approach_area_distance_m <= 1.5
-    assert terminal.approach_terminal_xy == pytest.approx(reference.terminal_xy)
 
 
 def runner_endpoint_target(selected, reference):

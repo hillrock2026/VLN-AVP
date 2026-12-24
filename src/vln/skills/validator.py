@@ -28,6 +28,7 @@ from .contract import (
     types_compatible,
 )
 from .candidate_contract import EntryRouteGeometry, node_parameter_names
+from .entry_candidate_binding import EntryCandidateBinding
 from .evidence_requirement import (
     EvidenceRequirement,
     EvidenceRequirementStatus,
@@ -114,6 +115,12 @@ class IssueCode:
     CANDIDATE_EVIDENCE_MISMATCH = "CANDIDATE_EVIDENCE_MISMATCH"
     CANDIDATE_NOT_EXECUTABLE_BUT_GRAPH_READY = (
         "CANDIDATE_NOT_EXECUTABLE_BUT_GRAPH_READY"
+    )
+    ENTRY_CANDIDATE_BINDING_MISSING = "ENTRY_CANDIDATE_BINDING_MISSING"
+    ENTRY_CANDIDATE_BINDING_INVALID = "ENTRY_CANDIDATE_BINDING_INVALID"
+    ENTRY_CANDIDATE_BINDING_MISMATCH = "ENTRY_CANDIDATE_BINDING_MISMATCH"
+    ENTRY_CANDIDATE_NOT_EXECUTION_READY = (
+        "ENTRY_CANDIDATE_NOT_EXECUTION_READY"
     )
     BRANCH_UNKNOWN_STATE = "BRANCH_UNKNOWN_STATE"
     BRANCH_TARGET_UNKNOWN = "BRANCH_TARGET_UNKNOWN"
@@ -302,6 +309,238 @@ class SkillGraphValidator:
             ]
             return sorted(keys)
         return ["value"]
+
+    def _entry_candidate_binding_issues(
+        self,
+        graph: SkillGraph,
+    ) -> tuple[list[tuple[str, str, Optional[str], str]], dict[str, bool]]:
+        """Independently validate the CAP-45 EntryCandidate -> graph binding."""
+
+        issues: list[tuple[str, str, Optional[str], str]] = []
+        checks: dict[str, bool] = {}
+        planning = self.planning
+        binding = (
+            None if planning is None else planning.entry_candidate_binding
+        )
+        bound_nodes = [
+            node
+            for node in graph.nodes
+            if node.metadata.get("entry_candidate_binding") is not None
+            or node.metadata.get("entry_candidate_binding_id") is not None
+        ]
+        if binding is None:
+            for node in bound_nodes:
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_BINDING_MISSING,
+                        "node carries an Entry candidate binding but the "
+                        "planning evidence has none",
+                        node.node_id,
+                        "error",
+                    )
+                )
+            if bound_nodes:
+                checks["entry_candidate_binding"] = False
+            return issues, checks
+
+        checks["entry_candidate_binding"] = True
+        geometry_issues = binding.geometry_issues()
+        for item in geometry_issues:
+            issues.append(
+                (
+                    IssueCode.ENTRY_CANDIDATE_BINDING_INVALID,
+                    f"Entry candidate binding geometry: {item}",
+                    "enter_bay",
+                    "error",
+                )
+            )
+        runtime = binding.validate_runtime(
+            current_pose=binding.staging_pose,
+            require_execution_ready=True,
+        )
+        for reason in runtime.get("reasons") or ():
+            if reason in geometry_issues:
+                continue
+            if (
+                reason.startswith("entry_candidate_not_")
+                or reason in (
+                    "entry_direction_not_executable",
+                    "obstacle_clearance_unknown",
+                    "terminal_footprint_not_confirmed_inside_bay",
+                    "terminal_boundary_clearance_unknown",
+                )
+            ):
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_NOT_EXECUTION_READY,
+                        f"Entry candidate binding is not execution-ready: {reason}",
+                        "enter_bay",
+                        "error",
+                    )
+                )
+            else:
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_BINDING_INVALID,
+                        f"Entry candidate binding invariant: {reason}",
+                        "enter_bay",
+                        "error",
+                    )
+                )
+        recorded_id = graph.metadata.get("entry_candidate_binding_id")
+        if recorded_id != binding.binding_id:
+            issues.append(
+                (
+                    IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                    f"graph records Entry candidate binding {recorded_id!r}, "
+                    f"planning evidence is {binding.binding_id!r}",
+                    None,
+                    "error",
+                )
+            )
+            checks["entry_candidate_binding"] = False
+        if graph.metadata.get("entry_candidate_id") != binding.candidate_id:
+            issues.append(
+                (
+                    IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                    "graph Entry candidate id does not match the binding",
+                    None,
+                    "error",
+                )
+            )
+            checks["entry_candidate_binding"] = False
+        if (
+            graph.metadata.get("entry_candidate_feasibility_state")
+            != binding.feasibility_state
+        ):
+            issues.append(
+                (
+                    IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                    "graph Entry feasibility state does not match the binding",
+                    None,
+                    "error",
+                )
+            )
+            checks["entry_candidate_binding"] = False
+        if bool(graph.metadata.get("entry_candidate_execution_ready")) != bool(
+            binding.execution_ready
+        ):
+            issues.append(
+                (
+                    IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                    "graph Entry execution_ready does not match the binding",
+                    None,
+                    "error",
+                )
+            )
+            checks["entry_candidate_binding"] = False
+
+        required_nodes = [
+            node
+            for node in graph.nodes
+            if node.node_id in ("enter_bay", "verify_entry", "refine_pose")
+            or node.skill_id == "vln.motion.entry"
+        ]
+        expected_metadata = binding.to_metadata()
+        compare_fields = (
+            "candidate_id",
+            "bay_id",
+            "slot_node_id",
+            "approach_node_id",
+            "directions",
+            "gear_transitions",
+            "execution_supported",
+            "staging_pose",
+            "path_start_pose",
+            "path_start_offset_m",
+            "path_start_heading_error_deg",
+            "target_pose",
+            "target_heading_rad",
+            "terminal_pose",
+            "terminal_tolerances",
+            "stop_conditions",
+            "route_id",
+            "route_hash",
+            "points",
+            "cumulative",
+            "segments",
+            "required_steer_deg",
+            "required_command",
+            "max_curvature_m1",
+            "min_curvature_radius_m",
+            "min_obstacle_clearance_m",
+            "terminal_footprint_inside_bay",
+            "terminal_boundary_clearance_m",
+            "planning_state",
+            "feasibility_state",
+            "execution_ready",
+            "production_feasible",
+        )
+        for node in required_nodes:
+            payload = node.metadata.get("entry_candidate_binding")
+            if payload is None:
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_BINDING_MISSING,
+                        "Entry node carries no entry_candidate_binding metadata",
+                        node.node_id,
+                        "error",
+                    )
+                )
+                checks["entry_candidate_binding"] = False
+                continue
+            try:
+                node_binding = EntryCandidateBinding.from_metadata(payload)
+            except Exception as error:  # noqa: BLE001
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_BINDING_INVALID,
+                        "node entry_candidate_binding is invalid: "
+                        f"{type(error).__name__}: {error}",
+                        node.node_id,
+                        "error",
+                    )
+                )
+                checks["entry_candidate_binding"] = False
+                continue
+            if node_binding.binding_id != binding.binding_id:
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                        f"node binding id {node_binding.binding_id!r} differs "
+                        f"from planning binding {binding.binding_id!r}",
+                        node.node_id,
+                        "error",
+                    )
+                )
+                checks["entry_candidate_binding"] = False
+            for field_name in compare_fields:
+                if payload.get(field_name) != expected_metadata.get(
+                    field_name
+                ):
+                    issues.append(
+                        (
+                            IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                            f"node binding differs at {field_name!r}",
+                            node.node_id,
+                            "error",
+                        )
+                    )
+                    checks["entry_candidate_binding"] = False
+            if (
+                node.metadata.get("entry_candidate_binding_id")
+                != binding.binding_id
+            ):
+                issues.append(
+                    (
+                        IssueCode.ENTRY_CANDIDATE_BINDING_MISMATCH,
+                        "node entry_candidate_binding_id does not match",
+                        node.node_id,
+                        "error",
+                    )
+                )
+                checks["entry_candidate_binding"] = False
+        return issues, checks
 
     def _candidate_contract_issues(
         self,
@@ -1160,6 +1399,12 @@ class SkillGraphValidator:
             for code, message, node_id, severity in candidate_issues:
                 add(code, message, node_id=node_id, severity=severity)
             checks.update(candidate_checks)
+            binding_issues, binding_checks = (
+                self._entry_candidate_binding_issues(graph)
+            )
+            for code, message, node_id, severity in binding_issues:
+                add(code, message, node_id=node_id, severity=severity)
+            checks.update(binding_checks)
 
         # -- 6. failure branches --------------------------------------
         for node in graph.nodes:

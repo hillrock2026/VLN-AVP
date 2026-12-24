@@ -370,6 +370,7 @@ def evaluate_live_candidate_grounding(
     current_frame: Optional[int] = None,
     min_views: int = 2,
     joint_plan: JointParkingPlan,
+    dynamic_obstacle_constraint: Any = None,
     constraints_path: Optional[str] = None,
     runtime_path: Optional[str] = None,
     max_candidates: int = 8,
@@ -412,6 +413,7 @@ def evaluate_live_candidate_grounding(
         identity_observations=identity_observations,
         current_frame=current_frame,
         min_views=min_views,
+        dynamic_obstacle_constraint=dynamic_obstacle_constraint,
         constraints_path=constraints_path,
         runtime_path=runtime_path,
     )
@@ -503,6 +505,7 @@ def evaluate_live_candidate_grounding(
                 identity_observations=identity_observations,
                 current_frame=current_frame,
                 min_views=min_views,
+                dynamic_obstacle_constraint=dynamic_obstacle_constraint,
                 constraints_path=constraints_path,
                 runtime_path=runtime_path,
             )

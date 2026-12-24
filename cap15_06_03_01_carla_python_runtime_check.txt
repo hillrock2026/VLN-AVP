@@ -1,0 +1,23 @@
+=== Python runtime ===
+Python 3.10.12
+Name: setuptools
+Version: 84.2.1
+Summary: Most extensible Python build backend with support for C/C++ extension modules
+Home-page: 
+Author: 
+Author-email: Python Packaging Authority <distutils-sig@python.org>
+License-Expression: MIT
+Location: /home/gaosong/workspace/.venv-carla010/lib/python3.10/site-packages
+Requires: 
+Required-by: 
+=== CARLA PythonAPI candidates ===
+=== CARLA import path configuration ===
+50:    if _path not in sys.path:
+51:        sys.path.insert(0, _path)
+1720:                "PYTHONPATH",
+=== Current import resolution ===
+python: 3.10.12 (main, Aug 15 2025, 14:32:43) [GCC 11.4.0]
+executable: /home/gaosong/workspace/.venv-carla010/bin/python
+carla spec: ModuleSpec(name='carla', loader=<_frozen_importlib_external.ExtensionFileLoader object at 0x711a023903a0>, origin='/home/gaosong/workspace/.venv-carla010/lib/python3.10/site-packages/carla.cpython-310-x86_64-linux-gnu.so')
+sys.path:
+  /home/gaosong/workspace/.venv-carla010/lib/python3.10/site-packages

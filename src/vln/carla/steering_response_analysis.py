@@ -647,6 +647,7 @@ def _experiment_block(
             "present": False,
             "tag_status": "ABSENT",
             "used_in_grouping": False,
+            "step_completion": None,
             "experiment_id": None,
             "step_id": None,
             "schedule_digest": None,
@@ -685,6 +686,21 @@ def _experiment_block(
     if missing or block["tag_status"] != "COMPLETE":
         flags.append("EXPERIMENT_TAG_INCOMPLETE")
     block["missing_tags"] = missing
+    incomplete_ids = provenance.get("incomplete_experiment_step_ids")
+    observed_ids = provenance.get("observed_experiment_step_ids")
+    step_completion: Optional[str] = None
+    if isinstance(incomplete_ids, (list, tuple)):
+        step_id = block.get("step_id")
+        step_completion = (
+            "PARTIAL"
+            if isinstance(step_id, str) and step_id in incomplete_ids
+            else "COMPLETE"
+        )
+    elif isinstance(observed_ids, (list, tuple)):
+        step_id = block.get("step_id")
+        if isinstance(step_id, str) and step_id in observed_ids:
+            step_completion = "COMPLETE"
+    block["step_completion"] = step_completion
     recorded_hash = block["vehicle_configuration_hash"]
     transaction_hash = provenance.get("configuration_hash")
     if (
@@ -1135,6 +1151,13 @@ def _build_sample(
             "transaction_status": provenance.get("status"),
             "received_utc": provenance.get("received_utc"),
             "target_node_id": provenance.get("target_node_id"),
+            "transaction_stop_reason": provenance.get(
+                "transaction_stop_reason"
+            ),
+            "transaction_safety_stop": provenance.get(
+                "transaction_safety_stop"
+            ),
+            "step_completion_source": provenance.get("step_completion_source"),
         },
         "wheel_steer_raw": {
             "evidence_level": wheel_raw.get("evidence_level", "UNKNOWN"),
@@ -1613,6 +1636,45 @@ def analyze_transactions(
         if not isinstance(records, list):
             malformed_transactions += 1
             continue
+        observed_steps: list[str] = []
+        for candidate_record in records:
+            if not isinstance(candidate_record, Mapping):
+                continue
+            candidate_experiment = _mapping(
+                candidate_record.get("experiment")
+            )
+            if candidate_experiment is None:
+                continue
+            candidate_step = candidate_experiment.get("step_id")
+            if (
+                isinstance(candidate_step, str)
+                and candidate_step.strip()
+                and candidate_step not in observed_steps
+            ):
+                observed_steps.append(candidate_step)
+        incomplete_steps: list[str] = []
+        stop_reason = (
+            vehicle.get("stop_reason") if isinstance(vehicle, Mapping) else None
+        )
+        safety_stop = bool(
+            isinstance(vehicle, Mapping)
+            and vehicle.get("safety_stop") is True
+        )
+        if observed_steps and (
+            safety_stop or str(stop_reason or "") != "experiment_complete"
+        ):
+            # The last observed step of a transaction that did not finish the
+            # full schedule may have been interrupted.  Its samples stay in
+            # the analyzed population but must not count as a complete
+            # independent maneuver.
+            incomplete_steps.append(observed_steps[-1])
+        provenance["observed_experiment_step_ids"] = list(observed_steps)
+        provenance["incomplete_experiment_step_ids"] = list(incomplete_steps)
+        provenance["transaction_stop_reason"] = stop_reason
+        provenance["transaction_safety_stop"] = safety_stop
+        provenance["step_completion_source"] = (
+            "transaction_record_sequence_and_stop_reason"
+        )
         transaction_samples: list[dict] = []
         for record_index, record in enumerate(records):
             records_seen += 1

@@ -26,6 +26,7 @@ from vln.parking.alignment import (
     AlignmentMeasurement,
     AlignmentPhase,
     AlignmentTarget,
+    measurement_terminal_violations,
 )
 
 __all__ = [
@@ -282,6 +283,9 @@ def alignment_round_improved(
             or abs(after.longitudinal_error_m) <= tol.longitudinal_m
         ):
             reasons.append("forward_phase_did_not_reduce_longitudinal")
+    # A heading-only improvement is not a completed phase: the observed pose
+    # must also be inside the production terminal tolerances.
+    reasons.extend(measurement_terminal_violations(target, after))
     return (not reasons, tuple(dict.fromkeys(reasons)))
 
 

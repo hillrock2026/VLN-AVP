@@ -30,6 +30,7 @@ from vln.carla.parking_geometry import footprint_polygon_clearance
 from vln.carla.reposition_maneuvers import (
     build_reposition_phases,
     plan_reposition,
+    sample_maneuver,
 )
 from vln.parking.alignment import (
     AlignmentMeasurement,
@@ -373,14 +374,37 @@ def plan_lateral_correction(
             predicted_errors=None,
             searched=best_searches,
         )
+    maneuver_samples = sample_maneuver(selected.maneuver)
+    if len(maneuver_samples) < 2:
+        return LateralCorrectionPlan(
+            status=LATERAL_CORRECTION_INFEASIBLE,
+            reason="lateral_correction_maneuver_not_sampled",
+            reposition_plan=plan,
+            phases=(),
+            goal_pose=goal,
+            predicted_errors=None,
+            searched=best_searches,
+        )
+    terminal_sample = maneuver_samples[-1]
+    terminal_x = float(terminal_sample[1])
+    terminal_y = float(terminal_sample[2])
+    terminal_yaw = float(terminal_sample[3])
     predicted = measure_alignment(
         target,
-        x=goal[0],
-        y=goal[1],
-        yaw_rad=goal[2],
+        x=terminal_x,
+        y=terminal_y,
+        yaw_rad=terminal_yaw,
         speed_mps=0.0,
         stopped=True,
     )
+    structural_error = {
+        "x": round(terminal_x, 6),
+        "y": round(terminal_y, 6),
+        "yaw_deg": round(math.degrees(terminal_yaw), 6),
+        "lateral_error_m": predicted.lateral_error_m,
+        "heading_error_deg": predicted.heading_error_deg,
+        "longitudinal_error_m": predicted.longitudinal_error_m,
+    }
     return LateralCorrectionPlan(
         status=LATERAL_CORRECTION_FEASIBLE,
         reason=None,
@@ -388,9 +412,14 @@ def plan_lateral_correction(
         phases=phases,
         goal_pose=goal,
         predicted_errors={
+            "source": "selected_maneuver_sampled_endpoint",
             "lateral_error_m": predicted.lateral_error_m,
             "heading_error_deg": predicted.heading_error_deg,
             "longitudinal_error_m": predicted.longitudinal_error_m,
+            "structural_maneuver_endpoint_error": structural_error,
+            "expected_tracking_error": None,
+            "expected_execution_error": None,
+            "expected_tracking_error_status": "no_grounded_estimate",
         },
         searched=best_searches,
         tracking_boundary_clearance_m=tracking_clearance,

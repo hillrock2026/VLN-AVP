@@ -182,6 +182,7 @@ def _context(
         )
 
     return {
+        "runtime_mode": "production_execution",
         "run": {
             "session_context": ParameterEvidence(
                 value={"session_id": session_id},

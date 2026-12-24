@@ -15,22 +15,30 @@ def determine_session_close_reason(
     result: dict,
     state: dict,
     run_state: dict,
+    task_state: str | None = None,
 ) -> str:
     """Determine the close_reason for a Kernel session based on final task state.
 
     Classification priority (highest to lowest):
     1. SUCCESS: CompletionGate confirmed parking_completed is True
     2. SAFETY_STOP: Last revision status is safe_stop or blocked
-    3. EXCEPTION: Unexpected Python exception without explicit safety stop
-    4. FAILURE: Generic task failure
+    3. TASK_DEFERRED: task_state is a deferred continuation state — the
+       vehicle was stopped through the normal Kernel path but the task
+       itself is preserved and resumable (R10-IMPLEMENT-01). Callers that
+       do not pass ``task_state`` keep the legacy behavior exactly.
+    4. EXCEPTION: Unexpected Python exception without explicit safety stop
+    5. FAILURE: Generic task failure
 
     Args:
         result: The result dict being built, may contain "error" and "parking_completed"
         state: The parking state dict with "current_stage" and "completion_gate"
         run_state: Mutable execution trace with "revisions", "failure", "_session_closed"
+        task_state: Optional R10 task-continuation state (HARD_STOP /
+            LOCAL_STOP / EVIDENCE_BLOCKED / PLANNING_DEFERRED /
+            RECOVERY_PENDING / TASK_COMPLETED / TASK_ABORTED)
 
     Returns:
-        One of: SUCCESS, SAFETY_STOP, EXCEPTION, FAILURE
+        One of: SUCCESS, SAFETY_STOP, TASK_DEFERRED, EXCEPTION, FAILURE
     """
     revisions = run_state.get("revisions") or []
     last_revision_status = None
@@ -49,6 +57,14 @@ def determine_session_close_reason(
 
     if last_revision_status in ("safe_stop", "blocked"):
         return "SAFETY_STOP"
+
+    if task_state in (
+        "LOCAL_STOP",
+        "EVIDENCE_BLOCKED",
+        "PLANNING_DEFERRED",
+        "RECOVERY_PENDING",
+    ):
+        return "TASK_DEFERRED"
 
     if result.get("error") and not run_state.get("failure"):
         return "EXCEPTION"

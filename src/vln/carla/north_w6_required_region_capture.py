@@ -55,9 +55,22 @@ from vln.carla.north_w6_corridor_geometry import (
 )
 from vln.carla.dynamic_hit_attribution import (
     ATTRIBUTION_EGO_CONFIRMED,
+    ATTRIBUTION_INVALID,
+    ATTRIBUTION_MIXED,
     ATTRIBUTION_NO_OVERLAP,
+    ATTRIBUTION_NON_EGO_CONFIRMED,
+    ATTRIBUTION_UNATTRIBUTED,
+    STATE_AABB_OVERLAP_NO_SEMANTIC_BODY_HIT,
+    STATE_INVALID_PROBE,
+    STATE_MIXED_IDENTITY,
+    STATE_NO_ACTOR_OVERLAP,
+    STATE_SEMANTIC_EGO,
+    STATE_SEMANTIC_NON_EGO,
+    STATE_SEMANTIC_STATIC_BODY,
+    STATE_UNATTRIBUTED_HIT,
     DynamicIdentityEvidence,
     ActorBox,
+    identity_evidence_state,
 )
 from vln.carla.north_w6_required_region import (
     MANIFEST_SCHEMA_VERSION as C01_MANIFEST_SCHEMA_VERSION,
@@ -1420,6 +1433,22 @@ def _obstacles_overlapping_square(
     return found
 
 
+def _dedupe_probe_placements(
+    candidates: Sequence[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    """Drop repeated (through, z) pairs while preserving their first order."""
+
+    seen: set[tuple[float, float]] = set()
+    unique: list[tuple[float, float]] = []
+    for candidate in candidates:
+        key = (round(candidate[0], 9), round(candidate[1], 9))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(candidate)
+    return unique
+
+
 def _safe_probe_placement(
     box: Any,
     objects: Sequence[SceneObject],
@@ -1445,11 +1474,24 @@ def _safe_probe_placement(
     We return the original centre placement unchanged whenever no reachable
     neighbour shares the pair (the common, non-overlapping case, so behaviour
     there is byte-identical), and otherwise search nearby placements -- raise
-    ``z`` over a shorter neighbour, or slide ``through`` past a narrower one --
-    for the first pair that only the target owns. A placement is still a real
-    ``cast_ray`` through the target; it never widens an acceptance rule, it
-    only removes a box-attribution ambiguity. If no unique pair exists the
-    original centre placement is returned unchanged.
+    ``z`` over a shorter neighbour (including just above each reachable
+    neighbour's measured top), slide ``through`` past a narrower one, or do
+    both at once (each blocker-top height crossed with the through offsets,
+    since a height-only ray can still graze the target's own centre line) --
+    for a pair whose ray physics actually identify the target.
+
+    A candidate is accepted only when one (preferred) or both probe directions
+    give a real line of sight to the target with every hit uniquely
+    attributable. A neighbour that shares the pair but lies *behind* the
+    target along the ray cannot make the first hit ambiguous, so it no longer
+    vetoes a placement; an occluded direction cannot veto a direction that
+    cleanly reaches the target either. When only single-direction placements
+    exist, the highest one (over the blockers) wins, breaking ties by distance
+    from both the centre line and the footprint edge. If no such pair exists
+    the original centre placement is returned unchanged, and the caller still
+    records the probe as unresolved. This helper only chooses the measurement
+    ray; it never widens an acceptance rule or turns an unresolved probe into a
+    resolved one without a real ray through the target.
     """
 
     x0, x1 = box.x_span
@@ -1505,22 +1547,266 @@ def _safe_probe_placement(
     if not _shared(t_center, z_center):
         return t_center, z_center
 
+    def _contains(
+        other_box: Any, point: tuple[float, float, float], tolerance: float
+    ) -> bool:
+        return (
+            other_box.x_span[0] - tolerance
+            <= point[0]
+            <= other_box.x_span[1] + tolerance
+            and other_box.y_span[0] - tolerance
+            <= point[1]
+            <= other_box.y_span[1] + tolerance
+            and other_box.z_span[0] - tolerance
+            <= point[2]
+            <= other_box.z_span[1] + tolerance
+        )
+
+    def _entry(
+        other_box: Any,
+        origin: tuple[float, float, float],
+        direction: tuple[float, float, float],
+        length_m: float,
+    ) -> Optional[float]:
+        low = (other_box.x_span[0], other_box.y_span[0], other_box.z_span[0])
+        high = (other_box.x_span[1], other_box.y_span[1], other_box.z_span[1])
+        t_min, t_max = -math.inf, math.inf
+        for index in range(3):
+            if abs(direction[index]) < 1e-12:
+                if origin[index] < low[index] or origin[index] > high[index]:
+                    return None
+                continue
+            first = (low[index] - origin[index]) / direction[index]
+            second = (high[index] - origin[index]) / direction[index]
+            if first > second:
+                first, second = second, first
+            t_min = max(t_min, first)
+            t_max = min(t_max, second)
+        if t_max < max(t_min, 0.0) or t_min > length_m:
+            return None
+        return max(t_min, 0.0)
+
+    def _direction_clean(through_value: float, z_value: float, sign: float) -> bool:
+        """True when this direction really reaches the target uniquely.
+
+        Mirrors the production ray semantics without CARLA: an origin inside a
+        box, an unattributed/ambiguous hit, or no hit inside the target all
+        reject the direction. Only measured box spans are used, so the check
+        is deterministic and works on the lightweight test stubs.
+        """
+
+        if axis == "x":
+            if sign > 0:
+                origin = (thin0 - margin_m, through_value, z_value)
+                endpoint = (thin1 + margin_m, through_value, z_value)
+            else:
+                origin = (thin1 + margin_m, through_value, z_value)
+                endpoint = (thin0 - margin_m, through_value, z_value)
+        else:
+            if sign > 0:
+                origin = (through_value, thin0 - margin_m, z_value)
+                endpoint = (through_value, thin1 + margin_m, z_value)
+            else:
+                origin = (through_value, thin1 + margin_m, z_value)
+                endpoint = (through_value, thin0 - margin_m, z_value)
+        # Only objects whose box shares the fixed (through, z) pair can be hit
+        # or contain the origin; this keeps the per-candidate check bounded.
+        ray_objects = []
+        for other in objects:
+            other_box = other.world_box
+            span = (
+                other_box.y_span if through_dim == "y" else other_box.x_span
+            )
+            if not (
+                span[0] - tol <= through_value <= span[1] + tol
+                and other_box.z_span[0] - tol
+                <= z_value
+                <= other_box.z_span[1] + tol
+            ):
+                continue
+            if _contains(other_box, origin, 0.0):
+                return False
+            ray_objects.append(other)
+        if not ray_objects:
+            return False
+        length_m = math.dist(origin, endpoint)
+        if length_m <= 1e-9:
+            return False
+        direction = tuple(
+            (endpoint[index] - origin[index]) / length_m for index in range(3)
+        )
+        reached_target = False
+        for other in ray_objects:
+            entry = _entry(other.world_box, origin, direction, length_m)
+            if entry is None or entry <= 1e-6:
+                continue
+            point = tuple(
+                origin[index] + direction[index] * entry for index in range(3)
+            )
+            containing = [
+                item
+                for item in ray_objects
+                if _contains(item.world_box, point, 0.01)
+            ]
+            if not containing:
+                return False
+            if len(containing) > 1:
+                volumes = sorted(
+                    (item.world_box.x_span[1] - item.world_box.x_span[0])
+                    * (item.world_box.y_span[1] - item.world_box.y_span[0])
+                    * (item.world_box.z_span[1] - item.world_box.z_span[0])
+                    for item in containing
+                )
+                smallest, second = volumes[0], volumes[1]
+                if smallest <= 1e-12 or not smallest < 0.25 * second:
+                    return False
+            if _contains(box, point, tol):
+                reached_target = True
+        return reached_target
+
     candidates: list[tuple[float, float]] = [(t_center, z_center)]
     # Prefer climbing over a shorter neighbour before sliding sideways, so a
     # tall object keeps its through-coordinate and only its height changes.
     for fraction in (0.10, 0.20, 0.30, 0.40, 0.45, 0.50):
         candidates.append((t_center, min(z0 + fraction * z_span, z_hi)))
+    through_offsets: list[float] = []
     for fraction in (
         0.05, 0.08, 0.10, 0.12, 0.16, 0.20, 0.24, 0.28, 0.32, 0.36, 0.40, 0.44, 0.48,
     ):
-        candidates.append((t0 + fraction * t_span, z_center))
-        candidates.append((t1 - fraction * t_span, z_center))
+        through_offsets.append(t0 + fraction * t_span)
+        through_offsets.append(t1 - fraction * t_span)
+    for through_value in through_offsets:
+        candidates.append((through_value, z_center))
+    # A short neighbour caps the plain fractions at half the target height.
+    # Enumerate just above each reachable neighbour's measured top so a tall
+    # target can be probed over an adjacent barrier instead of falling back to
+    # the occluded centre ray.
+    blocker_tops: set[float] = set()
+    for other in objects:
+        if other.object_id == target_id:
+            continue
+        other_box = other.world_box
+        span = other_box.y_span if through_dim == "y" else other_box.x_span
+        if not (span[0] - tol <= t_center <= span[1] + tol):
+            continue
+        other_thin = other_box.x_span if axis == "x" else other_box.y_span
+        if other_thin[1] < segment_lo or other_thin[0] > segment_hi:
+            continue
+        top = other_box.z_span[1] + tol + 1e-3
+        if z_lo <= top <= z_hi:
+            blocker_tops.add(round(top, 6))
+    ordered_tops = sorted(blocker_tops)
+    candidates.extend((t_center, top) for top in ordered_tops)
+    # A blocker top alone only moves the ray vertically, leaving it on the
+    # target's through centre line where it can still graze a surface
+    # protrusion the environment AABB does not describe. Pair every measured
+    # blocker-top height with the through offsets too, so "over the blocker AND
+    # off the centre line" is an evaluated placement rather than an
+    # unenumerated gap. The two dimensions used to be combined only with the
+    # centre of the other, so this combination never reached the real probe.
+    candidates.extend(
+        (through_value, top)
+        for top in ordered_tops
+        for through_value in through_offsets
+    )
+    candidates = _dedupe_probe_placements(candidates)
+
+    def _quarter_score(through_value: float) -> float:
+        # Distance to the nearer quarter point of the through span, i.e. the
+        # smaller of the distance to the centre line and to the closest
+        # footprint edge; it peaks at the quarter points. A contested centre
+        # line should resolve away from both the centroid (thin protrusions
+        # graze it) and the footprint edge (adjacent geometry clips it).
+        return min(
+            abs(through_value - t_center),
+            through_value - t0,
+            t1 - through_value,
+        )
+
+    both_clean: Optional[tuple[float, float]] = None
+    one_direction: list[tuple[float, float]] = []
     for through_value, z_value in candidates[1:]:
         if not (t0 <= through_value <= t1 and z0 <= z_value <= z1):
             continue
-        if not _shared(through_value, z_value):
-            return through_value, z_value
+        forward = _direction_clean(through_value, z_value, 1.0)
+        backward = _direction_clean(through_value, z_value, -1.0)
+        if forward and backward:
+            if both_clean is None:
+                both_clean = (through_value, z_value)
+            continue
+        if forward or backward:
+            one_direction.append((through_value, z_value))
+    if both_clean is not None:
+        return both_clean
+    if one_direction:
+        # Prefer the highest placement (fully over the blockers), then the one
+        # furthest from both the centre line and the footprint edge.
+        return max(
+            one_direction,
+            key=lambda item: (round(item[1], 6), _quarter_score(item[0])),
+        )
     return t_center, z_center
+
+
+def _hit_on_target_face(box: Any, location: Sequence[float]) -> bool:
+    """True when a hit lies on (within tolerance of) one of the box faces."""
+
+    distances = (
+        abs(location[0] - box.x_span[0]),
+        abs(location[0] - box.x_span[1]),
+        abs(location[1] - box.y_span[0]),
+        abs(location[1] - box.y_span[1]),
+        abs(location[2] - box.z_span[0]),
+        abs(location[2] - box.z_span[1]),
+    )
+    return min(distances) <= TARGETED_BBOX_TOLERANCE_M
+
+
+def _targeted_unresolved(
+    object_id: str,
+    confirmed: bool,
+    probe_records: Sequence[Mapping[str, Any]],
+    *,
+    box: Any = None,
+) -> bool:
+    """Fail-closed target identity from the real targeted probe records.
+
+    A target is resolved only when a real ray hit its own box. An ambiguous
+    hit that does not involve the target (``object_id`` absent from the
+    candidate ids) is evidence about another structure and must not poison
+    this target: that other structure is confirmed or rejected by its own
+    probe. When the caller supplies the measured box, ambiguous hits involving
+    the target are only decisive on the target's own faces; a hit deep inside
+    the envelope is another structure inside a coarse AABB, not the target's
+    surface. Unattributed hits inside the target's box and any probe error
+    still leave the target UNKNOWN.
+    """
+
+    if not confirmed:
+        return True
+    if any(record.get("error") for record in probe_records):
+        return True
+    for record in probe_records:
+        for hit in record.get("hits", ()):
+            if hit.get("attribution") not in (
+                ATTRIBUTION_AMBIGUOUS,
+                ATTRIBUTION_NONE,
+            ):
+                continue
+            if not hit.get("inside_target_bbox"):
+                continue
+            if hit.get("attribution") == ATTRIBUTION_NONE:
+                return True
+            if object_id not in (hit.get("candidate_object_ids") or ()):
+                continue
+            if box is not None:
+                location = hit.get("location_m") or ()
+                if len(location) != 3:
+                    return True
+                if not _hit_on_target_face(box, location):
+                    continue
+            return True
+    return False
 
 
 def _targeted_probe(
@@ -1726,13 +2012,11 @@ def capture_required_region(
             for hit in record["hits"]
         ]
         confirmed = any(record["ray_confirmed"] for record in probe_records)
-        unresolved = (
-            not confirmed
-            or any(
-                hit["attribution"] in (ATTRIBUTION_AMBIGUOUS, ATTRIBUTION_NONE)
-                for hit in hits
-            )
-            or any(record["error"] for record in probe_records)
+        unresolved = _targeted_unresolved(
+            scene_object.object_id,
+            confirmed,
+            probe_records,
+            box=scene_object.world_box,
         )
         targeted_evidence[scene_object.object_id] = {
             "object_id": scene_object.object_id,
@@ -1756,6 +2040,17 @@ def capture_required_region(
         )
         for actor in dynamic_actors
     }
+    dynamic_actor_types: dict[str, str] = {
+        actor.object_id: actor.name for actor in dynamic_actors
+    }
+    identity_evidence_digest: Optional[str] = None
+    identity_frame_provenance: Optional[dict] = None
+    if dynamic_identity_evidence is not None:
+        identity_evidence_digest = dynamic_identity_evidence.evidence_digest()
+        if dynamic_identity_evidence.frame_provenance is not None:
+            identity_frame_provenance = (
+                dynamic_identity_evidence.frame_provenance.to_metadata()
+            )
     processed_cells = (
         len(plan.cells) if max_cells is None else min(max_cells, len(plan.cells))
     )
@@ -1902,12 +2197,11 @@ def capture_required_region(
                         Vec3(cell.x, y_high, z),
                     ),
                 ):
+                    query_id = f"{run_id}_h{axis}_{z:.2f}_{cell.cell_id}"
                     query = cast_ray_query(
                         world,
                         carla_module,
-                        query_id=(
-                            f"{run_id}_h{axis}_{z:.2f}_{cell.cell_id}"
-                        ),
+                        query_id=query_id,
                         purpose="horizontal_cross_section",
                         origin=origin,
                         endpoint=endpoint,
@@ -1920,6 +2214,40 @@ def capture_required_region(
                         _query_record(query, run_id=run_id, cell=cell)
                     )
                     horizontal_query_ids.append(query.query_id)
+                    original_query_id = query.query_id
+                    reverse_retry_query_id = None
+                    # The cross-section span may be extended toward a nearby
+                    # measured object.  If that puts the ray origin inside an
+                    # unrelated static structure, the ray is still the same
+                    # physical measurement in reverse: retry from the far end
+                    # instead of failing the whole cell on an origin artifact.
+                    if query.origin_inside_geometry and query.error is None:
+                        reverse_query_id = f"{query_id}_rev"
+                        reverse_query = cast_ray_query(
+                            world,
+                            carla_module,
+                            query_id=reverse_query_id,
+                            purpose=(
+                                "horizontal_cross_section_reverse_origin_retry"
+                            ),
+                            origin=endpoint,
+                            endpoint=origin,
+                            z_m=z,
+                            floor_z_m=plan.ground_top_m,
+                            timestamp_utc=timestamp_utc,
+                            objects=scene_region,
+                        )
+                        queries.append(
+                            _query_record(
+                                reverse_query, run_id=run_id, cell=cell
+                            )
+                        )
+                        horizontal_query_ids.append(
+                            reverse_query.query_id
+                        )
+                        reverse_retry_query_id = reverse_query.query_id
+                        if not reverse_query.origin_inside_geometry:
+                            query = reverse_query
                     classification = classify_horizontal_query(
                         query,
                         z_m=z,
@@ -1954,6 +2282,10 @@ def capture_required_region(
                     horizontal_records.append(
                         {
                             "query_id": query.query_id,
+                            "original_query_id": original_query_id,
+                            "reverse_origin_retry_query_id": (
+                                reverse_retry_query_id
+                            ),
                             "axis": axis,
                             "height_m": round(z, 6),
                             "classification": classification,
@@ -2179,8 +2511,29 @@ def capture_required_region(
         # not survive: fall through to the *environment* evidence instead. Any
         # real environment body hit / unknown still wins above and below, and a
         # genuine non-ego overlap keeps the conservative dynamic-unknown branch.
+        provenance_invalid = bool(
+            dynamic_identity_evidence is not None
+            and (
+                not dynamic_identity_evidence.valid
+                or (
+                    dynamic_identity_evidence.frame_provenance is not None
+                    and not dynamic_identity_evidence.frame_provenance.valid
+                )
+            )
+        )
         ego_self_only = bool(
-            dynamic_ego_overlap and not dynamic_non_ego_overlap_ids
+            dynamic_ego_overlap
+            and not dynamic_non_ego_overlap_ids
+            and not provenance_invalid
+            and not (
+                dynamic_attribution is not None
+                and dynamic_attribution.classification in (
+                    ATTRIBUTION_INVALID,
+                    ATTRIBUTION_UNATTRIBUTED,
+                    ATTRIBUTION_MIXED,
+                    ATTRIBUTION_NON_EGO_CONFIRMED,
+                )
+            )
         )
         if ego_self_only:
             combine_overlap_ids: Sequence[str] = ()
@@ -2215,6 +2568,103 @@ def capture_required_region(
                 not in (ATTRIBUTION_EGO_CONFIRMED, ATTRIBUTION_NO_OVERLAP)
             )
         )
+        aabb_overlap_confirmed = bool(dynamic_overlap_ids)
+        probe_present = dynamic_identity_evidence is not None
+        attribution_classification = (
+            None
+            if dynamic_attribution is None
+            else dynamic_attribution.classification
+        )
+        evidence_state = identity_evidence_state(
+            attribution_classification,
+            overlap_confirmed=aabb_overlap_confirmed,
+            probe_present=probe_present,
+        )
+        boundary_xy = [
+            [round(x, 6), round(y, 6)]
+            for x, y in cell.boundary(plan.resolution_m)
+        ]
+        dynamic_cell_attribution = {
+            "schema": "vln.carla.dynamic_actor_cell_attribution.v1",
+            "cell_id": cell.cell_id,
+            "ix": int(cell.ix),
+            "iy": int(cell.iy),
+            "center_xy_m": [round(cell.x, 6), round(cell.y, 6)],
+            "boundary_xy_m": boundary_xy,
+            "intersecting_actor_ids": list(dynamic_overlap_ids),
+            "actor_types": {
+                str(actor_id): dynamic_actor_types.get(str(actor_id), "UNKNOWN")
+                for actor_id in dynamic_overlap_ids
+            },
+            "actor_geometry_refs": {
+                str(actor_id): f"actor:{actor_id}"
+                for actor_id in dynamic_overlap_ids
+            },
+            "aabb_overlap": {
+                "status": (
+                    "ACTOR_AABB_OVERLAP_CONFIRMED"
+                    if aabb_overlap_confirmed
+                    else "NO_ACTOR_AABB_OVERLAP"
+                ),
+                "overlap_actor_ids": list(dynamic_overlap_ids),
+                "ego_overlap": bool(dynamic_ego_overlap),
+                "non_ego_overlap_ids": list(dynamic_non_ego_overlap_ids),
+                "note": (
+                    "axis-aligned world box overlap with the cell square is "
+                    "not a measured surface hit"
+                ),
+            },
+            "semantic_hit_attribution": (
+                {
+                    "status": "EVIDENCE_PRESENT",
+                    "classification": attribution_classification,
+                    **dynamic_attribution.to_metadata(),
+                }
+                if dynamic_attribution is not None
+                else {
+                    "status": "NO_USABLE_IDENTITY_EVIDENCE",
+                    "classification": None,
+                }
+            ),
+            "identity_evidence_state": evidence_state,
+            "probe_validity": {
+                "evidence_present": probe_present,
+                "global_valid": (
+                    None
+                    if dynamic_identity_evidence is None
+                    else bool(dynamic_identity_evidence.valid)
+                ),
+                "probe_frame_before": (
+                    None
+                    if dynamic_identity_evidence is None
+                    else int(dynamic_identity_evidence.frame_before)
+                ),
+                "probe_frame_after": (
+                    None
+                    if dynamic_identity_evidence is None
+                    else int(dynamic_identity_evidence.frame_after)
+                ),
+                "frame_provenance": identity_frame_provenance,
+            },
+            "hit_evidence_ref": {
+                "evidence_digest": identity_evidence_digest,
+                "hit_indices": (
+                    []
+                    if dynamic_attribution is None
+                    else list(dynamic_attribution.hit_indices)
+                ),
+            },
+            "status_before_dynamic_attribution": base_status,
+            "cause_before_dynamic_attribution": base_cause,
+            "final_occupancy_status": final_status,
+            "final_cause": final_cause,
+            "original_unknown_cause": (
+                base_cause
+                if base_status == CLASS_UNKNOWN
+                else (final_cause if final_status == CLASS_UNKNOWN else None)
+            ),
+            "unknown_preserved": True,
+        }
         cell_records.append(
             {
                 **cell.to_metadata(),
@@ -2273,6 +2723,7 @@ def capture_required_region(
                     if dynamic_attribution is None
                     else dynamic_attribution.to_metadata()
                 ),
+                "dynamic_cell_attribution": dynamic_cell_attribution,
                 "duplicate_probe": duplicate_record,
                 "unresolved_attribution": unresolved_attribution,
                 "raw_query_ids": cell_query_ids + sorted(set(targeted_query_ids)),
@@ -2379,6 +2830,8 @@ def capture_required_region(
                 if dynamic_identity_evidence is None
                 else dynamic_identity_evidence.to_metadata()
             ),
+            "dynamic_identity_evidence_digest": identity_evidence_digest,
+            "dynamic_identity_frame_provenance": identity_frame_provenance,
         },
     )
 
@@ -2414,14 +2867,38 @@ def summarize_capture(result: CaptureResult, plan: CapturePlan) -> dict:
         1 for cell in processed if cell.get("dynamic_actor_overlap_ids")
     )
     dynamic_attribution_counts: dict[str, int] = {}
+    identity_evidence_state_counts: dict[str, int] = {}
     for cell in processed:
         attribution = cell.get("dynamic_hit_attribution")
-        if not isinstance(attribution, dict):
-            continue
-        key = str(attribution.get("classification"))
-        dynamic_attribution_counts[key] = (
-            dynamic_attribution_counts.get(key, 0) + 1
+        record = cell.get("dynamic_cell_attribution")
+        if isinstance(attribution, dict):
+            key = str(attribution.get("classification"))
+            dynamic_attribution_counts[key] = (
+                dynamic_attribution_counts.get(key, 0) + 1
+            )
+        if isinstance(record, dict):
+            state = str(record.get("identity_evidence_state"))
+            identity_evidence_state_counts[state] = (
+                identity_evidence_state_counts.get(state, 0) + 1
+            )
+    semantic_hit_attributed_cells = sum(
+        identity_evidence_state_counts.get(state, 0)
+        for state in (
+            STATE_SEMANTIC_EGO,
+            STATE_SEMANTIC_NON_EGO,
+            STATE_SEMANTIC_STATIC_BODY,
+            STATE_MIXED_IDENTITY,
         )
+    )
+    aabb_overlap_confirmed_cells = sum(
+        1
+        for cell in processed
+        if isinstance(cell.get("dynamic_cell_attribution"), dict)
+        and cell["dynamic_cell_attribution"].get("aabb_overlap", {}).get(
+            "status"
+        )
+        == "ACTOR_AABB_OVERLAP_CONFIRMED"
+    )
     ground_invalid = sum(
         1
         for cell in processed
@@ -2484,9 +2961,19 @@ def summarize_capture(result: CaptureResult, plan: CapturePlan) -> dict:
         "unresolved_attribution_cell_count": unresolved,
         "duplicate_probe_conflict_cell_count": duplicate_conflicts,
         "dynamic_actor_overlap_cell_count": dynamic_overlap,
+        "dynamic_aabb_overlap_confirmed_cell_count": (
+            aabb_overlap_confirmed_cells
+        ),
+        "dynamic_semantic_hit_attributed_cell_count": (
+            semantic_hit_attributed_cells
+        ),
+        "identity_evidence_state_counts": dict(
+            sorted(identity_evidence_state_counts.items())
+        ),
         "dynamic_hit_attribution_counts": dict(
             sorted(dynamic_attribution_counts.items())
         ),
+        "unknown_preserved": True,
         "ground_evidence_invalid_cell_count": ground_invalid,
         "environment_object_count": len(result.environment_objects),
         "dynamic_actor_count": len(result.dynamic_actors),

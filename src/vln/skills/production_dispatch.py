@@ -37,6 +37,7 @@ from .requirement_composition import (
 )
 from .session_runtime import NodeState
 from .validator import SkillGraphValidator, ValidationResult
+from vln.runtime_mode import production_dispatch_decision
 
 __all__ = [
     "PreDispatchCheck",
@@ -630,6 +631,20 @@ def dispatch_instantiated_graph(
         raise TypeError("registry must be a SkillRegistry")
     if not isinstance(context, Mapping):
         raise TypeError("context must be a mapping")
+
+    mode_refusal = production_dispatch_decision(context)
+    if mode_refusal is not None:
+        return ProductionDispatchDecision(
+            accepted=False,
+            reasons=(mode_refusal,),
+            checks=(
+                PreDispatchCheck(
+                    name="runtime_mode",
+                    ok=False,
+                    reasons=(mode_refusal,),
+                ),
+            ),
+        )
 
     checks: list[PreDispatchCheck] = []
 

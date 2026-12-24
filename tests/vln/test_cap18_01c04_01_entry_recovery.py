@@ -24,6 +24,7 @@ from vln.carla.entry_maneuver_extension import sample_primitives_points
 from vln.carla.entry_maneuvers import (
     ENTRY_SELECTION_INFEASIBLE,
     ENTRY_SELECTION_SELECTED,
+    ENTRY_SELECTION_UNKNOWN,
     ENTRY_RECOVERY_SCHEMA,
     RECOVERY_COMMAND_CLAMP,
     RECOVERY_EXHAUSTED,
@@ -235,10 +236,15 @@ def test_archived_command_and_steer_rejection_drive_recovery_and_stay_blocked():
     # recovery research, but this run is never live-eligible.
     selection = _select_archive(recover=True, live=False)
 
-    assert selection.status == ENTRY_SELECTION_INFEASIBLE
+    assert selection.status == ENTRY_SELECTION_UNKNOWN
     assert selection.selected is None
     assert selection.execution_ready is False
     assert "entry_recovery_no_execution_ready_candidate" in selection.reasons
+    assert any(
+        row["candidate_id"] == "ARC_ADAPTIVE_SOLVED_R4.078"
+        and row["state"] == "UNKNOWN"
+        for row in selection.candidate_states
+    )
 
     recovery = selection.recovery
     assert recovery is not None
@@ -311,7 +317,8 @@ def test_archived_command_and_steer_rejection_drive_recovery_and_stay_blocked():
 def test_recovery_is_deterministic_for_the_historical_evidence():
     first = _select_archive(recover=True, live=False)
     second = _select_archive(recover=True, live=False)
-    assert first.status == second.status == ENTRY_SELECTION_INFEASIBLE
+    assert first.status == second.status == ENTRY_SELECTION_UNKNOWN
+    assert first.candidate_states == second.candidate_states
     assert first.recovery["candidate_ids"] == second.recovery["candidate_ids"]
     assert (
         first.recovery["rejection_evidence"]

@@ -310,6 +310,48 @@ class Session:
         hit = self.ray(carla.Location(x, y, z), carla.Location(x, y, z - 2.2))
         return None if hit is None else round(hit.z, 3)
 
+    def floor_hit(self, x, y, z=7.0):
+        """Vertical floor probe retaining the CARLA LabelledPoint label.
+
+        CARLA 0.10 ``world.cast_ray`` returns ``LabelledPoint`` values with only
+        ``location`` and ``label`` (no actor id or surface normal), so those
+        two diagnostic fields stay ``None``.
+        """
+        hit = self.ray_hit(carla.Location(x, y, z), carla.Location(x, y, z - 2.2))
+        if hit is None:
+            return None
+        location = getattr(hit, "location", None)
+        if location is None:
+            return None
+        label = getattr(hit, "label", None)
+        label_name = None
+        label_id = None
+        if label is not None:
+            text = str(getattr(label, "name", label))
+            label_name = text.split(".")[-1]
+            try:
+                label_id = int(label)
+            except (TypeError, ValueError, OverflowError):
+                label_id = None
+        return {
+            "hit_position": [
+                float(location.x),
+                float(location.y),
+                float(location.z),
+            ],
+            "location": {
+                "x": float(location.x),
+                "y": float(location.y),
+                "z": float(location.z),
+            },
+            "label": label,
+            "label_name": label_name,
+            "label_id": label_id,
+            "hit_actor_id": None,
+            "hit_actor_type": label_name,
+            "hit_normal": None,
+        }
+
     def spawn_chase_camera(self, vehicle):
         camera = self.world.spawn_actor(
             self.cam_bp,

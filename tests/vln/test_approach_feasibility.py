@@ -156,10 +156,10 @@ def test_historical_corrective_poses_are_rejected_at_the_endpoint_itself(pose):
     )
 
     assert not evaluation.ok
+    # The endpoint itself is not Entry-feasible; Alignment can plan the
+    # validated multi-phase correction but that cannot substitute the gate.
     assert evaluation.alignment_status == "CORRECTIVE_PHASE"
-    # The predicted post-Alignment pose is feasible ...
     assert evaluation.metrics["entry_required_steer_deg"] == pytest.approx(40.121)
-    # ... but the endpoint itself is not, so the candidate is rejected.
     assert evaluation.metrics["endpoint_entry_required_steer_deg"] > 45.0
     assert evaluation.metrics["endpoint_entry_audit_ok"] is False
     assert any(

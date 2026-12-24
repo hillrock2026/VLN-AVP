@@ -23,6 +23,7 @@ import atexit
 import json
 import math
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -31,7 +32,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from pathlib import Path
-from typing import Optional, Sequence, cast
+from typing import Mapping, Optional, Sequence, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -51,12 +52,16 @@ import carla_parking_nav as nav01b  # noqa: E402
 import carla_vln_bind_target as binder  # noqa: E402
 import carla_vln_navigate as nav01e  # noqa: E402
 from vln.carla import steering_response_analysis  # noqa: E402
+from vln.carla import calibration_start_pose as cal_start  # noqa: E402
+from vln.carla import steering_calibration as steering_cal  # noqa: E402
 from vln.carla.entry_maneuvers import (  # noqa: E402
     qualify_production_entry_route,
 )
 from vln.carla.entry_reachability import (  # noqa: E402
     DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+    EVIDENCE_MODE_LIVE,
     closed_loop_evidence_from_analysis,
+    evaluate_steering_evidence_validity,
 )
 from vln.carla.entry_scene import ENTRY_ROUTE_SELECTORS  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
@@ -107,6 +112,21 @@ from vln.carla.approach_endpoint_execution import (  # noqa: E402
     terminal_pose_reached,
 )
 from vln.carla.parking_scenarios import ParkingScenario  # noqa: E402
+from vln.skills.task_continuation import (  # noqa: E402
+    TaskContinuationController,
+    TaskContinuationState,
+    TaskDeferredError,
+    TaskRecoveryBudget,
+    extract_safety_facts,
+)
+from vln.skills.task_run_state import (  # noqa: E402
+    TaskRunStateError,
+    append_state_transition,
+    build_task_run_state,
+    load_task_run_state,
+    resume_eligibility,
+    save_task_run_state,
+)
 from vln.carla.target_approach import approach_node_for_slot  # noqa: E402
 from vln.carla.target_staging import (  # noqa: E402
     StagingEndpointError,
@@ -128,7 +148,8 @@ from vln.carla.route_arbitration import (  # noqa: E402
 )
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
 from vln.carla.authorization import (  # noqa: E402
-    load_authorization_config_from_env,
+    authorization_config_environment,
+    resolve_local_authorization_config,
 )
 from vln.carla.experiment_integration import (  # noqa: E402
     ExperimentIntegrationError,
@@ -136,6 +157,11 @@ from vln.carla.experiment_integration import (  # noqa: E402
     validate_experiment_lifecycle,
 )
 from vln.carla.steering_experiment import load_spec  # noqa: E402
+from vln.carla.operator_abort import (  # noqa: E402
+    OperatorAbortChannel,
+    OperatorInputListener,
+    read_operator_abort,
+)
 from vln.client import HostClient  # noqa: E402
 from vln.memory import (  # noqa: E402
     AgentKernelMemoryClient,
@@ -149,7 +175,11 @@ from vln.nav.binding_recovery import (  # noqa: E402
     assessment_diagnostics,
     build_recovery_binding,
 )
-from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+from vln.nav.binding_runtime import (  # noqa: E402
+    BindingRuntimeError,
+    load_binding_artifact_document,
+    validate_prebound_binding,
+)
 from vln.nav.parking_request import ParkingInstruction  # noqa: E402
 from vln.nav.target_binding import (  # noqa: E402
     CandidateObservation,
@@ -161,6 +191,14 @@ from vln.observability.trace import (  # noqa: E402
     span,
 )
 from vln.session_closure import close_kernel_session, determine_session_close_reason  # noqa: E402
+from vln.runtime_mode import (  # noqa: E402
+    DeploymentAuthorizationRequired,
+    RunMode,
+    RunModeError,
+    require_production_authorization,
+    runtime_policy_for_mode,
+    verify_signer_capable_host,
+)
 from vln.parking.autonomous import (  # noqa: E402
     authorize_entry,
     approach_state_from_result,
@@ -202,10 +240,15 @@ from vln.vlm.host_planner_client import (  # noqa: E402
 from vln.vlm.server_client import ZDTaichuServerBackend  # noqa: E402
 
 TASK_ID = "cap08c-02"
+
+# R10-IMPLEMENT-01: bounded task-level recovery budget shared across
+# resumes. Exceeding it keeps the deferred state for external handling;
+# it never fabricates completion and never triggers vehicle motion.
+TASK_RECOVERY_MAX_CYCLES = 3
 INSTRUCTION = "请将车辆停入左侧靠近出口的空闲车位"
 OUTPUT = REPO_ROOT / "docs/evidence/vln-avp-cap-08c-02"
 KERNEL_HOST = Path(
-    "/home/gaosong/workspace/Agentic_Program/m1-cap08b02-build/kernel_host"
+    "/home/gaosong/workspace/Agentic_Program/cap18-03-08-43-r3a-build/kernel_host"
 )
 GEOMETRY_PROBE = REPO_ROOT / "docs/evidence/carla-07a/geometry_probe.json"
 BINDING_SPAWN = (-5.1, -9.9, 6.7, -75.0)
@@ -314,6 +357,99 @@ def _utc_now() -> str:
 
 class _StopAfterVerification(Exception):
     """Internal control flow: verification passed; do not run later stages."""
+
+
+class _StopAfterCalibration(Exception):
+    """Internal control flow: verified CALIBRATION_COMPLETE terminal."""
+
+
+class _StopAfterAlignment(Exception):
+    """Internal control flow: Alignment completed; stop before Entry."""
+
+
+# R10-IMPLEMENT-01: restaging record failure_class -> task failure class.
+_RESTAGING_FAILURE_CLASS_MAP = {
+    "STAGING": "LOCAL_MOTION",
+    "ALIGNMENT": "LOCAL_MOTION",
+    "EVIDENCE": "EVIDENCE",
+    "REOBSERVATION": "EVIDENCE",
+    "ENTRY_PLANNING": "PLANNING",
+    "AUTHORIZATION": "AUTHORIZATION",
+}
+
+
+def _extract_failed_candidates(*payloads) -> list[dict]:
+    """Collect failed planner candidate records from stage payloads.
+
+    Recognizes ``plan_candidates`` / ``candidates`` keys anywhere in the
+    (possibly nested) payload so the task-level candidate ledger records
+    the candidates that actually failed, with their rejection reasons.
+    Purely defensive: returns whatever structured candidate records exist.
+    """
+    collected: list[dict] = []
+    seen: set[int] = set()
+
+    def _walk(node) -> None:
+        if isinstance(node, dict):
+            for key in ("plan_candidates", "candidates"):
+                value = node.get(key)
+                if isinstance(value, list):
+                    for item in value:
+                        if not isinstance(item, dict) or id(item) in seen:
+                            continue
+                        if (
+                            item.get("candidate_id")
+                            or item.get("id")
+                            or item.get("joint_candidate_id")
+                        ):
+                            seen.add(id(item))
+                            collected.append(item)
+            for value in node.values():
+                if isinstance(value, (dict, list)):
+                    _walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    for payload in payloads:
+        _walk(payload)
+    return collected[:16]
+
+
+def _entry_failure_stage_payloads(
+    entry_restaging,
+    run_state_entry,
+    entry_result,
+    *,
+    entry_executed: bool,
+) -> tuple:
+    """Stage payloads for the Entry-failure task-continuation boundary.
+
+    R10-IMPLEMENT-03: the ORIGINAL ``result["entry_result"]`` is passed as
+    an independent safety-classification payload. The restaging record's
+    ``source_entry`` whitelist and ``run_state["entry"]`` are kept for
+    their own consumers, but safety classification must not depend on
+    either: the original Entry result carries ``rounds[].kernel`` (real
+    Kernel request/execution failures) and ``final_verification`` (the
+    verifier verdict) that no whitelist reproduces.
+
+    Fail-closed guard: when the Entry stage already executed and failed,
+    a missing original result means its safety facts cannot be classified
+    — that is an explicit internal-integrity error, never a silent
+    fallback into a recoverable class.
+    """
+    if entry_executed and entry_result is None:
+        raise ValueError(
+            "entry safety payload missing: the Entry stage executed and "
+            "failed but its original result is unavailable; safety "
+            "classification cannot proceed (fail-closed)"
+        )
+    payloads = [entry_restaging]
+    if run_state_entry:
+        payloads.append(run_state_entry)
+    if entry_result is not None:
+        payloads.append(entry_result)
+    return tuple(payloads)
 
 
 def _close_kernel_session(
@@ -1512,6 +1648,9 @@ def _build_restaged_entry_evidence(
     paths: Sequence[Path],
     out_path: Path,
     source_episode_id: str,
+    calibration_experiment_id: str | None = None,
+    require_calibration_only: bool = False,
+    session_id: str | None = None,
 ) -> tuple[object, dict]:
     """Fresh, phase-qualified Entry evidence after a real restage."""
 
@@ -1523,6 +1662,57 @@ def _build_restaged_entry_evidence(
             "inputs": [str(path) for path in paths],
         }
     try:
+        if require_calibration_only:
+            if (
+                not isinstance(calibration_experiment_id, str)
+                or not calibration_experiment_id.strip()
+            ):
+                return None, {
+                    "source": "unavailable",
+                    "error": "calibration_experiment_id_missing",
+                    "inputs": [str(path) for path in paths],
+                    "merged": str(merged),
+                }
+            loaded = steering_response_analysis.load_transactions([merged])
+            evidence, meta = steering_cal.evidence_from_transactions(
+                loaded["transactions"],
+                vehicle_id=ego.type_id,
+                map_name=session.world.get_map().name,
+                source_episode_id=source_episode_id,
+                source_telemetry_ref=str(merged),
+                session_id=session_id or getattr(align03, "SESSION_ID", None),
+                calibration_experiment_ids=[calibration_experiment_id],
+                calibration_only=True,
+                now_utc=datetime.now(timezone.utc),
+                source_files=[str(merged)],
+            )
+            if evidence is not None:
+                validity = evaluate_steering_evidence_validity(
+                    evidence,
+                    mode=EVIDENCE_MODE_LIVE,
+                    expectation=align03._entry_expectation(session, ego),
+                )
+                meta["validity"] = validity.to_metadata()
+                if not getattr(validity, "live_eligible", False):
+                    meta.update(
+                        {
+                            "source": "unavailable",
+                            "error": "calibration_evidence_not_live_eligible:"
+                            + ",".join(
+                                getattr(validity, "reasons", ()) or ()
+                            ),
+                        }
+                    )
+                    meta["inputs"] = [str(path) for path in paths]
+                    meta["merged"] = str(merged)
+                    return None, meta
+                meta["source"] = "restaging_merged_transactions"
+            else:
+                meta["source"] = "unavailable"
+            meta["inputs"] = [str(path) for path in paths]
+            meta["merged"] = str(merged)
+            meta["population_scope"] = meta.get("population_scope")
+            return evidence, meta
         report = steering_response_analysis.analyze_paths([merged])
         evidence = closed_loop_evidence_from_analysis(
             report,
@@ -1556,6 +1746,63 @@ def _build_restaged_entry_evidence(
         }
 
 
+def _entry_restaging_authorization_from_metadata(
+    authorization_metadata,
+    target,
+    *,
+    host_session_id,
+):
+    """Convert and validate alignment authorization metadata for restaging.
+
+    The production alignment result stores authorization as JSON. Restaging
+    must not carry a raw dict/None into the recovery authorization gate.
+    """
+
+    if type(host_session_id) is not str or not host_session_id.strip():
+        raise ValueError("entry restaging host session id is missing")
+    authorization = align03.alignment_authorization_from_metadata(
+        authorization_metadata
+    )
+    if not isinstance(authorization, align03.AlignmentAuthorization):
+        raise ValueError(
+            "alignment authorization conversion did not return an "
+            "AlignmentAuthorization"
+        )
+    identity = {
+        "task_id": ENTRY_RESTAGING_TASK_ID,
+        "target_id": getattr(target, "target_id", None),
+        "bay_id": getattr(target, "bay_id", None),
+        "slot_node_id": getattr(target, "slot_node_id", None),
+        "approach_node_id": getattr(target, "approach_node_id", None),
+    }
+    if any(
+        type(value) is not str or not value.strip()
+        for value in identity.values()
+    ):
+        raise ValueError("entry restaging target identity is incomplete")
+    target_definition = getattr(authorization, "target_definition", None)
+    if not isinstance(target_definition, Mapping):
+        raise ValueError("alignment authorization has no target_definition")
+    for key, expected in identity.items():
+        if target_definition.get(key) != expected:
+            raise ValueError(
+                "alignment authorization target identity mismatch: " + key
+            )
+    try:
+        active = authorization.is_active(**identity)
+    except Exception as error:  # noqa: BLE001 - fail closed
+        raise ValueError(
+            "alignment authorization status unavailable: "
+            f"{type(error).__name__}: {error}"
+        ) from error
+    if active is not True:
+        raise ValueError(
+            "alignment authorization is not active for the current "
+            "restaging task/target"
+        )
+    return authorization
+
+
 def _run_entry_restaging(
     *,
     session,
@@ -1577,6 +1824,9 @@ def _run_entry_restaging(
     args,
     kernel_host,
     after_entry,
+    operator_abort=None,
+    calibration_experiment_id: str | None = None,
+    require_calibration_only: bool = False,
 ) -> dict:
     """Production Entry restaging: staging discovery -> Kernel reposition ->
     fresh reobservation -> relocated Alignment completion -> Entry retry.
@@ -1595,6 +1845,28 @@ def _run_entry_restaging(
         "stages": [],
         "entry_motion": False,
     }
+    # R10-IMPLEMENT-02-R1 (S1-A): carry the source Entry safety facts into
+    # the restaging record BEFORE any early return, so a collided /
+    # kernel-denied Entry keeps its hard-safety semantics even when the
+    # restaging lifecycle classifies the refusal as ENTRY_PLANNING. The
+    # task-continuation boundary extracts these facts and forces HARD_STOP.
+    record["source_entry"] = {
+        key: entry_result.get(key)
+        for key in (
+            "status",
+            "decision",
+            "entry_completed",
+            "kernel_executions",
+            "collision_events",
+            "collision_count",
+            "collision_event_count",
+            "safety_failures",
+            "safety_stop",
+            "stop_reason",
+            "operator_abort",
+        )
+        if entry_result.get(key) is not None
+    }
     eligible, ineligible_reason, ineligible_class = restaging_eligibility(
         entry_result
     )
@@ -1603,6 +1875,35 @@ def _run_entry_restaging(
             reason=ineligible_reason, failure_class=ineligible_class
         )
         return record
+    record["stages"].append("AUTHORIZATION_VALIDATION")
+    try:
+        authorization = _entry_restaging_authorization_from_metadata(
+            authorization_metadata,
+            target,
+            host_session_id=host_session_id,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        record.update(
+            status="SAFE_STOP",
+            reason=(
+                "entry_restaging_authorization_invalid:"
+                f"{type(error).__name__}:{error}"
+            ),
+            failure_class="AUTHORIZATION",
+        )
+        return record
+    record["authorization"] = {
+        "object_type": type(authorization).__name__,
+        "authorization_id": authorization.authorization_id,
+        "task_id": authorization.task_id,
+        "target_id": authorization.target_id,
+        "bay_id": authorization.bay_id,
+        "slot_node_id": authorization.slot_node_id,
+        "approach_node_id": authorization.approach_node_id,
+        "decision": authorization.decision,
+        "expires_at": authorization.expires_at,
+        "revoked": bool(authorization.revoked),
+    }
     suggestion = entry_result["entry_staging_suggestion"]
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1668,7 +1969,7 @@ def _run_entry_restaging(
             ego=ego,
             target=target,
             binding=binding,
-            authorization=authorization_metadata,
+            authorization=authorization,
             out_dir=out_dir,
             measurement=measurement,
             state=current_state,
@@ -1690,7 +1991,71 @@ def _run_entry_restaging(
             require_tracking_preview=True,
             max_poses=ENTRY_STAGING_SEARCH_MAX_POSES,
             max_reachable_maneuvers=0,
+            operator_abort=operator_abort,
         )
+        restaging_calibration_record = (
+            recovery.get("record") or {}
+        ).get("steering_calibration")
+        if isinstance(restaging_calibration_record, Mapping) and (
+            restaging_calibration_record
+        ):
+            execution = restaging_calibration_record.get("execution")
+            if (
+                restaging_calibration_record.get("calibration_executed") is True
+                or (
+                    isinstance(execution, Mapping)
+                    and execution.get("ok") is True
+                )
+            ):
+                require_calibration_only = True
+                calibration_experiment_id = (
+                    restaging_calibration_record.get("experiment_id")
+                    or calibration_experiment_id
+                )
+        # Restaging phases spend Agent-Kernel permits and advance the Session
+        # Context revision. Reobservation and the Entry retry must send the
+        # Host's current revision, not the pre-restaging value.
+        sync_request_id = f"{TASK_ID}-entry-restaging-session-get"
+        sync_response = None
+        if host_client is not None:
+            try:
+                sync_response = _session_get(
+                    host_client, host_session_id, sync_request_id
+                )
+            except Exception as error:  # noqa: BLE001 - fail closed
+                sync_response = {
+                    "accepted": False,
+                    "error": f"{type(error).__name__}: {error}",
+                }
+        if (
+            isinstance(sync_response, Mapping)
+            and sync_response.get("accepted") is True
+            and sync_response.get("observation_status") == "success"
+            and isinstance(sync_response.get("context_revision"), int)
+        ):
+            align03.CONTEXT_REVISION = entry04.CONTEXT_REVISION
+            record["post_restaging_context_revision"] = {
+                "context_revision": entry04.CONTEXT_REVISION,
+                "request_id": sync_request_id,
+            }
+        elif recovery.get("ok"):
+            detail = (
+                "host_client_unavailable"
+                if host_client is None
+                else str(
+                    (sync_response or {}).get("error")
+                    or "session.get did not return a context revision"
+                )
+            )
+            record.update(
+                status="SAFE_STOP",
+                reason=(
+                    "entry_restaging_session_revision_sync_failed:"
+                    f"{detail}"
+                ),
+                failure_class="EXECUTION",
+            )
+            return record
         recovery_record = recovery.get("record") or {}
         session01._write_json(out_dir / "recovery.json", recovery_record)
         record["recovery"] = {
@@ -1857,6 +2222,9 @@ def _run_entry_restaging(
             paths=[alignment_snapshot, live_snapshot],
             out_path=entry_evidence_path,
             source_episode_id=str(out_dir.parent.name),
+            calibration_experiment_id=calibration_experiment_id,
+            require_calibration_only=require_calibration_only,
+            session_id=host_session_id,
         )
         record["final_entry_evidence"] = gate_evidence_meta
         measured_pose = (
@@ -2544,6 +2912,7 @@ def _run_path_acquisition(
     acquisition,
     out_dir: Path,
     state,
+    operator_abort=None,
 ) -> dict:
     """Execute (and re-plan) the acquisition leg through Agent-Kernel.
 
@@ -2666,6 +3035,7 @@ def _run_path_acquisition(
             terminal_heading_tolerance_deg=(
                 APPROACH_TERMINAL_HEADING_TOLERANCE_DEG
             ),
+            operator_abort=operator_abort,
         )
         entry04.CONTEXT_REVISION = align03.CONTEXT_REVISION
         rounds.append(run)
@@ -2867,7 +3237,13 @@ def _run_approach(
     mid_obstacle_blueprint: str = "static.prop.trafficcone01",
     mid_obstacle_z: float = 5.8,
     mid_obstacle_yaw_offset_deg: float = 90.0,
+    simulation_motion=None,
 ) -> dict:
+    from vln.simulation_motion import is_simulation_motion_client
+
+    simulation_stage = simulation_motion is not None or is_simulation_motion_client(
+        host_client
+    )
     argv = [
         "--scenario", "carpark_parking",
         "--host", "127.0.0.1",
@@ -2885,8 +3261,6 @@ def _run_approach(
         "--instruction", _approach_instruction_text(instruction),
         "--targets", "B1",
         "--output-dir", str(out_dir),
-        "--kernel-host", str(KERNEL_HOST),
-        "--host-planner",
         "--session-id", session_id,
         "--recover-after-safety-stop",
         "--max-recovery-attempts", "1",
@@ -2894,6 +3268,18 @@ def _run_approach(
         "--timeout", "240",
         "--approach-continuation", approach_continuation,
     ]
+    if simulation_stage:
+        argv.append("--simulation-motion")
+    else:
+        argv.append("--kernel-host")
+        argv.append(str(KERNEL_HOST))
+        argv.append("--host-planner")
+        argv.extend(
+            [
+                "--kernel-exec-timeout-ms",
+                "180000",
+            ]
+        )
     argv.extend(
         mid_obstacle_argv(
             round_index=mid_obstacle_round,
@@ -2949,6 +3335,11 @@ def _run_approach(
         "keep_runtime": True,
         "host_session_id": session_id,
         "host_context_revision": entry04.CONTEXT_REVISION,
+        **(
+            {"simulation_motion": simulation_motion}
+            if simulation_motion is not None
+            else {}
+        ),
     }
     code = nav01e.main(argv, runtime=runtime)
     result_path = out_dir / "result.json"
@@ -3002,6 +3393,67 @@ def _joint_alignment_policy(joint_plan) -> dict | None:
     }
 
 
+def _verify_calibration_terminal(
+    result: Mapping,
+    out_dir: Path,
+) -> tuple[bool, list[str]]:
+    """Independently verify every persisted CALIBRATION_COMPLETE fact."""
+
+    reasons: list[str] = []
+    if not isinstance(result, Mapping):
+        return False, ["calibration_terminal_result_missing"]
+    terminal = result.get("calibration_terminal")
+    terminal = terminal if isinstance(terminal, Mapping) else {}
+    conditions = terminal.get("conditions")
+    conditions = conditions if isinstance(conditions, Mapping) else {}
+    if result.get("status") != "CALIBRATION_COMPLETE":
+        reasons.append("calibration_terminal_status_mismatch")
+    if result.get("decision") != "CALIBRATION_COMPLETE":
+        reasons.append("calibration_terminal_decision_mismatch")
+    if result.get("terminal_state") != "CALIBRATION_COMPLETE":
+        reasons.append("calibration_terminal_state_missing")
+    if not terminal or terminal.get("terminal_state") != "CALIBRATION_COMPLETE":
+        reasons.append("calibration_terminal_record_missing")
+    for key in (
+        "calibration_executed",
+        "calibration_execution_ok",
+        "evidence_qualification_ok",
+        "provenance_ok",
+        "target_demand_covered",
+        "post_calibration_state_refresh_ok",
+        "vehicle_stop_verified",
+    ):
+        if conditions.get(key) is not True:
+            reasons.append(f"calibration_terminal_condition_failed:{key}")
+    for key in ("entry_executed", "parking_completed", "alignment_completed"):
+        if result.get(key) is not False:
+            reasons.append(f"calibration_terminal_flag_true:{key}")
+        if terminal.get(key) is not False:
+            reasons.append(f"calibration_terminal_flag_true:{key}")
+    if conditions.get("entry_executed") is not False:
+        reasons.append("calibration_terminal_condition_entry_executed")
+    if conditions.get("parking_completed") is not False:
+        reasons.append("calibration_terminal_condition_parking_completed")
+    if conditions.get("alignment_completed") is not False:
+        reasons.append("calibration_terminal_condition_alignment_completed")
+    artifacts = terminal.get("artifacts")
+    if not isinstance(artifacts, Sequence) or isinstance(artifacts, (str, bytes)) or not artifacts:
+        reasons.append("calibration_terminal_artifacts_missing")
+    else:
+        for item in artifacts:
+            if not isinstance(item, str) or not item.strip():
+                reasons.append("calibration_terminal_artifact_invalid")
+                continue
+            path = Path(item)
+            if not path.is_absolute():
+                path = out_dir / path
+            if not path.is_file() or path.stat().st_size <= 0:
+                reasons.append(
+                    f"calibration_terminal_artifact_missing:{path.name}"
+                )
+    return not reasons, list(dict.fromkeys(reasons))
+
+
 def _run_alignment(
     *,
     session,
@@ -3018,6 +3470,12 @@ def _run_alignment(
     region_margin_m: float = 0.0,
     max_lateral_worsening_m: float | None = None,
     terminal_kind: str | None = None,
+    operator_abort=None,
+    stop_after_calibration: bool = False,
+    calibration_start_pose_request: str | None = None,
+    forward_steering_evidence_run: str | None = None,
+    forward_steering_evidence_experiment_id: str | None = None,
+    post_calibration_reobservation: bool = False,
 ) -> dict:
     argv = [
         "--host", "127.0.0.1",
@@ -3035,6 +3493,17 @@ def _run_alignment(
     ]
     if terminal_kind is not None:
         argv.extend(["--terminal-kind", str(terminal_kind)])
+    if stop_after_calibration:
+        argv.append("--stop-after-calibration")
+    if post_calibration_reobservation:
+        argv.append("--post-calibration-reobservation")
+    if calibration_start_pose_request is not None:
+        argv.extend(
+            [
+                "--calibration-start-pose-request",
+                str(calibration_start_pose_request),
+            ]
+        )
     if max_lateral_worsening_m is not None:
         argv.extend(
             ["--max-lateral-worsening-m", str(max_lateral_worsening_m)]
@@ -3047,6 +3516,11 @@ def _run_alignment(
         "keep_runtime": True,
         "host_session_id": session_id,
         "host_context_revision": entry04.CONTEXT_REVISION,
+        "operator_abort": operator_abort,
+        "forward_steering_evidence_run": forward_steering_evidence_run,
+        "forward_steering_evidence_experiment_id": (
+            forward_steering_evidence_experiment_id
+        ),
     }
     code = align03.main(argv, runtime=runtime)
     result_path = out_dir / "result.json"
@@ -3070,8 +3544,28 @@ def _run_alignment(
         and result.get("decision") == "ALIGNMENT_COMPLETED"
         and auth.get("decision") == "ALIGNMENT_AUTHORIZED"
     )
+    calibration_terminal_ok = False
+    calibration_terminal_reasons: list[str] = []
+    if stop_after_calibration:
+        calibration_terminal_ok, calibration_terminal_reasons = (
+            _verify_calibration_terminal(result, out_dir)
+        )
+        calibration_terminal_ok = bool(
+            calibration_terminal_ok and code == 0
+        )
+        if not calibration_terminal_ok and not calibration_terminal_reasons:
+            calibration_terminal_reasons = ["calibration_terminal_code_nonzero"]
     return {
-        "ok": ok,
+        "ok": (
+            calibration_terminal_ok
+            if stop_after_calibration
+            else ok
+        ),
+        "calibration_terminal": calibration_terminal_ok,
+        "calibration_terminal_reasons": calibration_terminal_reasons,
+        "terminal_state": (
+            "CALIBRATION_COMPLETE" if calibration_terminal_ok else None
+        ),
         "code": code,
         "result": result,
         "authorization": auth,
@@ -3080,11 +3574,144 @@ def _run_alignment(
     }
 
 
+def _run_development_planning_delegate(
+    *,
+    args,
+    scenario,
+    output: Path,
+    instruction: str,
+    runtime_policy,
+    simulation_motion: bool = False,
+) -> int:
+    """Run the no-Host development planning / explicit simulation motion path.
+
+    Development/Planning and Simulation Development reuse the existing live
+    planning front half (CARLA scene/occupancy -> Taichu task understanding ->
+    binding/grounding -> joint planner -> SkillGraph), without loading
+    deployment authorization or initializing the production Kernel chain.
+    Only an explicitly enabled ``simulation_development`` run forwards the
+    simulation motion flag to the isolated simulation execution path.
+    """
+
+    scenario_path = (
+        Path(args.scenario_config).resolve()
+        if getattr(args, "scenario_config", None)
+        else output / "development_planning_scenario.json"
+    )
+    if not getattr(args, "scenario_config", None):
+        session01._write_json(scenario_path, scenario.to_dict())
+    if simulation_motion:
+        script = REPO_ROOT / "scripts" / "carla_sim_parking_loop.py"
+        command = [
+            sys.executable,
+            str(script),
+            "--run-mode",
+            RunMode.SIMULATION_DEVELOPMENT,
+            "--simulation-motion",
+            "--scenario-config",
+            str(scenario_path),
+            "--output-dir",
+            str(output),
+            "--session-id",
+            args.session_id,
+            "--instruction",
+            instruction,
+            "--host",
+            args.host,
+            "--port",
+            str(args.port),
+        ]
+        if getattr(args, "target_binding_json", None):
+            command.extend(
+                ["--target-binding-json", str(args.target_binding_json)]
+            )
+    else:
+        script = REPO_ROOT / "scripts" / "cap130102_graph_parking.py"
+        command = [
+            sys.executable,
+            str(script),
+            "--run-mode",
+            runtime_policy.mode,
+            "--live-planning",
+            "--scenario-config",
+            str(scenario_path),
+            "--output-dir",
+            str(output),
+            "--session-id",
+            args.session_id,
+            "--instruction",
+            instruction,
+            "--host",
+            args.host,
+            "--port",
+            str(args.port),
+            "--max-new-tokens",
+            str(args.max_new_tokens),
+            "--model-timeout",
+            str(args.model_timeout),
+            "--live-timeout",
+            str(args.model_timeout),
+            "--binding-recovery-max-views",
+            str(args.binding_recovery_max_views),
+            "--binding-recovery-min-vacant",
+            str(args.binding_recovery_min_vacant),
+        ]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        item
+        for item in (
+            str(REPO_ROOT / "src"),
+            str(REPO_ROOT / "scripts"),
+            env.get("PYTHONPATH", ""),
+        )
+        if item
+    )
+    print(
+        json.dumps(
+            {
+                "run_mode": runtime_policy.mode,
+                "entry": (
+                    "simulation_development_motion"
+                    if simulation_motion
+                    else "development_planning"
+                ),
+                "production_session_created": False,
+                "motion_allowed": bool(simulation_motion),
+                "simulation_motion": bool(simulation_motion),
+                "output_dir": str(output),
+            },
+            ensure_ascii=False,
+        )
+    )
+    completed = subprocess.run(command, cwd=str(REPO_ROOT), env=env)
+    return int(completed.returncode)
+
+
 def main(argv: list[str] | None = None, demo=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=2000)
     parser.add_argument("--kernel-host", default=str(KERNEL_HOST))
+    parser.add_argument(
+        "--run-mode",
+        choices=sorted(RunMode.ALL),
+        default=RunMode.DEFAULT,
+        help=(
+            "explicit runtime capability boundary; development_planning and "
+            "simulation_development run no-motion planning without deployment "
+            "authorization, production_execution keeps the strict Kernel chain"
+        ),
+    )
+    parser.add_argument(
+        "--simulation-motion",
+        action="store_true",
+        default=False,
+        help=(
+            "explicitly enable the simulation_development motion execution "
+            "boundary; forbidden by default and valid only with "
+            "--run-mode simulation_development"
+        ),
+    )
     parser.add_argument(
         "--experiment-spec",
         default=None,
@@ -3116,6 +3743,16 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "--session-id", default=f"{TASK_ID}-s1-{int(time.time())}"
     )
     parser.add_argument("--scenario-config", default=None)
+    parser.add_argument(
+        "--resume-from",
+        default=None,
+        help=(
+            "Path to a task_run_state.json from a deferred run. The task "
+            "context (goal, candidate ledger, recovery budget) is restored "
+            "after fingerprint/evidence validation; every stage still "
+            "re-verifies against fresh measurements."
+        ),
+    )
     parser.add_argument(
         "--instruction",
         default=None,
@@ -3164,6 +3801,72 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         ),
     )
     parser.add_argument(
+        "--stop-after-calibration",
+        action="store_true",
+        default=False,
+        help=(
+            "Calibration-only terminal mode: stop at verified "
+            "CALIBRATION_COMPLETE before reobservation, Entry and restaging."
+        ),
+    )
+    parser.add_argument(
+        "--stop-after-alignment",
+        action="store_true",
+        default=False,
+        help=(
+            "Stop after Alignment completes and the real post-reposition "
+            "pose handoff is recorded; do not run post-alignment observation, "
+            "Entry, Pose Refinement or Final Verification."
+        ),
+    )
+    parser.add_argument(
+        "--operator-abort-fifo",
+        default=None,
+        help=(
+            "path to an operator-created persistent FIFO for manual ABORT "
+            "lines (e.g. 'ABORT'). The write end must stay open for the run; "
+            "a missing/non-FIFO path, EOF, writer disconnect or read error "
+            "fails closed before/without continuing motion. When omitted, "
+            "stdin is used and must remain open (real terminal or held pipe)."
+        ),
+    )
+    parser.add_argument(
+        "--post-calibration-reobservation",
+        action="store_true",
+        default=False,
+        help=(
+            "with --calibration-start-pose-request --stop-after-calibration, "
+            "also capture and validate one fresh read-only post-calibration "
+            "scene/occupancy observation before calibration terminal output"
+        ),
+    )
+    parser.add_argument(
+        "--calibration-start-pose-request",
+        default=None,
+        help=(
+            "path to a vln.carla.calibration_start_pose.v1 JSON request; "
+            "safely stages to the explicit calibration start pose, reobserves "
+            "the live scene and runs the unchanged calibration thresholds. "
+            "Without --stop-after-calibration the same production Session "
+            "continues to Alignment and Entry from the calibrated pose."
+        ),
+    )
+    parser.add_argument(
+        "--forward-steering-evidence-run",
+        default=None,
+        help=(
+            "path to a completed real forward calibration run (or its "
+            "alignment directory); fresh forward steering evidence is rebuilt "
+            "and validated against the live vehicle/map/freshness before "
+            "Alignment/Entry"
+        ),
+    )
+    parser.add_argument(
+        "--forward-steering-evidence-experiment-id",
+        default=None,
+        help="optional calibration experiment id override for the evidence run",
+    )
+    parser.add_argument(
         "--target-binding-json",
         default=None,
         help=(
@@ -3210,6 +3913,30 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    try:
+        runtime_policy = runtime_policy_for_mode(args.run_mode)
+    except RunModeError as error:
+        raise SystemExit(str(error)) from None
+    if args.stop_after_verification and args.stop_after_calibration:
+        raise SystemExit(
+            "--stop-after-verification and --stop-after-calibration are "
+            "mutually exclusive"
+        )
+    if args.stop_after_alignment and (
+        args.stop_after_verification or args.stop_after_calibration
+    ):
+        raise SystemExit(
+            "--stop-after-alignment is mutually exclusive with "
+            "--stop-after-verification and --stop-after-calibration"
+        )
+    if not runtime_policy.production_execution and args.experiment_spec is not None:
+        raise SystemExit(
+            "experiment mode requires --run-mode production_execution"
+        )
+    if args.simulation_motion and not runtime_policy.simulation_development:
+        raise SystemExit(
+            "--simulation-motion requires --run-mode simulation_development"
+        )
 
     # Experiment mode is opt-in and fail-closed. It is resolved before any
     # CARLA connection, session or Host process is created.
@@ -3283,6 +4010,77 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             f"{RECOVERY_MAX_VIEWS}"
         )
 
+    # R10-IMPLEMENT-02-R2 (S1-B / Task E): validate an explicit resume
+    # request BEFORE any output directory creation, result.json
+    # initialization, TraceRecorder, Kernel Session, actor spawn or stage
+    # context write. A refused resume is an explicit terminal outcome:
+    # exit code 5, a stderr line, and (only when the output directory
+    # already exists and the diagnostic file is absent) a dedicated
+    # resume_rejected.json diagnostic. The original output/result.json
+    # and the resume input artifact are never written or overwritten, no
+    # new TaskRunState is created, and no substitute task is initialized.
+    prior_task_state = None
+    resume_decision = None
+    if args.resume_from:
+        resume_rejection: dict | None = None
+        try:
+            prior_task_state = load_task_run_state(Path(args.resume_from))
+        except FileNotFoundError as resume_error:
+            resume_rejection = {
+                "rejection": "RESUME_REJECTED:state_file_missing",
+                "detail": str(resume_error),
+            }
+        except json.JSONDecodeError as resume_error:
+            resume_rejection = {
+                "rejection": "RESUME_REJECTED:state_file_corrupt",
+                "detail": str(resume_error),
+            }
+        except TaskRunStateError as resume_error:
+            resume_rejection = {
+                "rejection": "RESUME_REJECTED:state_schema_incompatible",
+                "detail": str(resume_error),
+            }
+        except Exception as resume_error:  # noqa: BLE001 - fail closed
+            resume_rejection = {
+                "rejection": "RESUME_REJECTED:state_file_unreadable",
+                "detail": f"{type(resume_error).__name__}: {resume_error}",
+            }
+        if resume_rejection is None:
+            resume_decision = resume_eligibility(
+                prior_task_state,
+                scenario_config_hash=scenario.config_hash,
+            )
+            if not resume_decision.ok:
+                resume_rejection = {
+                    "rejection": (
+                        f"RESUME_REJECTED:{resume_decision.reason}"
+                    ),
+                    "detail": resume_decision.detail,
+                }
+        if resume_rejection is not None:
+            print(
+                "RESUME_REJECTED "
+                f"({resume_rejection['rejection']}) "
+                f"for --resume-from {args.resume_from}; "
+                "no new task will be initialized",
+                file=sys.stderr,
+            )
+            output_path_early = Path(args.output_dir)
+            diagnostic = output_path_early / "resume_rejected.json"
+            if output_path_early.is_dir() and not diagnostic.exists():
+                session01._write_json(
+                    diagnostic,
+                    {
+                        "schema": "vln.cap08c02.resume_rejected.v1",
+                        "status": "RESUME_REJECTED",
+                        "resume_from": str(args.resume_from),
+                        "scenario_config_hash": scenario.config_hash,
+                        "finished_utc": _utc_now(),
+                        **resume_rejection,
+                    },
+                )
+            return 5
+
     output = Path(args.output_dir)
     memory_dir = output / "memory"
     binding_dir = output / "target_binding"
@@ -3308,6 +4106,63 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     ):
         path.mkdir(parents=True, exist_ok=True)
 
+    # Prebound binding reuse is validated against the current task before any
+    # planner bridge, Kernel Session or CARLA Actor exists. A mismatch fails
+    # closed and can never spawn/move the ego.
+    prebound_binding_artifact = None
+    prebound_binding_validation = None
+    prebound_binding_sha256 = None
+    if args.target_binding_json:
+        prebound_path = Path(args.target_binding_json).resolve()
+        try:
+            prebound_binding_artifact, prebound_document = (
+                load_binding_artifact_document(prebound_path)
+            )
+            prebound_binding_validation = validate_prebound_binding(
+                prebound_binding_artifact,
+                instruction=instruction,
+                target_bay_id=scenario.target_bay,
+                target_slot_node_id=scenario.target_slot_node,
+                artifact_metadata=prebound_document,
+                expected_floor_z=float(binder.FLOOR_Z),
+            )
+            prebound_binding_sha256 = session01._sha256_file(prebound_path)
+        except BindingRuntimeError as error:
+            session01._write_json(
+                binding_dir / "prebound_validation.json",
+                {
+                    "schema": "vln.nav.prebound_binding_validation.v1",
+                    "ok": False,
+                    "error": str(error),
+                    "instruction": instruction,
+                    "target_bay_id": scenario.target_bay,
+                    "target_slot_node_id": scenario.target_slot_node,
+                    "artifact_path": str(prebound_path),
+                },
+            )
+            raise SystemExit(
+                "prebound binding refused before CARLA spawn: " f"{error}"
+            ) from None
+        session01._write_json(
+            binding_dir / "prebound_validation.json",
+            {
+                "schema": "vln.nav.prebound_binding_validation.v1",
+                **prebound_binding_validation,
+                "artifact_path": str(prebound_path),
+                "artifact_sha256": prebound_binding_sha256,
+            },
+        )
+
+    if not runtime_policy.production_execution:
+        return _run_development_planning_delegate(
+            args=args,
+            scenario=scenario,
+            output=output,
+            instruction=instruction,
+            runtime_policy=runtime_policy,
+            simulation_motion=bool(args.simulation_motion),
+        )
+
     trace_recorder = TraceRecorder(
         output / "trace.jsonl",
         session_id=args.session_id,
@@ -3326,6 +4181,19 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         host_exe = Path(args.kernel_host).resolve()
     if not (host_exe.is_file() and os.access(host_exe, os.X_OK)):
         raise SystemExit(f"Kernel Host is not executable: {host_exe}")
+    production_authorization_config = None
+    if runtime_policy.production_execution:
+        try:
+            production_authorization_config = require_production_authorization(
+                runtime_policy
+            )
+        except DeploymentAuthorizationRequired as error:
+            raise SystemExit(str(error)) from None
+        if not verify_signer_capable_host(host_exe):
+            raise SystemExit(
+                "PRODUCTION_HOST_NOT_SIGNER_CAPABLE: refusing legacy Host "
+                f"{host_exe}"
+            )
     started = _utc_now()
     result: dict = {
         "schema": "vln.cap08c02.live_parking.v1",
@@ -3335,6 +4203,8 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "scenario_config_hash": scenario.config_hash,
         "start_node": scenario.start_node,
         "session_id": args.session_id,
+        "run_mode": runtime_policy.mode,
+        "runtime_mode": runtime_policy.to_metadata(),
         "experiment_group": experiment_group,
         "experiment": (
             {
@@ -3360,6 +4230,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "memory": None,
         "experiment_status": None,
         "user_instruction": instruction,
+        "prebound_binding_validation": prebound_binding_validation,
         "started_utc": started,
         "git": entry04._git_state(),
         "host": session01._host_evidence(host_exe),
@@ -3421,6 +4292,9 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     entry04.SESSION_ID = args.session_id
     entry04.CONTEXT_REVISION = None
     entry04.PARKING_CONTEXT = session01._context_payload(state)
+    continuation = TaskContinuationController(
+        budget=TaskRecoveryBudget(max_cycles=TASK_RECOVERY_MAX_CYCLES)
+    )
     run_state: dict = {
         "task": None,
         "binding": None,
@@ -3434,6 +4308,27 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         "failure": None,
         "revisions": [],
     }
+    if args.resume_from and prior_task_state is not None:
+        # Validation already happened before any side effect (see the
+        # early gating above); only the honored path reaches here.
+        continuation.adopt(prior_task_state)
+        run_state["task_state"] = prior_task_state.task_state
+        run_state["resumed_from"] = str(args.resume_from)
+        result["task_resume"] = {
+            "resumed": True,
+            "from": str(args.resume_from),
+            "recovery_cycle": continuation.budget.cycles_used,
+            "recovery_remaining": continuation.budget.remaining,
+            "prior_failure_class": prior_task_state.failure_class,
+            "prior_failure_reason": prior_task_state.failure_reason,
+            "prior_failed_stage": prior_task_state.failed_stage,
+            "attempted_candidates": len(
+                prior_task_state.attempted_candidates
+            ),
+            "run_dirs_inherited": list(continuation.inherited_run_dirs),
+            "pose_confirmation_required": resume_decision.pose_confirmation_required,
+            "evidence": resume_decision.detail,
+        }
 
     def _set_stage(
         stage: str,
@@ -3465,6 +4360,151 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         )
         if demo is not None:
             demo.on_stage(stage, status, state, response)
+
+    def _persist_task_run_state(
+        *,
+        stage: str,
+        reason: str,
+        decision,
+        expected_pose=None,
+        evidence_refs=(),
+    ) -> dict:
+        """Persist the resumable task state for a deferred stage failure.
+
+        A persistence failure is recorded and reported but can never be
+        turned into a completion; the caller keeps deferring either way.
+        """
+        run_dirs = list(continuation.inherited_run_dirs)
+        if str(output) not in run_dirs:
+            run_dirs.append(str(output))
+        record = build_task_run_state(
+            task_id=TASK_ID,
+            scenario_id=getattr(scenario, "scenario_id", None),
+            scenario_config_hash=scenario.config_hash,
+            goal=state.get("goal_understanding") or None,
+            user_constraints={
+                "target_bay": scenario.target_bay,
+                "target_slot_node": scenario.target_slot_node,
+                "instruction": instruction,
+            },
+            current_stage=stage,
+            checkpoint_stage=stage,
+            completed_stages=list(state.get("completed_stages") or ()),
+            failed_stage=stage,
+            failure_class=decision.failure_class.value,
+            failure_reason=reason,
+            safety_facts=dict(decision.safety_facts),
+            expected_vehicle_pose=expected_pose,
+            evidence_refs=list(evidence_refs or ()),
+            attempted_candidates=continuation.ledger_records(),
+            recovery={
+                "max_cycles": continuation.budget.max_cycles,
+                "cycles_used": continuation.budget.cycles_used,
+                "branch": decision.branch.value,
+                "planned_action": decision.planned_action,
+            },
+            task_state=decision.task_state.value,
+            transitions=list(continuation.transitions),
+            run_dirs=run_dirs,
+        )
+        metadata: dict = {}
+        try:
+            state_file = save_task_run_state(record, output)
+            append_state_transition(output, dict(continuation.transitions[-1]))
+            metadata = {
+                "state_file": str(state_file),
+                "transitions_file": str(
+                    output / "task_state_transitions.jsonl"
+                ),
+            }
+        except Exception as persist_error:  # noqa: BLE001 - never fabricate
+            metadata = {"error": f"{type(persist_error).__name__}: {persist_error}"}
+            result["task_state_persistence_error"] = metadata["error"]
+        return metadata
+
+    def _stage_task_failure(
+        stage: str,
+        *,
+        reason: str,
+        failure_class=None,
+        verifier_safety: bool = False,
+        kernel_denied: bool = False,
+        candidates=(),
+        expected_pose=None,
+        evidence_refs=(),
+        stage_payloads=(),
+        revision_status: str = "safe_stop",
+        request_id: str,
+        host_client,
+    ) -> None:
+        """R10-IMPLEMENT-01 stage-failure classifier boundary.
+
+        ``stage_payloads`` are the REAL stage result payloads held by the
+        call site. Structured hard-safety facts (collision events, kernel
+        authorization outcomes, verifier safety failures, operator aborts)
+        are extracted from them inside the continuation controller and take
+        precedence over the ``failure_class`` hint, so a collision can
+        never be re-labelled into a recoverable class (R10-IMPLEMENT-02-R1
+        / S1-A).
+
+        HARD_STOP-class failures keep the existing fatal path unchanged
+        (revision ``safe_stop`` + RuntimeError). Recoverable failures stop
+        the vehicle through the normal Kernel path, persist a resumable
+        TaskRunState and raise TaskDeferredError instead of terminating
+        the whole autonomous task.
+        """
+        decision = continuation.handle_stage_failure(
+            stage,
+            reason,
+            failure_class=failure_class,
+            verifier_safety=verifier_safety,
+            kernel_denied=kernel_denied,
+            stage_payloads=stage_payloads,
+            candidates=candidates,
+            expected_pose=expected_pose,
+        )
+        run_state["failure"] = reason
+        if decision.task_state is TaskContinuationState.HARD_STOP:
+            # R10-IMPLEMENT-02-R2 (Task D): persist the HARD_STOP task
+            # state BEFORE the fatal exception propagates, so the hard
+            # safety facts, source paths and failure context survive the
+            # process. A persistence failure is recorded (never silently
+            # continued, never faked as success) but must not soften the
+            # fail-closed raise below.
+            _persist_task_run_state(
+                stage=stage,
+                reason=reason,
+                decision=decision,
+            )
+            _set_stage(
+                stage,
+                status=revision_status,
+                request_id=request_id,
+                host_client=host_client,
+            )
+            raise RuntimeError(reason)
+        run_state["task_state"] = decision.task_state.value
+        run_state["task_deferred"] = True
+        _set_stage(
+            stage,
+            status="deferred",
+            request_id=request_id,
+            host_client=host_client,
+        )
+        persisted = _persist_task_run_state(
+            stage=stage,
+            reason=reason,
+            decision=decision,
+            expected_pose=expected_pose,
+            evidence_refs=evidence_refs,
+        )
+        raise TaskDeferredError(
+            task_state=decision.task_state,
+            stage=stage,
+            reason=reason,
+            decision=decision,
+            state_file=persisted.get("state_file"),
+        )
 
     def _after_entry(**kwargs):
         session = kwargs["session"]
@@ -3722,7 +4762,37 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     entry_started = False
     lifecycle_span = None
     old_env = {}
+    operator_abort_channel = None
+    operator_abort_listener = None
     try:
+        # Production operator cancellation: independent listener thread over
+        # an operator-created persistent FIFO or stdin (real terminal / held
+        # pipe); lifetime covers the whole live_parking task including
+        # synchronous Kernel requests for Alignment/Recovery/calibration.
+        operator_abort_fifo = getattr(args, "operator_abort_fifo", None)
+        operator_abort_channel = OperatorAbortChannel(
+            source=(
+                "live_parking_operator_fifo"
+                if operator_abort_fifo
+                else "live_parking_operator_stdin"
+            )
+        )
+        operator_abort_listener = OperatorInputListener(
+            operator_abort_channel,
+            input_fifo=operator_abort_fifo,
+        )
+        result["operator_abort_channel"] = operator_abort_listener.start()
+        startup_abort_state = read_operator_abort(operator_abort_channel)
+        result["operator_abort_startup_check"] = startup_abort_state
+        if not startup_abort_state.get("available"):
+            run_state["failure"] = (
+                "operator_abort_channel_unavailable:"
+                + str(startup_abort_state.get("reason") or "unavailable")
+            )
+            raise RuntimeError(run_state["failure"])
+        if startup_abort_state.get("abort_requested"):
+            run_state["failure"] = "operator_abort_requested_before_start"
+            raise RuntimeError(run_state["failure"])
         with span("planner_bridge.start") as item:
             bridge_state = bridge_runner._start_planner_bridge(
                 args.python,
@@ -3872,7 +4942,37 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     f"status={binding_preflight.status}; "
                     f"reason_codes={','.join(binding_preflight.reason_codes)}"
                 )
-                raise RuntimeError(run_state["failure"])
+                preflight_decision = continuation.handle_stage_failure(
+                    "BINDING_PREFLIGHT",
+                    run_state["failure"],
+                    failure_class="EVIDENCE",
+                    stage_payloads=(binding_preflight.to_metadata(),),
+                )
+                if (
+                    preflight_decision.task_state
+                    is TaskContinuationState.HARD_STOP
+                ):
+                    # R10-IMPLEMENT-02-R2 (Task D): persist before raise.
+                    _persist_task_run_state(
+                        stage="BINDING_PREFLIGHT",
+                        reason=run_state["failure"],
+                        decision=preflight_decision,
+                    )
+                    raise RuntimeError(run_state["failure"])
+                run_state["task_state"] = preflight_decision.task_state.value
+                run_state["task_deferred"] = True
+                preflight_persisted = _persist_task_run_state(
+                    stage="BINDING_PREFLIGHT",
+                    reason=run_state["failure"],
+                    decision=preflight_decision,
+                )
+                raise TaskDeferredError(
+                    task_state=preflight_decision.task_state,
+                    stage="BINDING_PREFLIGHT",
+                    reason=run_state["failure"],
+                    decision=preflight_decision,
+                    state_file=preflight_persisted.get("state_file"),
+                )
 
         def _no_stage(permit):
             return {
@@ -3896,29 +4996,24 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             }
 
         with span("carla.execution_bridge.start") as item:
-            if experiment_spec is not None:
-                authorization_key, authorization_key_id = (
-                    load_authorization_config_from_env()
-                )
-                if authorization_key is None or authorization_key_id is None:
-                    raise RuntimeError(
-                        "experiment bridge requires the Kernel authorization "
-                        "configuration"
-                    )
-                bridge = CarlaExecutionBridge(
-                    _no_stage,
-                    authorization_key=authorization_key,
-                    authorization_key_id=authorization_key_id,
-                    stop_verifier=_verify_fresh_stop,
-                )
-            else:
-                bridge = CarlaExecutionBridge(
-                    _no_stage, stop_verifier=_verify_fresh_stop
-                )
+            authorization_key, authorization_key_id = (
+                production_authorization_config
+                if production_authorization_config is not None
+                else resolve_local_authorization_config()
+            )
+            bridge = CarlaExecutionBridge(
+                _no_stage,
+                authorization_key=authorization_key,
+                authorization_key_id=authorization_key_id,
+                stop_verifier=_verify_fresh_stop,
+            )
             bridge.start()
             item.set(endpoint=bridge.endpoint)
         host_env = {
             **os.environ.copy(),
+            **authorization_config_environment(
+                authorization_key, authorization_key_id
+            ),
             "VLN_CARLA_EXEC_BRIDGE": bridge.endpoint,
             "VLN_CARLA_EXEC_TOKEN": bridge.token,
             "VLN_CARLA_EXEC_TIMEOUT_MS": str(args.kernel_exec_timeout_ms),
@@ -4190,7 +5285,17 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         ) as stage_span:
             if args.target_binding_json:
                 prebound_path = Path(args.target_binding_json).resolve()
-                prebound = load_binding_artifact(str(prebound_path))
+                prebound = prebound_binding_artifact
+                if prebound is None or prebound_binding_validation is None:
+                    raise RuntimeError(
+                        "prebound binding was not validated before CARLA spawn"
+                    )
+                artifact_sha256 = session01._sha256_file(prebound_path)
+                if artifact_sha256 != prebound_binding_sha256:
+                    raise RuntimeError(
+                        "prebound binding artifact changed after pre-spawn "
+                        "validation"
+                    )
                 if prebound.status != "bound":
                     raise RuntimeError(
                         "pre-bound artifact is not bound: "
@@ -4209,14 +5314,14 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     "record": {
                         "source": "prebound_artifact_reused",
                         "artifact_path": str(prebound_path),
-                        "artifact_sha256": session01._sha256_file(
-                            prebound_path
-                        ),
+                        "artifact_sha256": artifact_sha256,
+                        "prebound_validation": prebound_binding_validation,
                         "note": (
                             "identity artifact reused for the same scene and "
-                            "bound target; live Target Verification still "
-                            "runs from the execution pose and is the "
-                            "occupancy authority"
+                            "bound target after pre-spawn task/identity/"
+                            "direction/floor validation; live Target "
+                            "Verification still runs from the execution pose "
+                            "and is the occupancy authority"
                         ),
                     },
                     "attempts": [],
@@ -4280,13 +5385,15 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "diagnostics": binding_run.get("diagnostics"),
                 "reason": binding_run.get("reason"),
             }
-            _set_stage(
+            _stage_task_failure(
                 "TARGET_BINDING",
-                status="blocked",
+                reason=run_state["failure"],
+                failure_class="EVIDENCE",
+                stage_payloads=(binding_run,),
+                revision_status="blocked",
                 request_id=f"{TASK_ID}-stage-binding-blocked",
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
         binding = binding_run["binding"]
         assert_binding_matches_target(
             binding,
@@ -4540,6 +5647,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                         acquisition=continuous,
                         out_dir=approach_dir,
                         state=state,
+                        operator_abort=operator_abort_channel,
                     )
                     run_state["path_acquisition"] = acquisition_result
                     if not acquisition_result.get("ok"):
@@ -4826,13 +5934,17 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     "endpoint_verification"
                 ),
             }
-            _set_stage(
+            _stage_task_failure(
                 "APPROACH",
-                status="safe_stop",
+                reason=run_state["failure"],
+                failure_class="LOCAL_MOTION",
+                stage_payloads=(approach_run, approach_run.get("result")),
+                candidates=_extract_failed_candidates(
+                    approach_run.get("result")
+                ),
                 request_id=f"{TASK_ID}-stage-approach-failed",
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
         approach_result = approach_run["result"]
         result["connections"].append(
             _connection_snapshot(session, ego, "APPROACH_COMPLETED")
@@ -4924,13 +6036,14 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "ok": False,
                 "verification": verification.get("verification"),
             }
-            _set_stage(
+            _stage_task_failure(
                 "TARGET_VERIFICATION",
-                status="safe_stop",
+                reason=run_state["failure"],
+                failure_class="EVIDENCE",
+                stage_payloads=(verification,),
                 request_id=f"{TASK_ID}-stage-target-verification-failed",
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
         entry_authorization = authorize_entry(
             result_object, stopped=True, collision_count=0
         )
@@ -4938,13 +6051,14 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             run_state["failure"] = (
                 "live verification did not issue ENTRY_AUTHORIZED"
             )
-            _set_stage(
+            _stage_task_failure(
                 "TARGET_VERIFICATION",
-                status="safe_stop",
+                reason=run_state["failure"],
+                failure_class="EVIDENCE",
+                stage_payloads=(verification,),
                 request_id=f"{TASK_ID}-stage-entry-authorization-failed",
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
         verification_path = verification_dir / "verification.json"
         entry_authorization_path = verification_dir / "entry_authorization.json"
         session01._write_json(
@@ -5025,6 +6139,20 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     if joint_alignment_policy is not None
                     else None
                 ),
+                operator_abort=operator_abort_channel,
+                stop_after_calibration=bool(args.stop_after_calibration),
+                calibration_start_pose_request=(
+                    args.calibration_start_pose_request
+                ),
+                forward_steering_evidence_run=(
+                    args.forward_steering_evidence_run
+                ),
+                forward_steering_evidence_experiment_id=(
+                    args.forward_steering_evidence_experiment_id
+                ),
+                post_calibration_reobservation=bool(
+                    getattr(args, "post_calibration_reobservation", False)
+                ),
             )
             stage_span.set(
                 ok=alignment_run.get("ok"),
@@ -5038,18 +6166,120 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             )
         run_state["alignment"] = alignment_run
         if not alignment_run.get("ok"):
-            run_state["failure"] = "live alignment did not complete"
+            run_state["failure"] = (
+                "live calibration terminal did not complete"
+                if args.stop_after_calibration
+                else "live alignment did not complete"
+            )
+            if alignment_run.get("calibration_terminal_reasons"):
+                result["calibration_terminal_reasons"] = list(
+                    alignment_run["calibration_terminal_reasons"]
+                )
             state["stage_results"]["ALIGNMENT"] = {
                 "ok": False,
                 "result": alignment_run.get("result"),
             }
-            _set_stage(
+            alignment_detail_reason = alignment_run.get("reason") or (
+                (alignment_run.get("result") or {}).get("error")
+            )
+            _stage_task_failure(
                 "ALIGNMENT",
-                status="safe_stop",
+                reason=(
+                    run_state["failure"]
+                    + (
+                        f": {alignment_detail_reason}"
+                        if alignment_detail_reason
+                        else ""
+                    )
+                ),
+                failure_class=None,
+                stage_payloads=(alignment_run, alignment_run.get("result")),
+                candidates=_extract_failed_candidates(
+                    alignment_run.get("result")
+                ),
                 request_id=f"{TASK_ID}-stage-alignment-failed",
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
+        if args.stop_after_calibration:
+            if alignment_run.get("calibration_terminal") is not True:
+                run_state["failure"] = (
+                    "calibration terminal verification failed"
+                )
+                state["stage_results"]["ALIGNMENT"] = {
+                    "ok": False,
+                    "result": alignment_run.get("result"),
+                }
+                raise RuntimeError(run_state["failure"])
+            terminal_record = (
+                (alignment_run.get("result") or {}).get(
+                    "calibration_terminal"
+                )
+                or {}
+            )
+            result["calibration_terminal"] = terminal_record
+            result["terminal_state"] = "CALIBRATION_COMPLETE"
+            result["entry_executed"] = False
+            run_state["calibration_terminal"] = True
+            state["alignment"] = {
+                "result_path": alignment_run["result_path"],
+                "authorization_path": alignment_run["authorization_path"],
+                "decision": "CALIBRATION_COMPLETE",
+                "terminal_state": "CALIBRATION_COMPLETE",
+                "final_state": (
+                    alignment_run.get("result") or {}
+                ).get("final_state"),
+            }
+            state["stage_results"]["CALIBRATION_COMPLETE"] = {
+                "ok": True,
+                "decision": "CALIBRATION_COMPLETE",
+                "terminal_state": "CALIBRATION_COMPLETE",
+                "calibration_terminal": terminal_record,
+                "final_state": (
+                    alignment_run.get("result") or {}
+                ).get("final_state"),
+            }
+            _set_stage(
+                "CALIBRATION_COMPLETE",
+                completed=[
+                    "GOAL_UNDERSTANDING",
+                    "TARGET_BINDING",
+                    "APPROACH",
+                    "TARGET_VERIFICATION",
+                ],
+                status="completed",
+                request_id=f"{TASK_ID}-stage-calibration-complete",
+                host_client=host_client,
+            )
+            run_state["calibration_experiment_id"] = (
+                terminal_record.get("experiment_id")
+            )
+            raise _StopAfterCalibration()
+        handoff_ok, handoff_reasons = (
+            cal_start.verify_calibration_pose_handoff(
+                alignment_run.get("result") or {}
+            )
+        )
+        if not handoff_ok:
+            run_state["failure"] = (
+                "continuous calibration pose was not handed to Alignment: "
+                + ", ".join(handoff_reasons)
+            )
+            state["stage_results"]["ALIGNMENT"] = {
+                "ok": False,
+                "decision": "SAFE_STOP",
+                "calibration_pose_handoff": {
+                    "ok": False,
+                    "reasons": handoff_reasons,
+                },
+            }
+            _stage_task_failure(
+                "ALIGNMENT",
+                reason=run_state["failure"],
+                failure_class="LOCAL_MOTION",
+                stage_payloads=(alignment_run.get("result") or {},),
+                request_id=f"{TASK_ID}-stage-alignment-pose-handoff",
+                host_client=host_client,
+            )
         result["connections"].append(
             _connection_snapshot(session, ego, "ALIGNMENT_COMPLETED")
         )
@@ -5058,13 +6288,41 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             "authorization_path": alignment_run["authorization_path"],
             "decision": alignment_run["result"].get("decision"),
             "final_state": alignment_run["result"].get("final_state"),
+            "calibration_pose_handoff": {
+                "ok": handoff_ok,
+                "reasons": handoff_reasons,
+            },
         }
         state["stage_results"]["ALIGNMENT"] = {
             "ok": True,
             "decision": alignment_run["result"].get("decision"),
             "authorization": alignment_run["authorization"],
             "final_state": alignment_run["result"].get("final_state"),
+            "calibration_pose_handoff": {
+                "ok": handoff_ok,
+                "reasons": handoff_reasons,
+            },
         }
+        if args.stop_after_alignment:
+            result["stopped_after_alignment"] = True
+            result["alignment_completed"] = True
+            result["entry_executed"] = False
+            result["parking_completed"] = False
+            run_state["stop_after_alignment"] = True
+            _set_stage(
+                "ALIGNMENT_COMPLETED",
+                completed=[
+                    "GOAL_UNDERSTANDING",
+                    "TARGET_BINDING",
+                    "APPROACH",
+                    "TARGET_VERIFICATION",
+                    "ALIGNMENT",
+                ],
+                status="completed",
+                request_id=f"{TASK_ID}-stage-alignment-complete",
+                host_client=host_client,
+            )
+            raise _StopAfterAlignment()
         # Mandatory fresh image-level scene and occupancy reobservation after
         # Alignment. The pre-Alignment verification images are deliberately
         # not reused: the vehicle has moved, so a new two-view Taichu verdict
@@ -5146,15 +6404,16 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "final_state": alignment_run["result"].get("final_state"),
                 "post_alignment_reobservation": post_alignment_observation,
             }
-            _set_stage(
+            _stage_task_failure(
                 "POST_ALIGNMENT_OBSERVATION",
-                status="safe_stop",
+                reason=run_state["failure"],
+                failure_class="EVIDENCE",
+                stage_payloads=(post_alignment_observation,),
                 request_id=(
                     f"{TASK_ID}-stage-post-alignment-reobservation"
                 ),
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
         # The Alignment result was written before this stage regained control.
         # Re-evaluate Entry from the real, freshly measured ego pose and the
         # current live transactions instead of trusting the recorded planning
@@ -5192,13 +6451,20 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 "final_state": alignment_run["result"].get("final_state"),
                 "post_alignment_entry_audit": post_alignment_entry,
             }
-            _set_stage(
+            _stage_task_failure(
                 "ALIGNMENT",
-                status="safe_stop",
+                reason=run_state["failure"],
+                failure_class=None,
+                stage_payloads=(
+                    post_alignment_entry,
+                    alignment_run.get("result"),
+                ),
+                candidates=_extract_failed_candidates(
+                    post_alignment_entry.get("entry_feasibility")
+                ),
                 request_id=f"{TASK_ID}-stage-post-alignment-entry-audit",
                 host_client=host_client,
             )
-            raise RuntimeError(run_state["failure"])
         _set_stage(
             "ENTRY",
             completed=[
@@ -5291,6 +6557,37 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 alignment_run["result"].get("collision_events") or ()
             )
             restaging_dir = entry_dir.parent / "entry_restaging"
+            alignment_result_record = alignment_run.get("result") or {}
+            alignment_calibration_record = (
+                alignment_result_record.get("steering_calibration")
+                if isinstance(alignment_result_record, dict)
+                else None
+            )
+            restaging_calibration_required = bool(
+                isinstance(alignment_calibration_record, dict)
+                and alignment_calibration_record
+                and (
+                    alignment_calibration_record.get("calibration_executed")
+                    is True
+                    or alignment_result_record.get(
+                        "calibration_executed"
+                    )
+                    is True
+                    or (
+                        isinstance(
+                            alignment_calibration_record.get("execution"),
+                            dict,
+                        )
+                        and alignment_calibration_record["execution"].get("ok")
+                        is True
+                    )
+                )
+            )
+            restaging_calibration_experiment_id = (
+                alignment_calibration_record.get("experiment_id")
+                if isinstance(alignment_calibration_record, dict)
+                else None
+            )
             with span(
                 "stage.ENTRY_RESTAGING",
                 metadata={"skill": "vln.parking.entry_restaging"},
@@ -5315,6 +6612,11 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     args=args,
                     kernel_host=host_exe,
                     after_entry=_after_entry,
+                    operator_abort=operator_abort_channel,
+                    calibration_experiment_id=(
+                        restaging_calibration_experiment_id
+                    ),
+                    require_calibration_only=restaging_calibration_required,
                 )
                 restaging_span.set(
                     status=entry_restaging.get("status"),
@@ -5334,9 +6636,39 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     entry_restaging.get("reason")
                     or "Entry restaging did not complete"
                 )
+                _stage_task_failure(
+                    "ENTRY",
+                    reason=run_state["failure"],
+                    failure_class=_RESTAGING_FAILURE_CLASS_MAP.get(
+                        entry_restaging.get("failure_class")
+                    ),
+                    stage_payloads=_entry_failure_stage_payloads(
+                        entry_restaging,
+                        run_state.get("entry") or {},
+                        result.get("entry_result"),
+                        entry_executed=True,
+                    ),
+                    candidates=_extract_failed_candidates(entry_restaging),
+                    request_id=f"{TASK_ID}-stage-entry-restaging",
+                    host_client=host_client,
+                )
     except Exception as error:
-        if isinstance(error, _StopAfterVerification):
+        if isinstance(error, _StopAfterCalibration):
+            result["stopped_after_calibration"] = True
+            result["terminal_state"] = "CALIBRATION_COMPLETE"
+        elif isinstance(error, _StopAfterVerification):
             result["stopped_after_verification"] = True
+        elif isinstance(error, _StopAfterAlignment):
+            result["stopped_after_alignment"] = True
+        elif isinstance(error, TaskDeferredError):
+            # R10-IMPLEMENT-01: a recoverable stage failure deferred the
+            # task instead of terminating it. This is expected control
+            # flow, not an error: the resumable state was persisted and
+            # the vehicle was stopped through the normal Kernel path.
+            result["task_deferred"] = True
+            result["task_continuation"] = error.to_metadata()
+            run_state["task_deferred"] = True
+            run_state["task_state"] = error.task_state.value
         else:
             result["error"] = f"{type(error).__name__}: {error}"
             result["traceback"] = traceback.format_exc()
@@ -5374,9 +6706,16 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             and not run_state.get("_session_closed")
         ):
             failure_reason = (
-                "VERIFICATION_PASS"
+                "CALIBRATION_COMPLETE"
+                if run_state.get("calibration_terminal")
+                else "VERIFICATION_PASS"
                 if run_state.get("stop_after_verification")
-                else determine_session_close_reason(result, state, run_state)
+                else "ALIGNMENT_COMPLETE"
+                if run_state.get("stop_after_alignment")
+                else determine_session_close_reason(
+                    result, state, run_state,
+                    task_state=run_state.get("task_state"),
+                )
             )
             closure = _close_kernel_session(
                 host_client,
@@ -5437,6 +6776,20 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         with span("planner_bridge.stop") as item:
             bridge_stopped = bridge_runner._stop_planner_bridge(bridge_state)
             item.set(stopped=bridge_stopped)
+        if operator_abort_listener is not None:
+            try:
+                result["operator_abort_listener_final"] = (
+                    operator_abort_listener.metadata()
+                )
+                operator_abort_listener.close()
+                if operator_abort_channel is not None:
+                    result["operator_abort_channel_final"] = (
+                        operator_abort_channel.snapshot()
+                    )
+            except Exception as exc:  # noqa: BLE001 - cleanup evidence
+                result.setdefault("operator_abort_cleanup", {})["error"] = (
+                    f"{type(exc).__name__}: {exc}"
+                )
         for key, value in old_env.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -5509,11 +6862,21 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         state.get("current_stage") == "COMPLETED"
         and (state.get("completion_gate") or {}).get("parking_completed") is True
     )
+    if run_state.get("calibration_terminal"):
+        result["parking_completed"] = False
+        result["entry_executed"] = False
+        result["alignment_completed"] = False
     result["status"] = (
         "INVALID_EXPERIMENT_SETUP"
         if result.get("experiment_status") == "INVALID_EXPERIMENT_SETUP"
+        else "CALIBRATION_COMPLETE"
+        if run_state.get("calibration_terminal")
         else "VERIFICATION_PASS"
         if run_state.get("stop_after_verification")
+        else "ALIGNMENT_COMPLETE"
+        if run_state.get("stop_after_alignment")
+        else "TASK_DEFERRED"
+        if run_state.get("task_deferred")
         else "FAIL"
         if result["parking_completed"]
         and (result.get("session_closure") or {}).get("close_required")
@@ -5646,7 +7009,15 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             indent=2,
         )
     )
-    return 0 if result["parking_completed"] else 3
+    return (
+        0
+        if result["parking_completed"]
+        or run_state.get("calibration_terminal")
+        or run_state.get("stop_after_alignment")
+        else 4
+        if run_state.get("task_deferred")
+        else 3
+    )
 
 
 if __name__ == "__main__":

@@ -378,17 +378,37 @@ class SkillContract:
                     "motion skill has no dispatch contract"
                 )
             if self.implementation is not None:
-                # The only callable a motion skill may carry is a Kernel motion
-                # delegate: it refuses to run without a session and dispatches
-                # through the existing single-use permit path. A plain function
-                # (for example a direct CARLA control callable) is rejected.
-                if getattr(self.implementation, "requires_kernel_session", False) is not True:
+                # The only callables a motion skill may carry are the Kernel
+                # motion delegate (production) or the explicit simulation
+                # motion delegate (simulation-development only). A plain
+                # function (for example a direct CARLA control callable) is
+                # rejected.
+                requires_kernel = (
+                    getattr(
+                        self.implementation, "requires_kernel_session", False
+                    )
+                    is True
+                )
+                simulation_delegate = (
+                    getattr(self.implementation, "simulation_motion", False)
+                    is True
+                )
+                if not (requires_kernel or simulation_delegate):
                     raise SkillContractError(
                         "a motion skill may only carry a Kernel motion delegate "
-                        "(requires_kernel_session=True), never a plain callable"
+                        "(requires_kernel_session=True) or an explicit "
+                        "simulation motion delegate, never a plain callable"
+                    )
+                if not requires_kernel and self.kernel_capability != (
+                    getattr(self.implementation, "kernel_capability", None)
+                ):
+                    raise SkillContractError(
+                        "the simulation motion delegate dispatches "
+                        f"{getattr(self.implementation, 'kernel_capability', None)!r}, "
+                        f"not {self.kernel_capability!r}"
                     )
                 delegate_capability = getattr(self.implementation, "kernel_capability", None)
-                if delegate_capability != self.kernel_capability:
+                if requires_kernel and delegate_capability != self.kernel_capability:
                     raise SkillContractError(
                         "the motion delegate dispatches "
                         f"{delegate_capability!r}, not {self.kernel_capability!r}"

@@ -70,6 +70,29 @@ token and a single-use, round-scoped execution permit. The POSIX build is
 supported; a Windows host build returns a deterministic failure if a bridge is
 configured.
 
+### Kernel authorization signer (CAP-16-02-03-02A-03C-02)
+
+The host owns one `HmacSha256Signer` for experimental AgentIntent v2 requests.
+It is configured through the same environment mechanism as the bridge:
+
+| Variable | Meaning |
+|---|---|
+| `VLN_KERNEL_AUTHORIZATION_KEY` | Raw key bytes, or `hex:<hex>`; at least 32 bytes. Never logged. |
+| `VLN_KERNEL_AUTHORIZATION_KEY_ID` | Non-blank key id (<= 128 characters). |
+
+An absent, partial or invalid configuration leaves ordinary v1 requests
+working but rejects every v2 request (`authorization-unavailable` /
+`authorization-config-invalid`) before any Session or Runtime is created. The
+host never falls back to an unsigned factory or a built-in test key for a v2
+request, and the signer runs before `Runtime::Run`. The signed proof is copied
+from `RuntimeSubmissionResult.authorization` into the optional response field
+`authorization` (`algorithm`, `key_id`, `digest`, `signature`). A proof is not
+an ExecutionPermit.
+
+The CARLA bridge request now also carries `raw_payload`: the exact UTF-8
+payload string the Kernel signed. The existing parsed `payload` object is
+unchanged for the current bridge.
+
 ### Known limits (do not overstate)
 
 - `Runtime` has a one-shot lifecycle, so the host creates a **new Runtime per
@@ -85,9 +108,18 @@ configured.
 
 ### Building
 
-The build consumes a **clean** Agent-Kernel source tree via
-`git archive <sha>` (never the dirty working tree), and a JSON library. This
-CMake file hardcodes no machine path; both inputs are supplied by the caller:
+The build consumes an Agent-Kernel source tree and a JSON library. This CMake
+file hardcodes no machine path; both inputs are supplied by the caller. For a
+release build use a **clean** tree obtained with `git archive <sha>`; that
+archive must include the `authorization` sources added by
+CAP-16-02-03-02A-03C. CMake now fails closed if the tree lacks
+`authorization_proof.hpp`, `authorization_signer.hpp`,
+`authorization_signer.cpp`, or a signer-aware `RuntimePublicApiAdapter`, so an
+old archive cannot silently produce an unsigned host.
+
+While the signer change is still uncommitted, point `AGENT_KERNEL_SOURCE_DIR`
+at the embedded development worktree (`<repo>/Agent-Kernel`). This reads the
+existing files without committing, stashing or modifying either tree:
 
 ```
 cmake -S runtime_host -B <build-dir> -G Ninja \
@@ -99,8 +131,9 @@ cmake --build <build-dir> --target kernel_host
 
 - `AGENT_KERNEL_SOURCE_DIR` must expose
   `include/agent_kernel/runtime_integration/runtime_execution_authority.hpp`
-  (baseline `a1ea295f0b6da95ccd9140ac7433d8d3bde9b5a2`, obtained with
-  `git archive`).
+  and the authorization signer sources; CMake verifies both.
+- `-DVLN_HOST_BUILD_TESTS=ON` also builds the offline
+  `agent_intent_version_test` executable (no Kernel, CARLA or motion).
 - `NLOHMANN_JSON_INCLUDE_DIR` must contain `<nlohmann/json.hpp>`
   (nlohmann/json, MIT). No new third-party dependency is added by VLN-AVP.
 - Build requirements: C++20 compiler, CMake >= 3.22, Ninja. On MSVC the host

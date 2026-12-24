@@ -1948,6 +1948,13 @@ def _ground_and_blocking(
     for item in objects:
         if not item.has_geometry:
             continue
+        if item.source_kind == "EGO":
+            # The stationary observation ego is the observer, not scene
+            # geometry. Leaving it in blocking makes approach clearance and
+            # candidate scores depend on where the ego happens to be parked;
+            # downstream scene_constraints/live_scene_planning already exclude
+            # source_kind EGO the same way.
+            continue
         classification = item.classification_for_level(level.level_id)
         if classification is None:
             continue

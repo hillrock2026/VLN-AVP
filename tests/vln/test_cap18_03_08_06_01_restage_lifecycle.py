@@ -12,6 +12,8 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
+import pytest
+
 from vln.carla.alignment_route import AlignmentRouteStatus
 from vln.carla.alignment_scene import bay03_alignment_target
 from vln.parking.alignment import (
@@ -106,6 +108,7 @@ def _execution(
 class _FakePlan:
     phase: str = "FORWARD_TO_STAGING"
     reverse: bool = False
+    length_m: float = 0.30
 
     def to_metadata(self) -> dict:
         return {"phase": self.phase, "reverse": self.reverse}
@@ -455,12 +458,16 @@ def test_case7_complete_two_phase_restage_can_authorize_recovery():
     assert reason is None
 
 
-def test_run13_reverse_phase_does_not_abort_the_restage():
-    """Regression for run-13: lateral worsening is evidence, not a stop."""
+def test_run13_reverse_phase_continues_with_fresh_observed_pose():
+    """CAP-18.03-08-27: a validated intermediate reverse phase continues only
+    after re-planning from the freshly observed CARLA pose; the real sequence
+    converges through a terminal-feasible final forward phase."""
 
     from vln.carla.alignment_control import alignment_round_improved
     from vln.carla.alignment_route import (
         plan_alignment_round,
+        plan_endpoint_admission_violations,
+        terminal_pose_violations,
         validate_alignment_poses,
     )
 
@@ -485,20 +492,30 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
         speed_mps=0.0,
         stopped=True,
     )
-    after_pose = {
-        "pose": (-3.8997, -14.2827, math.radians(-86.415)),
+    current_pose = {
+        "pose": (-3.0424, -15.237, math.radians(-63.7342)),
     }
     budget = AlignmentBudget(max_rounds=2)
     execute_count = {"n": 0}
+    planned_plans = []
     records = []
+    budgets = [budget]
 
-    def verify(_measurement):
-        return _Verification(False)
+    def verify(measurement_candidate):
+        return _Verification(
+            abs(measurement_candidate.longitudinal_error_m)
+            <= target.tolerances.longitudinal_m
+            and abs(measurement_candidate.lateral_error_m)
+            <= target.tolerances.lateral_m
+            and abs(measurement_candidate.heading_error_deg)
+            <= target.tolerances.heading_deg
+        )
 
-    def plan(measurement, budget_candidate, round_index):
+    def plan(measurement_candidate, budget_candidate, round_index):
+        planned_plans.append((measurement_candidate, round_index))
         return plan_alignment_round(
             target,
-            measurement,
+            measurement_candidate,
             budget=budget_candidate,
             round_index=round_index,
             region_margin_m=0.0,
@@ -507,17 +524,18 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
 
     def preflight(plan_candidate):
         violations = validate_alignment_poses(target, plan_candidate.poses)
-        return {"ok": not violations, "reasons": list(violations)}
+        admission = plan_endpoint_admission_violations(
+            target, plan_candidate, budget=budgets[0]
+        )
+        return {
+            "ok": not violations and not admission,
+            "reasons": list(violations) + list(admission),
+        }
 
     def execute(plan_candidate, _round_index):
         execute_count["n"] += 1
-        if execute_count["n"] == 1:
-            pose = after_pose["pose"]
-            travelled = 1.28
-        else:
-            pose = plan_candidate.end_pose
-            after_pose["pose"] = pose
-            travelled = float(plan_candidate.length_m)
+        pose = plan_candidate.end_pose
+        current_pose["pose"] = pose
         return {
             "ok": True,
             "kernel": {},
@@ -528,7 +546,7 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
                 "phase_success": True,
                 "stopped": True,
                 "collision_count": 0,
-                "travelled_m": travelled,
+                "travelled_m": float(plan_candidate.length_m),
                 "sim_seconds": 10.0,
                 "pre_state": {
                     "x": pose[0],
@@ -538,6 +556,7 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
                 "post_state": {
                     "x": pose[0],
                     "y": pose[1],
+                    "yaw_rad": pose[2],
                     "speed": 0.0,
                 },
                 "records": [],
@@ -545,7 +564,7 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
         }
 
     def measure():
-        x, y, yaw = after_pose["pose"]
+        x, y, yaw = current_pose["pose"]
         return (
             measure_alignment(
                 target,
@@ -567,6 +586,12 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
             after=after,
         )
 
+    def on_phase(record, _after_measurement, _after_state, _execution):
+        records.append(record)
+        budgets[0] = budgets[0].record_round(
+            float(record["execution"]["travelled_m"])
+        )
+
     result = run_restage_phase_loop(
         target=target,
         initial_measurement=initial,
@@ -578,22 +603,40 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
         execute_phase=execute,
         measure_state=measure,
         phase_improved=improved,
-        on_phase=lambda record, _a, _s, _e: records.append(record),
+        on_phase=on_phase,
     )
 
     assert execute_count["n"] == 2
-    assert records[0]["phase"] == "REVERSE_ALIGN"
-    assert records[0]["improvement"]["ok"] is False
-    assert any(
-        "lateral_worsened" in reason
-        for reason in records[0]["improvement"]["reasons"]
-    )
-    assert records[0]["phase_validity"]["ok"] is True
+    assert result.status == RESTAGE_LOOP_COMPLETE
+    assert len(planned_plans) >= 2
+    first_measurement, first_round = planned_plans[0]
+    second_measurement, second_round = planned_plans[1]
+    assert first_round == 1 and second_round == 2
+    assert len(records) == 2
+    first_candidate = records[0]["plan"]
+    second_candidate = records[1]["plan"]
+    assert first_candidate["phase"] == "REVERSE_ALIGN"
+    assert first_candidate["intermediate"] is True
+    assert first_candidate["intermediate_safety_contract"]["ok"] is True
+    assert first_candidate["continuation"]["ok"] is True
+    assert records[0]["terminal_feasibility"]["ok"] is False
     assert records[0]["continuation"]["action"] == PHASE_ACTION_CONTINUE
-    assert records[0]["continuation"]["reasons"] == [
-        "phase_improved_false_continue_for_next_phase"
-    ]
-    assert result.executed_phase_count == 2
+    assert second_candidate["phase"] == "FORWARD_TO_STAGING"
+    assert second_candidate["intermediate"] is False
+    # The second phase was planned from the freshly observed pose, which is
+    # exactly the first phase endpoint the execution reported.
+    first_end = first_candidate["end_pose"]
+    assert second_measurement.x == pytest.approx(first_end["x"], abs=2e-4)
+    assert second_measurement.y == pytest.approx(first_end["y"], abs=2e-4)
+    assert second_candidate["checks"]["terminal_tolerances_satisfied"] is True
+    assert terminal_pose_violations(
+        target,
+        second_candidate["end_pose"]["x"],
+        second_candidate["end_pose"]["y"],
+        math.radians(second_candidate["end_pose"]["yaw_deg"]),
+    ) == ()
+    assert records[1]["continuation"]["action"] == PHASE_ACTION_COMPLETE
+    assert result.final_verification.completed is True
 
 
 def test_case8_two_phase_restage_does_not_imply_entry_feasible():

@@ -310,6 +310,42 @@ def test_synthetic_bay_is_discovered_with_source_and_approach():
     assert best.level_id == model.dominant_level_id
 
 
+def test_observation_ego_is_not_a_blocking_obstacle():
+    # A stationary observation ego parked in the approach corridor must not
+    # change measured candidate geometry: it is the observer, not scene
+    # evidence. Previously it entered blocking and shortened approach depth,
+    # which changed candidate scores and the NMS-selected envelope.
+    scene = _bay_scene()
+
+    def bay_candidates(model):
+        return [
+            (
+                item.candidate_id,
+                item.status,
+                item.center_world_m,
+                item.length_m,
+                item.width_m,
+                item.approach_depth_m,
+            )
+            for item in model.candidates
+            if math.hypot(
+                item.center_world_m[0] - 2.5, item.center_world_m[1] - 1.0
+            )
+            <= 0.75
+            and abs(item.heading_deg) < 1.0
+        ]
+
+    without_ego = reconstruct_scene_geometry(_snapshot(scene), config=_config())
+    with_ego = reconstruct_scene_geometry(
+        _snapshot(scene, ego=_ego_state(True, x=2.5, y=4.0, z=5.8)),
+        config=_config(),
+    )
+    assert bay_candidates(without_ego)
+    # The ego object is still recorded for downstream consumers that filter it.
+    assert any(item.source_kind == "EGO" for item in with_ego.objects)
+    assert bay_candidates(with_ego) == bay_candidates(without_ego)
+
+
 def test_no_boundary_geometry_produces_no_candidate():
     ground = _static("ground", _box((3.0, 3.0, 5.8), (7.0, 7.5, 0.05)))
     model = reconstruct_scene_geometry(_snapshot([ground]), config=_config())

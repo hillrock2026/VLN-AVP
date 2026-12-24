@@ -22,6 +22,7 @@ import pytest
 
 from vln.carla import steering_telemetry as telemetry
 from vln.carla.kernel_bridge import CarlaExecutionBridge
+from vln.carla.parking_verdict import PARKING_FOOTPRINT
 from vln.learning.trajectory_skills import ingest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -708,6 +709,11 @@ class _TickEgo:
         self.control = _VehicleControl()
         self.controls = []
         self.events = []
+        self.bounding_box = SimpleNamespace(
+            location=SimpleNamespace(x=0.0, y=0.0, z=0.0),
+            rotation=SimpleNamespace(pitch=0.0, yaw=0.0, roll=0.0),
+            extent=SimpleNamespace(x=2.503, y=0.9405, z=0.7702),
+        )
 
     def get_transform(self):
         return _Transform(self.x, self.y, 5.8, self.yaw_deg)
@@ -748,6 +754,15 @@ class _TickSession:
 
     def sim_time(self):
         return self.world.elapsed
+
+    def ray_hit(self, start, end):
+        return None
+
+    def ray(self, start, end):
+        return None
+
+    def floor_at(self, x, y, z=7.0):
+        return 5.8
 
 
 def _entry_route():
@@ -953,6 +968,7 @@ def test_alignment_loop_records_the_same_telemetry_envelope():
                 boundary_clearance_m=0.05,
                 obstacle_clearance_m=0.20,
             ),
+            footprint=PARKING_FOOTPRINT,
             bay_id="bay03",
         )
         plan = SimpleNamespace(

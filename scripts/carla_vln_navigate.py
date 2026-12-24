@@ -190,13 +190,19 @@ from vln.carla.underground_carpark_parking import (  # noqa: E402
     underground_carpark_parking_graph,
 )
 from vln.client import HostClient, build_request  # noqa: E402
+from vln.simulation_motion import (  # noqa: E402
+    SIMULATION_MOTION_CAPABILITY,
+    build_stage_motion_request,
+    is_simulation_motion_client,
+)
 from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.ipc.envelope import HostKind, Request  # noqa: E402
 from vln.nav import VehiclePose  # noqa: E402
 from vln.nav.binding_runtime import (  # noqa: E402
     BindingRuntimeError,
-    load_binding_artifact,
+    load_binding_artifact_document,
     resolve_bound_goal,
+    validate_prebound_binding,
 )
 from vln.nav.visual_recovery import (  # noqa: E402
     RecoveryBudget,
@@ -1167,7 +1173,7 @@ def _permit_telemetry_context(permit, *, run_id=None, stage=None) -> dict:
 
     context = getattr(permit, "context", None)
     context = context if isinstance(context, dict) else {}
-    return steering_telemetry.build_transaction_provenance(
+    provenance = steering_telemetry.build_transaction_provenance(
         request_id=getattr(permit, "request_id", None),
         intent_id=getattr(permit, "intent_id", None),
         session_id=(
@@ -1184,9 +1190,26 @@ def _permit_telemetry_context(permit, *, run_id=None, stage=None) -> dict:
         direction=context.get("direction"),
         run_id=run_id,
         source=(
-            "ExecutionPermit (Kernel-authorized parking.move) + live ego actor"
+            "SimulationMotionDelegate (explicit simulation-development "
+            "motion boundary, no Kernel authorization) + live ego actor"
+            if getattr(permit, "simulation_motion", False)
+            else "ExecutionPermit (Kernel-authorized parking.move) + live ego actor"
         ),
     )
+    if getattr(permit, "simulation_motion", False):
+        provenance.update(
+            {
+                "capability_id": SIMULATION_MOTION_CAPABILITY,
+                "authorization_path": "simulation_development_explicit_motion_boundary",
+                "runtime_mode": "simulation_development",
+                "run_mode": "simulation_development",
+                "evidence_scope": "simulation_development",
+                "simulation_development": True,
+                "simulation_motion": True,
+                "production_evidence_allowed": False,
+            }
+        )
+    return provenance
 
 
 def _record_step_telemetry(
@@ -4343,39 +4366,43 @@ def _validate_kernel_correlation(response, request, intent, transaction):
     execution, and both sides report the same real post-execution state.
     """
 
+    simulation_response = response.host_kind == HostKind.SIMULATION
     if response.request_id != request.request_id:
         return (
             "response request_id does not match the request: "
             f"{response.request_id!r} != {request.request_id!r}",
             None,
         )
-    if response.host_kind != HostKind.KERNEL:
+    if not simulation_response and response.host_kind != HostKind.KERNEL:
         return f"response host_kind is {response.host_kind!r}, not 'kernel'", None
     if not response.ok:
         detail = ""
         if response.error:
             detail = f" ({response.error.get('code')}: {response.error.get('message')})"
-        return f"Kernel response is not ok{detail}", None
+        return f"Host response is not ok{detail}", None
     if response.execution_status != "completed":
         return (
-            f"Kernel execution_status is {response.execution_status!r}, not 'completed'",
+            f"Host execution_status is {response.execution_status!r}, not 'completed'",
             None,
         )
     if response.output is None:
-        return "Kernel completed without a parking.move output", None
+        return "Host completed without a parking.move output", None
     try:
         output = json.loads(response.output)
     except ValueError as exc:
-        return f"Kernel output is not valid JSON: {exc}", None
+        return f"Host output is not valid JSON: {exc}", None
     if not isinstance(output, dict):
-        return "Kernel output is not a JSON object", None
+        return "Host output is not a JSON object", None
     if output.get("output_version") != "2":
         return f"unexpected output_version {output.get('output_version')!r}", None
     if output.get("status") != "carla_completed":
         return f"unexpected output status {output.get('status')!r}", None
     if output.get("execution_mode") != "carla":
         return f"unexpected execution_mode {output.get('execution_mode')!r}", None
-    if output.get("action") != intent.action:
+    expected_action = (
+        SIMULATION_MOTION_CAPABILITY if simulation_response else intent.action
+    )
+    if output.get("action") != expected_action:
         return "output action does not match the intent", None
     if output.get("intent_id") != intent.intent_id:
         return "output intent_id does not match the intent", None
@@ -4383,6 +4410,19 @@ def _validate_kernel_correlation(response, request, intent, transaction):
         return "output request_id does not match the IPC request", None
     if output.get("target") != intent.target.to_object():
         return "output target does not match the intent target", None
+    if simulation_response:
+        provenance = output.get("simulation_provenance")
+        if (
+            not isinstance(provenance, dict)
+            or provenance.get("runtime_mode") != "simulation_development"
+            or provenance.get("simulation_development") is not True
+            or provenance.get("production_evidence_allowed") is not False
+        ):
+            return (
+                "simulation output lacks explicit simulation_development "
+                "provenance",
+                None,
+            )
 
     if transaction is None:
         return "the capability bridge has no transaction for this request", None
@@ -4390,6 +4430,24 @@ def _validate_kernel_correlation(response, request, intent, transaction):
         return "bridge transaction request_id does not match", None
     if transaction.get("intent_id") != intent.intent_id:
         return "bridge transaction intent_id does not match", None
+    if simulation_response:
+        if (
+            transaction.get("runtime_mode") != "simulation_development"
+            or transaction.get("simulation_development") is not True
+            or transaction.get("production_evidence_allowed") is not False
+            or not isinstance(transaction.get("simulation_provenance"), dict)
+        ):
+            return (
+                "simulation response requires a simulation-provenance "
+                "transaction",
+                None,
+            )
+    elif (
+        transaction.get("runtime_mode") == "simulation_development"
+        or transaction.get("simulation_development") is True
+        or transaction.get("simulation_motion") is True
+    ):
+        return "a simulation transaction cannot validate a production response", None
     if transaction.get("authorized") is not True:
         return f"bridge did not authorize the request: {transaction.get('reason')}", None
     if transaction.get("handler_started") is not True:
@@ -4406,9 +4464,9 @@ def _validate_kernel_correlation(response, request, intent, transaction):
     vehicle = output.get("vehicle")
     tx_vehicle = transaction.get("vehicle")
     if not isinstance(vehicle, dict) or not isinstance(tx_vehicle, dict):
-        return "Kernel or bridge result has no vehicle evidence", None
+        return "Host or bridge result has no vehicle evidence", None
     if vehicle.get("stopped") is not True or tx_vehicle.get("stopped") is not True:
-        return "vehicle was not confirmed stopped in the Kernel/bridge result", None
+        return "vehicle was not confirmed stopped in the Host/bridge result", None
     for key in ("pre_state", "post_state"):
         left, right = vehicle.get(key), tx_vehicle.get(key)
         if not isinstance(left, dict) or not isinstance(right, dict):
@@ -4771,13 +4829,15 @@ def _execute_segment_via_kernel(
         execution_domain["approach_terminal"] = terminal.to_metadata()
     if terminal_fine_plan is not None:
         execution_domain["terminal_fine_plan"] = dict(terminal_fine_plan)
-    request = build_request(
+    request = build_stage_motion_request(
         intent,
+        host_client=host_client,
         request_id=request_id,
         session_id=host_session_id,
         expected_context_revision=host_context_revision,
         domain=execution_domain,
     )
+    simulation_stage = is_simulation_motion_client(host_client)
     kernel = {
         "called": True,
         "capability_id": request.capability_id,
@@ -4786,14 +4846,21 @@ def _execute_segment_via_kernel(
         "intent_payload": payload,
         "target": intent.target.to_object(),
         "authorization": (
-            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
-            "Runtime::Run -> registered parking.move invoker"
+            "simulation_development explicit motion boundary "
+            "(SimulationMotionDelegate; no Kernel authorization, no permit, "
+            "no HMAC)"
+            if simulation_stage
+            else (
+                "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
+                "Runtime::Run -> registered parking.move invoker"
+            )
         ),
         "route_target_node_id": target_node_id,
         "route_node_ids": route_node_ids,
         "session_id": host_session_id,
         "expected_context_revision": host_context_revision,
         "domain": execution_domain,
+        "simulation_development": bool(simulation_stage),
     }
 
     started = time.monotonic()
@@ -4991,6 +5058,24 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
     provided_ego = runtime.get("ego")
     provided_host = runtime.get("host_client")
     provided_bridge = runtime.get("bridge")
+    simulation_motion = runtime.get("simulation_motion")
+    if getattr(args, "simulation_motion", False) and simulation_motion is None:
+        raise ValueError(
+            "--simulation-motion requires the runtime SimulationMotionGateway; "
+            "the CLI flag alone can never execute vehicle motion"
+        )
+    if simulation_motion is not None:
+        if not getattr(simulation_motion, "is_simulation_motion_gateway", False):
+            raise ValueError(
+                "runtime simulation_motion must be a SimulationMotionGateway"
+            )
+        if provided_host is not None and not is_simulation_motion_client(provided_host):
+            raise ValueError(
+                "simulation motion cannot use a non-simulation host client"
+            )
+        provided_host = simulation_motion.host_client
+        provided_bridge = simulation_motion.bridge
+    simulation_motion_active = simulation_motion is not None
     out_dir = Path(args.output_dir) if args.output_dir else REPO_ROOT / "docs" / "evidence" / "carla-01e"
     out_dir.mkdir(parents=True, exist_ok=True)
     task_label = getattr(args, "task_label", TASK_LABEL)
@@ -5040,8 +5125,14 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         spawn_pose_source = "explicit_near_start_node"
     host_session_id = runtime.get("host_session_id")
     host_context_revision = runtime.get("host_context_revision")
+    if simulation_motion_active:
+        if host_session_id is None:
+            host_session_id = getattr(args, "session_id", None) or run_id
+        host_context_revision = simulation_motion.current_revision()
     kernel_exe = None
-    requested_kernel = getattr(args, "kernel_host", None)
+    requested_kernel = (
+        None if simulation_motion_active else getattr(args, "kernel_host", None)
+    )
     if requested_kernel:
         kernel_exe = (
             os.environ.get("VLN_KERNEL_HOST_EXE")
@@ -5056,6 +5147,11 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             raise ValueError(f"--kernel-host is not an executable file: {kernel_exe}")
         kernel_exe = os.path.abspath(kernel_exe)
     host_planner = bool(getattr(args, "host_planner", False))
+    if simulation_motion_active and host_planner:
+        raise ValueError(
+            "--host-planner is not available in simulation_development; the "
+            "simulation runtime does not create a Kernel Host planner bridge"
+        )
     if host_planner:
         if not kernel_exe:
             raise ValueError("--host-planner requires --kernel-host")
@@ -5225,6 +5321,27 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         "stop": None,
         "error": None,
     }
+    if simulation_motion_active:
+        result["meta"]["execution_mode"] = "simulation_development"
+        result["meta"]["agent_kernel"] = {
+            "used": False,
+            "simulation_motion": True,
+            "capability_id": SIMULATION_MOTION_CAPABILITY,
+            "authorization_path": (
+                "explicit simulation_development motion boundary "
+                "(SimulationMotionDelegate; no Kernel session/permit/HMAC)"
+            ),
+            "production_execution": False,
+            "production_evidence_allowed": False,
+            "reason": (
+                "each arbitrated segment is dispatched to the in-process "
+                "simulation gateway which runs the existing CARLA controller"
+            ),
+        }
+        result["meta"]["approach_continuation"]["scope"] = (
+            "Approach stop-index only; every segment is dispatched through the "
+            "explicit simulation-development motion boundary"
+        )
 
     task_memory = NavigationTaskMemory(
         task_id=f"{task_label}-{run_id}",
@@ -5572,7 +5689,8 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         )
         result["initial_goal_evaluation"] = initial_goal.to_metadata()
 
-        if kernel_exe:
+        kernel_execution_active = bool(kernel_exe) or simulation_motion_active
+        if kernel_execution_active:
             def _handle_kernel_execution(permit):
                 """Run one already-authorized segment on the existing controller."""
 
@@ -5669,6 +5787,10 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 bridge = provided_bridge
                 bridge.set_handler(_handle_kernel_execution)
             else:
+                if simulation_motion_active:
+                    raise ValueError(
+                        "simulation motion requires the provided simulation bridge"
+                    )
                 bridge = CarlaExecutionBridge(
                     _handle_kernel_execution,
                     request_timeout_s=max(
@@ -5688,10 +5810,13 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 host_client = HostClient([kernel_exe], env=host_env)
             result["meta"]["agent_kernel"]["bridge"] = {
                 "endpoint": bridge.endpoint,
-                "single_use_permits": True,
+                "single_use_permits": not simulation_motion_active,
                 "token_recorded": False,
+                "simulation_motion": bool(simulation_motion_active),
             }
-            if host_planner or getattr(args, "session_id", None):
+            if not simulation_motion_active and (
+                host_planner or getattr(args, "session_id", None)
+            ):
                 host_session_id = getattr(args, "session_id", None) or run_id
                 session_response, session_output = _kernel_session_control(
                     host_client,
@@ -7279,7 +7404,7 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     round_result.get("route_clearance"),
                     continuation,
                 )
-            elif kernel_exe:
+            elif kernel_execution_active:
                 execution = _execute_segment_via_kernel(
                     session,
                     ego,
@@ -9451,6 +9576,16 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         help="Kernel host timeout for one CARLA capability execution (ms)",
     )
     parser.add_argument(
+        "--simulation-motion",
+        action="store_true",
+        default=False,
+        help=(
+            "explicit simulation_development motion boundary: dispatch each "
+            "segment to the runtime SimulationMotionGateway instead of a "
+            "production Kernel Host"
+        ),
+    )
+    parser.add_argument(
         "--host-planner",
         action="store_true",
         help=(
@@ -9631,14 +9766,39 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 "--target-binding-json requires --scenario carpark_parking: the "
                 "bound slot nodes belong to the parking graph"
             )
+        if (
+            not args.binding_dry_run
+            and (
+                args.parking_instruction is None
+                or not str(args.parking_instruction).strip()
+            )
+        ):
+            parser.error(
+                "--target-binding-json requires --parking-instruction so the "
+                "artifact can be validated against the current task"
+            )
         try:
-            binding_artifact = load_binding_artifact(args.target_binding_json)
+            binding_artifact, binding_document = (
+                load_binding_artifact_document(args.target_binding_json)
+            )
+            binding_validation = validate_prebound_binding(
+                binding_artifact,
+                instruction=(
+                    args.parking_instruction
+                    if args.parking_instruction is not None
+                    else binding_artifact.instruction
+                ),
+                target_bay_id=binding_artifact.bay_id or "",
+                target_slot_node_id=binding_artifact.slot_node_id or "",
+                artifact_metadata=binding_document,
+            )
             bound_goal = resolve_bound_goal(
                 binding_artifact,
                 instruction=args.parking_instruction,
             )
         except BindingRuntimeError as error:
             parser.error(str(error))
+        args.target_binding_validation = binding_validation
         args.target_binding_artifact = binding_artifact
         args.target_binding_meta = binding_artifact.to_metadata()
         args.target_id = args.target_id or binding_artifact.bay_id
@@ -9698,7 +9858,9 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
             parser.error(
                 "--joint-connector-plan requires --target-approach-only"
             )
-        if not args.kernel_host:
+        if not args.kernel_host and not getattr(
+            args, "simulation_motion", False
+        ):
             parser.error(
                 "--joint-connector-plan requires --kernel-host: a joint "
                 "candidate may only execute through the Agent-Kernel"

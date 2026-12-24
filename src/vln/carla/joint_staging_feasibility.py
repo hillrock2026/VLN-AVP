@@ -28,22 +28,39 @@ distribution.
 
 from __future__ import annotations
 
+import functools
 import math
 import time
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from vln.carla.entry_maneuvers import (
+    STAGING_DISPOSITION_ENTRY_SELECTOR_REJECTED,
     STAGING_DISPOSITION_JOINT_QUALIFICATION_REJECTED,
-    STAGING_DISPOSITION_ORDERED_AFTER_BUDGET,
     STAGING_DISPOSITION_SELECTED,
+    STAGING_DISPOSITION_UNASSESSED,
     ProductionEntryQualification,
     _fair_pose_order,
     qualify_production_entry_route,
 )
+from vln.carla.evidence_deadline import (
+    EvidenceDeadline,
+    EvidenceDeadlineExpired,
+    evidence_deadline_scope,
+    raise_if_active_deadline_expired,
+)
+from vln.carla.performance_instrumentation import (
+    fingerprint_payload,
+    performance_scope,
+    record_operation,
+    traced_operation,
+)
+from vln.carla.evidence_budget import build_evidence_budget_snapshot
 from vln.carla.entry_reachability import (
-    SteeringEvidenceValidity,
+    DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+    EVIDENCE_MODE_LIVE,
+    evaluate_post_execution_support,
     evaluate_steering_evidence_validity,
 )
 from vln.carla.parking_geometry import Footprint
@@ -54,13 +71,18 @@ from vln.carla.reposition_maneuvers import (
     sample_maneuver,
     wrap_angle,
 )
-from vln.carla.route_control import MAX_STEER_EFF as _MAX_STEER_EFF
+from vln.carla.route_control import (
+    MAX_STEER_EFF as _MAX_STEER_EFF,
+    WHEELBASE as _WHEELBASE,
+)
+from vln.parking.alignment import AlignmentTolerances
 from vln.parking.entry import EntryBudget, EntryTolerances
 
 __all__ = [
     "ENDPOINT_EVIDENCE_REAL_OBSERVED",
     "ENDPOINT_EVIDENCE_BOUNDED_DERIVED",
     "ENDPOINT_EVIDENCE_PLANNER_TOLERANCE",
+    "ENDPOINT_EVIDENCE_ALIGNMENT_TOLERANCE",
     "ENDPOINT_EVIDENCE_PLAN_PREDICTION",
     "JOINT_STATUS_ROBUST_EXECUTABLE",
     "JOINT_STATUS_NOMINAL_ONLY",
@@ -72,8 +94,11 @@ __all__ = [
     "JOINT_STATUS_SEARCH_BUDGET_EXHAUSTED",
     "JOINT_STATUS_NO_EXECUTABLE_STAGING",
     "JOINT_STATUS_PREDICTED_ENDPOINT_INFEASIBLE",
+    "JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT",
+    "JOINT_STATUS_UNASSESSED",
     "EndpointError",
     "EndpointScenario",
+    "ErrorAwareCandidateSpec",
     "NominalEntryEvidence",
     "RestagingQualification",
     "EndpointEvaluation",
@@ -81,6 +106,10 @@ __all__ = [
     "JointSearchResult",
     "endpoint_error_between",
     "perturb_pose",
+    "compensated_pose_for_error",
+    "execution_error_hypotheses",
+    "generate_error_aware_staging_candidates",
+    "row_from_entry_qualification",
     "default_endpoint_scenarios",
     "nominal_from_qualification",
     "nominal_from_staging_candidate",
@@ -90,6 +119,7 @@ __all__ = [
     "evaluate_joint_staging",
     "RECORDED_RESTAGING_ENDPOINT_ERROR",
     "production_endpoint_scenarios",
+    "JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT",
     "restaging_qualification_from_plan",
     "RobustStagingCandidate",
     "RobustStagingSelection",
@@ -112,10 +142,20 @@ JOINT_STATUS_NO_EXECUTABLE_STAGING = "NO_EXECUTABLE_STAGING"
 #: is a planning-level infeasibility that the ideal-goal-only qualification
 #: missed (run-03 candidate A/B: 2.711 deg / 3.289 deg predicted heading error).
 JOINT_STATUS_PREDICTED_ENDPOINT_INFEASIBLE = "PREDICTED_ENDPOINT_INFEASIBLE"
+#: The planned Restaging maneuver's conservative post-execution closed-loop
+#: support lower bound cannot support the candidate Entry steering demand.
+JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT = "EXECUTION_SUPPORT_INSUFFICIENT"
+#: A candidate that was intentionally not submitted to the expensive joint
+#: evaluation because a declared search/selector budget or candidate cap was
+#: exhausted. It is never classified as INFEASIBLE.
+JOINT_STATUS_UNASSESSED = "UNASSESSED"
 
 ENDPOINT_EVIDENCE_REAL_OBSERVED = "REAL_OBSERVED"
 ENDPOINT_EVIDENCE_BOUNDED_DERIVED = "BOUNDED_DERIVED_FROM_OBSERVED"
 ENDPOINT_EVIDENCE_PLANNER_TOLERANCE = "PLANNER_TOLERANCE_BOUND"
+#: The upstream Alignment gate accepts state uncertainty up to AlignmentTolerances.
+#: Entry really starts from that accepted state, so robustness must cover it.
+ENDPOINT_EVIDENCE_ALIGNMENT_TOLERANCE = "ALIGNMENT_TOLERANCE_ENVELOPE"
 #: Absolute endpoint predicted by the Restaging plan itself (not an execution
 #: observation). Always evaluated so the plan's own delivery error is included.
 ENDPOINT_EVIDENCE_PLAN_PREDICTION = "PLAN_PREDICTED_ENDPOINT"
@@ -191,6 +231,8 @@ class NominalEntryEvidence:
     overall_reachability: Optional[str] = None
     margins: Mapping[str, Any] = field(default_factory=dict)
     reasons: tuple[str, ...] = ()
+    source: str = "nominal"
+    compensation: Optional[Mapping[str, Any]] = None
 
     def to_metadata(self) -> dict:
         return {
@@ -202,6 +244,10 @@ class NominalEntryEvidence:
             },
             "candidate_id": self.candidate_id,
             "family": self.family,
+            "source": self.source,
+            "compensation": (
+                None if self.compensation is None else dict(self.compensation)
+            ),
             "route_hash": self.route_hash,
             "route_length_m": self.route_length_m,
             "preview_clearance_m": self.preview_clearance_m,
@@ -229,6 +275,7 @@ class RestagingQualification:
     endpoint_position_error_m: Optional[float] = None
     endpoint_heading_error_deg: Optional[float] = None
     min_obstacle_clearance_m: Optional[float] = None
+    min_boundary_clearance_m: Optional[float] = None
     remaining_budget_m: Optional[float] = None
     reasons: tuple[str, ...] = ()
     plan_status: Optional[str] = None
@@ -239,6 +286,10 @@ class RestagingQualification:
     predicted_position_error_m: Optional[float] = None
     #: Signed predicted heading error ``predicted_yaw - goal_yaw`` in degrees.
     predicted_heading_error_deg: Optional[float] = None
+    #: Predicted steering-command profile/duration extracted from the selected
+    #: maneuver (primitives when available, otherwise conservative path-length
+    #: fallback). Used to bound post-execution closed-loop support degradation.
+    maneuver_profile: Mapping[str, Any] = field(default_factory=dict)
 
     def to_metadata(self) -> dict:
         return {
@@ -253,6 +304,7 @@ class RestagingQualification:
             "endpoint_position_error_m": self.endpoint_position_error_m,
             "endpoint_heading_error_deg": self.endpoint_heading_error_deg,
             "min_obstacle_clearance_m": self.min_obstacle_clearance_m,
+            "min_boundary_clearance_m": self.min_boundary_clearance_m,
             "remaining_budget_m": self.remaining_budget_m,
             "predicted_endpoint_pose": (
                 None
@@ -267,6 +319,7 @@ class RestagingQualification:
             ),
             "predicted_position_error_m": self.predicted_position_error_m,
             "predicted_heading_error_deg": self.predicted_heading_error_deg,
+            "maneuver_profile": dict(self.maneuver_profile),
             "reasons": list(self.reasons),
         }
 
@@ -404,6 +457,262 @@ def perturb_pose(
     return (nx, ny, yaw + math.radians(error.heading_deg))
 
 
+def compensated_pose_for_error(
+    goal_pose: Sequence[float], error: EndpointError
+) -> tuple[float, float, float]:
+    """Exact inverse of :func:`perturb_pose` in the compensated pose's frame.
+
+    If an execution is expected to deliver ``perturbed = perturb_pose(goal,
+    error)``, this returns the commanded goal whose expected delivered pose is
+    the requested nominal ``goal_pose``. The translation is rotated by the
+    compensated goal's heading (``goal_yaw - error.heading``), not the original
+    goal yaw, so the transform is exact under heading error.
+    """
+
+    if not isinstance(error, EndpointError):
+        raise TypeError("error must be an EndpointError")
+    x, y, yaw = _pose3(goal_pose)
+    compensated_yaw = wrap_angle(yaw - math.radians(error.heading_deg))
+    forward = (math.cos(compensated_yaw), math.sin(compensated_yaw))
+    left = (-math.sin(compensated_yaw), math.cos(compensated_yaw))
+    nx = x - (
+        forward[0] * error.longitudinal_m + left[0] * error.lateral_m
+    )
+    ny = y - (
+        forward[1] * error.longitudinal_m + left[1] * error.lateral_m
+    )
+    return (nx, ny, compensated_yaw)
+
+
+def execution_error_hypotheses(
+    *,
+    observed_error: Optional[EndpointError] = None,
+    endpoint_scenarios: Optional[Sequence[EndpointScenario]] = None,
+) -> tuple[EndpointScenario, ...]:
+    """Conservative axis/sign hypotheses derived from bounded error evidence.
+
+    The single real Restaging observation is not treated as a deterministic
+    coordinate offset. Each base bounded scenario is decomposed into isolated
+    heading, longitudinal and lateral hypotheses plus its full vector, with
+    deterministic de-duplication. Heading is visited first because the tested
+    Restaging family preserves vehicle heading at the predicted endpoint.
+    """
+
+    base = (
+        tuple(endpoint_scenarios)
+        if endpoint_scenarios is not None
+        else production_endpoint_scenarios(observed_error)
+    )
+    hypotheses: list[EndpointScenario] = []
+    seen: set[tuple] = set()
+    for scenario in base:
+        err = scenario.error
+        components = (
+            ("heading_only", EndpointError(0.0, 0.0, err.heading_deg)),
+            (
+                "longitudinal_only",
+                EndpointError(err.longitudinal_m, 0.0, 0.0),
+            ),
+            ("lateral_only", EndpointError(0.0, err.lateral_m, 0.0)),
+            ("full", err),
+        )
+        for suffix, component in components:
+            if (
+                abs(component.longitudinal_m) <= 1e-12
+                and abs(component.lateral_m) <= 1e-12
+                and abs(component.heading_deg) <= 1e-12
+            ):
+                continue
+            key = (
+                round(component.longitudinal_m, 6),
+                round(component.lateral_m, 6),
+                round(component.heading_deg, 6),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            grade = (
+                scenario.evidence_grade
+                if suffix == "full"
+                else ENDPOINT_EVIDENCE_BOUNDED_DERIVED
+            )
+            hypotheses.append(
+                EndpointScenario(
+                    f"compensate_{scenario.label}_{suffix}",
+                    component,
+                    grade,
+                    provenance={
+                        "source": "execution_error_hypothesis",
+                        "base_scenario": scenario.label,
+                        "component": suffix,
+                        "base_evidence_grade": scenario.evidence_grade,
+                    },
+                )
+            )
+    return tuple(hypotheses)
+
+
+@dataclass(frozen=True)
+class ErrorAwareCandidateSpec:
+    """One compensated staging pose candidate derived from a nominal row."""
+
+    nominal_row: Mapping[str, Any]
+    nominal_pose: tuple[float, float, float]
+    pose: tuple[float, float, float]
+    hypothesis: EndpointScenario
+    nominal_index: int
+
+    @property
+    def label(self) -> str:
+        return self.hypothesis.label
+
+    def to_metadata(self) -> dict:
+        return {
+            "source": "execution_error_compensated",
+            "nominal_candidate_id": self.nominal_row.get("candidate_id"),
+            "nominal_pose": {
+                "x": round(self.nominal_pose[0], 6),
+                "y": round(self.nominal_pose[1], 6),
+                "yaw_deg": round(math.degrees(self.nominal_pose[2]), 6),
+            },
+            "pose": {
+                "x": round(self.pose[0], 6),
+                "y": round(self.pose[1], 6),
+                "yaw_deg": round(math.degrees(self.pose[2]), 6),
+            },
+            "hypothesis": self.hypothesis.to_metadata(),
+            "nominal_index": self.nominal_index,
+        }
+
+
+def _row_pose(row: Mapping[str, Any]) -> tuple[float, float, float]:
+    pose = row.get("pose") or {}
+    return (
+        float(pose.get("x", 0.0)),
+        float(pose.get("y", 0.0)),
+        math.radians(float(pose.get("yaw_deg", 0.0))),
+    )
+
+
+def generate_error_aware_staging_candidates(
+    nominal_rows: Sequence[Mapping[str, Any]],
+    *,
+    endpoint_scenarios: Optional[Sequence[EndpointScenario]] = None,
+    observed_error: Optional[EndpointError] = None,
+    max_candidates: Optional[int] = None,
+) -> tuple[ErrorAwareCandidateSpec, ...]:
+    """Generate conservative compensated staging poses from nominal rows.
+
+    ``nominal_rows`` are preserved by the caller. Each compensation candidate
+    is derived by inverting one bounded execution-error hypothesis in the
+    nominal staging frame. Candidates are de-duplicated against the nominal
+    poses and each other. They are **not** qualified here: the production
+    caller must rebuild and re-validate every Entry route and Restaging plan.
+    Ordering is hypothesis-major then nominal-row-major so every nominal cell
+    gets a fair share of the bounded hypotheses.
+    """
+
+    rows = list(nominal_rows)
+    if not rows:
+        return ()
+    if max_candidates is not None and (
+        type(max_candidates) is not int or max_candidates < 0
+    ):
+        raise ValueError("max_candidates must be a non-negative int or None")
+    if max_candidates == 0:
+        return ()
+    hypotheses = execution_error_hypotheses(
+        observed_error=observed_error,
+        endpoint_scenarios=endpoint_scenarios,
+    )
+    nominal_poses = [_row_pose(row) for row in rows]
+    nominal_keys = {
+        (
+            round(pose[0], 5),
+            round(pose[1], 5),
+            round(math.degrees(pose[2]), 4),
+        )
+        for pose in nominal_poses
+    }
+    seen_compensated: set[tuple] = set()
+    specs: list[ErrorAwareCandidateSpec] = []
+    for hypothesis in hypotheses:
+        for index, (row, nominal_pose) in enumerate(
+            zip(rows, nominal_poses)
+        ):
+            pose = compensated_pose_for_error(
+                nominal_pose, hypothesis.error
+            )
+            key = (
+                round(pose[0], 5),
+                round(pose[1], 5),
+                round(math.degrees(pose[2]), 4),
+            )
+            if key in nominal_keys or key in seen_compensated:
+                continue
+            seen_compensated.add(key)
+            specs.append(
+                ErrorAwareCandidateSpec(
+                    nominal_row=row,
+                    nominal_pose=nominal_pose,
+                    pose=pose,
+                    hypothesis=hypothesis,
+                    nominal_index=index,
+                )
+            )
+            if max_candidates is not None and len(specs) >= max_candidates:
+                return tuple(specs)
+    return tuple(specs)
+
+
+def row_from_entry_qualification(
+    pose: Sequence[float],
+    qualification: ProductionEntryQualification,
+    *,
+    compensation: Optional[Mapping[str, Any]] = None,
+    source: str = "nominal",
+) -> dict:
+    """Build a staging-search-shaped row from a fresh Entry qualification."""
+
+    px, py, pyaw = _pose3(pose)
+    preview = qualification.tracking_preview or {}
+    route = qualification.route
+    return {
+        "pose": {
+            "x": round(px, 6),
+            "y": round(py, 6),
+            "yaw_deg": round(math.degrees(pyaw), 6),
+        },
+        "candidate_id": qualification.candidate_id,
+        "family": qualification.family,
+        "source": source,
+        "compensation": (
+            None if compensation is None else dict(compensation)
+        ),
+        "production_route_hash": (
+            None if route is None else getattr(route, "route_hash", None)
+        ),
+        "route_length_m": qualification.route_length_m,
+        "predicted_executed_clearance_m": preview.get(
+            "min_obstacle_clearance_m"
+        ),
+        "min_obstacle_clearance_m": qualification.min_obstacle_clearance_m,
+        "required_steer_deg": qualification.required_steer_deg,
+        "required_command": qualification.required_command,
+        "overall_reachability": qualification.overall_reachability,
+        "execution_ready": bool(qualification.execution_ready),
+        "start_heading_error_deg": qualification.start_heading_error_deg,
+        "start_offset_m": qualification.start_offset_m,
+        "tracking_preview": (
+            dict(qualification.tracking_preview)
+            if qualification.tracking_preview is not None
+            else None
+        ),
+        "margins": dict(qualification.margins),
+        "reasons": list(qualification.reasons),
+    }
+
+
 #: Recorded real Restaging endpoint error from the CAP-18.03-08-19 run-03
 #: execution: ``measured - staging goal`` in the staging frame. This is a real
 #: historical observation used only as a *bounded* perturbation model for a
@@ -418,14 +727,17 @@ RECORDED_RESTAGING_ENDPOINT_ERROR = EndpointError(
 
 def production_endpoint_scenarios(
     observed: Optional[EndpointError] = None,
+    *,
+    include_alignment_envelope: bool = True,
 ) -> tuple[EndpointScenario, ...]:
     """Endpoint perturbations used by production staging selection.
 
     A caller that measured a real Restaging endpoint for *this* vehicle may
     pass it (graded ``REAL_OBSERVED``). Otherwise the recorded run-03 real
-    endpoint is used as a clearly labelled bounded model. The planner tolerance
-    bound is intentionally not used by default: it is an acceptance bound, not
-    a measured execution error.
+    endpoint is used as a clearly labelled bounded model. The robust set always
+    covers the state envelope the preceding Alignment gate accepts (lateral,
+    longitudinal and heading), because Entry starts from the post-Alignment
+    state even when Restaging itself delivered closer to the goal.
     """
 
     error = observed if observed is not None else RECORDED_RESTAGING_ENDPOINT_ERROR
@@ -434,7 +746,11 @@ def production_endpoint_scenarios(
         if observed is not None
         else ENDPOINT_EVIDENCE_BOUNDED_DERIVED
     )
-    return default_endpoint_scenarios(error, observed_grade=grade)
+    return default_endpoint_scenarios(
+        error,
+        observed_grade=grade,
+        include_alignment_envelope=include_alignment_envelope,
+    )
 
 
 def default_endpoint_scenarios(
@@ -444,14 +760,17 @@ def default_endpoint_scenarios(
     include_tolerance_bound: bool = False,
     tolerance_position_m: float = _ENDPOINT_POSITION_TOL_M,
     tolerance_heading_deg: float = _ENDPOINT_HEADING_TOL_DEG,
+    include_alignment_envelope: bool = False,
 ) -> tuple[EndpointScenario, ...]:
     """Bounded endpoint scenarios, explicitly labelled by evidence grade.
 
     The single real Restaging observation (run-03) is used as measured. The
     remaining scenarios are deliberate sign / axis perturbations of that
     observation so the joint decision cannot rely on the error happening to
-    point in a favourable direction. If requested, the planner's own acceptance
-    tolerance is added as a labelled upper bound.
+    point in a favourable direction. The Alignment tolerance envelope is a
+    separate, clearly labelled contract: it is the largest state deviation the
+    upstream Alignment gate can accept before Entry starts, not an execution
+    measurement or a plan prediction.
     """
 
     scenarios: list[EndpointScenario] = []
@@ -479,6 +798,65 @@ def default_endpoint_scenarios(
                 ),
             )
         )
+    if include_alignment_envelope:
+        tol = AlignmentTolerances()
+        provenance = {
+            "source": "vln.parking.alignment.AlignmentTolerances",
+            "semantics": "upstream Alignment gate accepted state envelope",
+            "lateral_m": tol.lateral_m,
+            "longitudinal_m": tol.longitudinal_m,
+            "heading_deg": tol.heading_deg,
+        }
+        for label, error in (
+            (
+                "alignment_tolerance_lateral_positive",
+                EndpointError(0.0, tol.lateral_m, 0.0),
+            ),
+            (
+                "alignment_tolerance_lateral_negative",
+                EndpointError(0.0, -tol.lateral_m, 0.0),
+            ),
+            (
+                "alignment_tolerance_longitudinal_positive",
+                EndpointError(tol.longitudinal_m, 0.0, 0.0),
+            ),
+            (
+                "alignment_tolerance_longitudinal_negative",
+                EndpointError(-tol.longitudinal_m, 0.0, 0.0),
+            ),
+            (
+                "alignment_tolerance_heading_positive",
+                EndpointError(0.0, 0.0, tol.heading_deg),
+            ),
+            (
+                "alignment_tolerance_heading_negative",
+                EndpointError(0.0, 0.0, -tol.heading_deg),
+            ),
+            (
+                "alignment_tolerance_lateral_heading_pp",
+                EndpointError(0.0, tol.lateral_m, tol.heading_deg),
+            ),
+            (
+                "alignment_tolerance_lateral_heading_pn",
+                EndpointError(0.0, tol.lateral_m, -tol.heading_deg),
+            ),
+            (
+                "alignment_tolerance_lateral_heading_np",
+                EndpointError(0.0, -tol.lateral_m, tol.heading_deg),
+            ),
+            (
+                "alignment_tolerance_lateral_heading_nn",
+                EndpointError(0.0, -tol.lateral_m, -tol.heading_deg),
+            ),
+        ):
+            scenarios.append(
+                EndpointScenario(
+                    label,
+                    error,
+                    ENDPOINT_EVIDENCE_ALIGNMENT_TOLERANCE,
+                    provenance=provenance,
+                )
+            )
     if include_tolerance_bound:
         scenarios.extend(
             (
@@ -517,6 +895,8 @@ def nominal_from_qualification(
     qualification: ProductionEntryQualification,
     *,
     pose: Optional[Sequence[float]] = None,
+    source: str = "nominal",
+    compensation: Optional[Mapping[str, Any]] = None,
 ) -> NominalEntryEvidence:
     preview = qualification.tracking_preview or {}
     return NominalEntryEvidence(
@@ -538,6 +918,10 @@ def nominal_from_qualification(
         overall_reachability=qualification.overall_reachability,
         margins=dict(qualification.margins),
         reasons=tuple(qualification.reasons),
+        source=source,
+        compensation=(
+            None if compensation is None else dict(compensation)
+        ),
     )
 
 
@@ -551,6 +935,7 @@ def nominal_from_staging_candidate(
     yaw = math.radians(float(pose.get("yaw_deg", 0.0)))
     preview = candidate.get("tracking_preview") or {}
     margins = dict(candidate.get("margins") or {})
+    compensation = candidate.get("compensation")
     return NominalEntryEvidence(
         ok=True,
         pose=(float(pose.get("x")), float(pose.get("y")), yaw),
@@ -572,6 +957,12 @@ def nominal_from_staging_candidate(
         overall_reachability=candidate.get("overall_reachability"),
         margins=margins,
         reasons=tuple(candidate.get("reasons") or ()),
+        source=str(candidate.get("source") or "nominal"),
+        compensation=(
+            dict(compensation)
+            if isinstance(compensation, Mapping)
+            else None
+        ),
     )
 
 
@@ -633,6 +1024,168 @@ def qualify_restaging(
             reasons=(f"restaging_planner_error:{type(error).__name__}:{error}",),
         )
     return restaging_qualification_from_plan(plan)
+
+
+def _maneuver_command_profile(maneuver: Any) -> dict:
+    """Extract a conservative predicted command/duration profile.
+
+    The profile is deliberately descriptive and generic: it reads whatever
+    primitives/directions the production maneuver carries, and otherwise
+    degrades to the path length with the production low-speed caps. Missing
+    information stays ``None`` so the post-execution support estimator can fail
+    closed instead of inventing a capability margin.
+    """
+
+    if maneuver is None:
+        return {}
+    from vln.carla.alignment_control import (
+        ALIGNMENT_FORWARD_SPEED_CAP_MPS,
+        ALIGNMENT_REVERSE_SPEED_CAP_MPS,
+    )
+
+    forward_cap = float(ALIGNMENT_FORWARD_SPEED_CAP_MPS)
+    reverse_cap = float(ALIGNMENT_REVERSE_SPEED_CAP_MPS)
+    max_steer_deg = math.degrees(_MAX_STEER_EFF)
+    high_command_threshold = 0.6
+    gear_sequence = tuple(getattr(maneuver, "gear_sequence", ()) or ())
+    directions = tuple(getattr(maneuver, "directions", ()) or ())
+    primitives = tuple(getattr(maneuver, "primitives", ()) or ())
+    path_length = getattr(maneuver, "path_length_m", None)
+    if path_length is None:
+        points = getattr(maneuver, "points", None) or ()
+        try:
+            path_length = float(
+                sum(
+                    math.hypot(
+                        float(points[index][0]) - float(points[index - 1][0]),
+                        float(points[index][1]) - float(points[index - 1][1]),
+                    )
+                    for index in range(1, len(points))
+                )
+            ) if len(points) >= 2 else None
+        except Exception:  # noqa: BLE001 - profile is diagnostic input
+            path_length = None
+    if primitives:
+        forward_length = 0.0
+        reverse_length = 0.0
+        high_command_length = 0.0
+        high_command_time = 0.0
+        predicted_duration = 0.0
+        max_required_steer = 0.0
+        for index, primitive in enumerate(primitives):
+            try:
+                length = float(getattr(primitive, "length_m", 0.0) or 0.0)
+                steer = float(primitive.required_steer_deg(_WHEELBASE))
+            except Exception:  # noqa: BLE001
+                continue
+            direction = (
+                str(directions[index])
+                if index < len(directions)
+                else str(gear_sequence[index] if index < len(gear_sequence) else "FORWARD")
+            )
+            reverse = direction.upper() == "REVERSE"
+            cap = reverse_cap if reverse else forward_cap
+            if reverse:
+                reverse_length += length
+            else:
+                forward_length += length
+            predicted_duration += length / cap
+            max_required_steer = max(max_required_steer, abs(steer))
+            if max_steer_deg > 0.0 and (abs(steer) / max_steer_deg) >= high_command_threshold:
+                high_command_length += length
+                high_command_time += length / cap
+        if predicted_duration > 0.0:
+            return {
+                "profile_source": "maneuver_primitives",
+                "path_length_m": round(
+                    float(path_length if path_length is not None else predicted_duration),
+                    6,
+                ),
+                "forward_length_m": round(forward_length, 6),
+                "reverse_length_m": round(reverse_length, 6),
+                "predicted_duration_s": round(predicted_duration, 4),
+                "high_command_threshold": high_command_threshold,
+                "high_command_length_m": round(high_command_length, 6),
+                "high_command_time_s": round(high_command_time, 4),
+                "max_required_steer_deg": round(max_required_steer, 4),
+                "max_required_command": round(
+                    max_required_steer / max_steer_deg, 6
+                )
+                if max_steer_deg > 0.0
+                else None,
+                "gear_sequence": list(gear_sequence),
+                "topology": getattr(maneuver, "topology", None),
+            }
+    if path_length is None or float(path_length) <= 0.0:
+        return {}
+    path_length = float(path_length)
+    direction_labels = {
+        str(item).upper()
+        for item in (*directions, *gear_sequence)
+        if str(item).strip()
+    }
+    has_forward = "FORWARD" in direction_labels or not direction_labels
+    has_reverse = "REVERSE" in direction_labels
+    if has_reverse and not has_forward:
+        forward_length = 0.0
+        reverse_length = path_length
+        duration = path_length / reverse_cap
+        cap = reverse_cap
+    elif has_forward and not has_reverse:
+        forward_length = path_length
+        reverse_length = 0.0
+        duration = path_length / forward_cap
+        cap = forward_cap
+    else:
+        forward_length = None
+        reverse_length = None
+        # Mixed/unknown split: use the slower production cap conservatively.
+        cap = min(forward_cap, reverse_cap)
+        duration = path_length / cap
+    max_required_steer = None
+    radius = getattr(maneuver, "radius_m", None)
+    if type(radius) in (int, float) and math.isfinite(float(radius)) and float(radius) > 0.0:
+        max_required_steer = math.degrees(
+            math.atan(_WHEELBASE / max(float(radius), 1e-6))
+        )
+    high_command_time = None
+    high_command_length = None
+    if max_required_steer is not None and max_steer_deg > 0.0:
+        if (max_required_steer / max_steer_deg) >= high_command_threshold:
+            high_command_time = duration
+            high_command_length = path_length
+        else:
+            high_command_time = 0.0
+            high_command_length = 0.0
+    return {
+        "profile_source": "path_length_fallback",
+        "path_length_m": round(path_length, 6),
+        "forward_length_m": (
+            None if forward_length is None else round(forward_length, 6)
+        ),
+        "reverse_length_m": (
+            None if reverse_length is None else round(reverse_length, 6)
+        ),
+        "predicted_duration_s": round(duration, 4),
+        "high_command_threshold": high_command_threshold,
+        "high_command_length_m": (
+            None if high_command_length is None else round(high_command_length, 6)
+        ),
+        "high_command_time_s": (
+            None if high_command_time is None else round(high_command_time, 4)
+        ),
+        "max_required_steer_deg": (
+            None if max_required_steer is None else round(max_required_steer, 4)
+        ),
+        "max_required_command": (
+            None
+            if max_required_steer is None or max_steer_deg <= 0.0
+            else round(max_required_steer / max_steer_deg, 6)
+        ),
+        "gear_sequence": list(gear_sequence),
+        "topology": getattr(maneuver, "topology", None),
+        "speed_cap_mps": round(cap, 4),
+    }
 
 
 def restaging_qualification_from_plan(plan: Any) -> RestagingQualification:
@@ -712,6 +1265,9 @@ def restaging_qualification_from_plan(plan: Any) -> RestagingQualification:
         min_obstacle_clearance_m=getattr(
             selected, "min_obstacle_clearance_m", None
         ),
+        min_boundary_clearance_m=getattr(
+            selected, "min_boundary_clearance_m", None
+        ),
         remaining_budget_m=getattr(selected, "remaining_budget_m", None),
         reasons=plan_reasons,
         plan_status=plan_status,
@@ -726,6 +1282,7 @@ def restaging_qualification_from_plan(plan: Any) -> RestagingQualification:
             if predicted_heading_error is None
             else round(float(predicted_heading_error), 6)
         ),
+        maneuver_profile=_maneuver_command_profile(maneuver),
     )
 
 
@@ -791,6 +1348,8 @@ def _endpoint_evaluation(
     budget: EntryBudget,
     require_tracking_preview: bool,
     include_alignment_replan: bool,
+    evidence_deadline: Optional[EvidenceDeadline] = None,
+    evidence_clock: Optional[Callable[[], datetime]] = None,
 ) -> EndpointEvaluation:
     qualification = qualify_production_entry_route(
         task_id=task_id,
@@ -803,6 +1362,8 @@ def _endpoint_evaluation(
         budget=budget,
         require_tracking_preview=require_tracking_preview,
         include_alignment_replan=include_alignment_replan,
+        evidence_deadline=evidence_deadline,
+        evidence_clock=evidence_clock,
     )
     preview = qualification.tracking_preview or {}
     return EndpointEvaluation(
@@ -819,6 +1380,53 @@ def _endpoint_evaluation(
         overall_reachability=qualification.overall_reachability,
         execution_ready=bool(qualification.execution_ready),
         reasons=tuple(qualification.reasons),
+    )
+
+
+def _explicit_deadline_expired(
+    deadline: Optional[EvidenceDeadline],
+    clock: Optional[Callable[[], datetime]],
+) -> bool:
+    if deadline is None or clock is None:
+        return False
+    now = clock()
+    if isinstance(now, str):
+        now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    if getattr(now, "tzinfo", None) is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return bool(deadline.expired(now))
+
+
+def _explicit_deadline_metadata(
+    deadline: Optional[EvidenceDeadline],
+    clock: Optional[Callable[[], datetime]],
+) -> Optional[dict]:
+    if deadline is None or clock is None:
+        return None
+    now = clock()
+    if isinstance(now, str):
+        now = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    if getattr(now, "tzinfo", None) is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return deadline.to_metadata(now)
+
+
+def _support_evidence_active(evidence: Any) -> bool:
+    """Whether the caller supplied evidence that can bound closed-loop support.
+
+    Lightweight legacy test doubles expose none of these fields; production
+    ClosedLoopEvidence always does. When active, an unavailable lower bound is
+    fail-closed rather than silently skipped.
+    """
+
+    if evidence is None:
+        return False
+    if hasattr(evidence, "quality") or hasattr(
+        evidence, "high_command_sample_count"
+    ):
+        return True
+    return hasattr(evidence, "support_envelope_deg") and hasattr(
+        evidence, "response_ratio_low"
     )
 
 
@@ -854,6 +1462,8 @@ def evaluate_joint_candidate(
     restaging_qualification: Optional[RestagingQualification] = None,
     boundary_clearance_m: float = 0.10,
     fail_fast_endpoints: bool = True,
+    evidence_deadline: Optional[EvidenceDeadline] = None,
+    evidence_clock: Optional[Callable[[], datetime]] = None,
 ) -> JointCandidateEvaluation:
     """Qualify one nominal staging candidate jointly.
 
@@ -873,6 +1483,39 @@ def evaluate_joint_candidate(
     tolerances = tolerances or EntryTolerances()
     budget = budget or EntryBudget()
     selector_calls = 0
+    deadline = evidence_deadline
+    clock = evidence_clock
+
+    def _deadline_expired() -> bool:
+        return _explicit_deadline_expired(deadline, clock)
+
+    def _expired_result(reason: str, endpoints=()) -> JointCandidateEvaluation:
+        return JointCandidateEvaluation(
+            status=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+            nominal=nominal,
+            restaging=restaging,
+            endpoints=tuple(endpoints),
+            reasons=(reason,),
+            metrics={
+                "evidence_deadline": _explicit_deadline_metadata(
+                    deadline, clock
+                )
+            },
+            selector_calls=selector_calls,
+            elapsed_s=time.monotonic() - started,
+        )
+
+    if _deadline_expired():
+        return JointCandidateEvaluation(
+            status=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+            nominal=nominal,
+            restaging=RestagingQualification(
+                ok=False, status=JOINT_STATUS_EVIDENCE_INSUFFICIENT
+            ),
+            reasons=("evidence_expired_before_joint_candidate",),
+            selector_calls=0,
+            elapsed_s=time.monotonic() - started,
+        )
 
     gate = _validity_gate(evidence_validity)
     if not gate["live_eligible"]:
@@ -901,6 +1544,19 @@ def evaluate_joint_candidate(
 
     restaging = restaging_qualification
     if restaging is None:
+        if _deadline_expired():
+            return JointCandidateEvaluation(
+                status=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+                nominal=nominal,
+                restaging=RestagingQualification(
+                    ok=False, status=JOINT_STATUS_EVIDENCE_INSUFFICIENT
+                ),
+                reasons=(
+                    "evidence_expired_before_restaging_qualification",
+                ),
+                selector_calls=0,
+                elapsed_s=time.monotonic() - started,
+            )
         restaging = qualify_restaging(
             current_pose=current_pose,
             staging_pose=nominal.pose,
@@ -915,6 +1571,10 @@ def evaluate_joint_candidate(
             restaging_planner=restaging_planner,
             retry_full_family=retry_full_family,
         )
+    if _deadline_expired():
+        return _expired_result(
+            "evidence_expired_after_restaging_qualification"
+        )
     if not restaging.ok:
         return JointCandidateEvaluation(
             status=JOINT_STATUS_RESTAGING_INFEASIBLE,
@@ -924,6 +1584,8 @@ def evaluate_joint_candidate(
             selector_calls=0,
             elapsed_s=time.monotonic() - started,
         )
+    if _deadline_expired():
+        return _expired_result("evidence_expired_after_restaging_qualification")
 
     # The plan can be "feasible" under a loose endpoint tolerance while still
     # landing too far from the staging pose for the Entry preview to hold.
@@ -954,9 +1616,96 @@ def evaluate_joint_candidate(
             elapsed_s=time.monotonic() - started,
         )
 
+    if _deadline_expired():
+        return _expired_result("evidence_expired_before_support_bound")
+
+    support_bound = None
+    support_bound_metadata: Optional[dict] = None
+    support_gate_active = measured_endpoint_pose is None
+    if _support_evidence_active(closed_loop_evidence):
+        maneuver_profile = restaging.maneuver_profile
+        if not maneuver_profile and restaging.path_length_m is not None:
+            from types import SimpleNamespace
+
+            maneuver_profile = _maneuver_command_profile(
+                SimpleNamespace(
+                    path_length_m=restaging.path_length_m,
+                    gear_sequence=restaging.gear_sequence,
+                    topology=restaging.topology,
+                )
+            )
+        support_bound = evaluate_post_execution_support(
+            closed_loop_evidence,
+            required_steer_deg=nominal.required_steer_deg,
+            maneuver_profile=maneuver_profile,
+            evidence_validity=evidence_validity,
+        )
+        if support_bound.available:
+            support_bound_metadata = support_bound.to_metadata()
+        if support_gate_active and not support_bound.available:
+            reason = (
+                support_bound.reasons[0]
+                if support_bound.reasons
+                else "unknown"
+            )
+            support_failure_metadata = (
+                support_bound_metadata
+                or support_bound.to_metadata()
+            )
+            return JointCandidateEvaluation(
+                status=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+                nominal=nominal,
+                restaging=restaging,
+                reasons=(
+                    f"execution_support_lower_bound_unavailable:{reason}",
+                ),
+                metrics={
+                    "execution_support_bound": support_failure_metadata,
+                    "required_steer_deg": nominal.required_steer_deg,
+                },
+                selector_calls=0,
+                elapsed_s=time.monotonic() - started,
+            )
+        if support_gate_active and (
+            support_bound.support_lower_deg is None
+            or support_bound.support_margin_deg is None
+            or support_bound.support_margin_deg < -1e-9
+        ):
+            return JointCandidateEvaluation(
+                status=JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT,
+                nominal=nominal,
+                restaging=restaging,
+                reasons=(
+                    "execution_support_insufficient:"
+                    f"required_steer_deg={support_bound.required_steer_deg}"
+                    f">support_lower_deg={round(float(support_bound.support_lower_deg or 0.0), 4)}:"
+                    f"baseline_support_deg={round(float(support_bound.baseline_support_deg or 0.0), 4)}:"
+                    f"degradation_reserve_deg={round(float(support_bound.degradation_reserve_deg or 0.0), 4)}",
+                ),
+                metrics={
+                    "execution_support_bound": support_bound_metadata,
+                    "required_steer_deg": support_bound.required_steer_deg,
+                    "support_lower_deg": support_bound.support_lower_deg,
+                    "support_upper_deg": support_bound.support_upper_deg,
+                    "support_margin_deg": support_bound.support_margin_deg,
+                    "evidence_timestamp": support_bound.evidence_timestamp,
+                    "evidence_provenance": list(
+                        support_bound.evidence_provenance
+                    ),
+                },
+                selector_calls=0,
+                elapsed_s=time.monotonic() - started,
+            )
+
+    if _deadline_expired():
+        return _expired_result(
+            "evidence_expired_before_endpoint_scenario_generation"
+        )
+
     predicted_pose = restaging.predicted_endpoint_pose
     predicted_error: Optional[EndpointError] = None
     scenarios: list[EndpointScenario] = []
+    scenario_generation_start_ns = time.monotonic_ns()
     # 1) The plan's own predicted delivery endpoint is mandatory: the ideal
     #    staging goal is not what the maneuver actually delivers. This is the
     #    check that catches run-03 candidate A/B's 2.711 deg / 3.289 deg
@@ -997,6 +1746,7 @@ def evaluate_joint_candidate(
             default_endpoint_scenarios(
                 observed_error,
                 include_tolerance_bound=include_tolerance_bound,
+                include_alignment_envelope=observed_error is not None,
             )
         )
     else:
@@ -1110,6 +1860,30 @@ def evaluate_joint_candidate(
         )
 
     scenarios = _dedupe_endpoint_scenarios(scenarios)
+    record_operation(
+        "endpoint_scenario_generation",
+        candidate_id=nominal.candidate_id,
+        input_fingerprint=fingerprint_payload(
+            {
+                "nominal_pose": [round(float(v), 6) for v in nominal.pose],
+                "predicted_pose": (
+                    None
+                    if predicted_pose is None
+                    else [round(float(v), 6) for v in predicted_pose]
+                ),
+                "base_scenario_labels": [
+                    str(item.label) for item in base_scenarios
+                ],
+                "include_tolerance_bound": bool(include_tolerance_bound),
+            }
+        ),
+        result=f"scenarios_{len(scenarios)}",
+        elapsed_ms=(time.monotonic_ns() - scenario_generation_start_ns) / 1e6,
+        metadata={
+            "planned_scenario_count": len(scenarios),
+            "labels": [str(item.label) for item in scenarios],
+        },
+    )
     if not scenarios:
         # No plan prediction, no execution-error evidence and no bounded set:
         # fail closed rather than declaring an untested pose robust.
@@ -1124,27 +1898,85 @@ def evaluate_joint_candidate(
 
     endpoints: list[EndpointEvaluation] = []
     for scenario in scenarios:
+        if _deadline_expired():
+            return _expired_result(
+                "evidence_expired_during_endpoint_evaluation", endpoints
+            )
         pose = perturb_pose(nominal.pose, scenario.error)
-        endpoint = _endpoint_evaluation(
-            scenario=scenario,
-            pose=pose,
-            task_id=task_id,
-            entry_route_selector=entry_route_selector,
-            obstacle_points=obstacle_points,
-            closed_loop_evidence=closed_loop_evidence,
-            evidence_expectation=evidence_expectation,
-            tolerances=tolerances,
-            budget=budget,
-            require_tracking_preview=require_tracking_preview,
-            include_alignment_replan=include_alignment_replan,
-        )
+        try:
+            with evidence_deadline_scope(deadline, clock):
+                with traced_operation(
+                    "joint_endpoint_selector_evaluation",
+                    candidate_id=f"{nominal.candidate_id}:{scenario.label}",
+                    input_fingerprint=fingerprint_payload(
+                        {
+                            "pose": [round(float(v), 6) for v in pose],
+                            "scenario": scenario.label,
+                            "evidence_grade": scenario.evidence_grade,
+                        }
+                    ),
+                ) as endpoint_ctx:
+                    endpoint = _endpoint_evaluation(
+                        scenario=scenario,
+                        pose=pose,
+                        task_id=task_id,
+                        entry_route_selector=entry_route_selector,
+                        obstacle_points=obstacle_points,
+                        closed_loop_evidence=closed_loop_evidence,
+                        evidence_expectation=evidence_expectation,
+                        tolerances=tolerances,
+                        budget=budget,
+                        require_tracking_preview=require_tracking_preview,
+                        include_alignment_replan=include_alignment_replan,
+                        evidence_deadline=deadline,
+                        evidence_clock=clock,
+                    )
+                    endpoint_ctx.result = "ok" if endpoint.ok else "failed"
+                    if not endpoint.ok:
+                        endpoint_ctx.failure_reason = (
+                            endpoint.reasons[0]
+                            if endpoint.reasons
+                            else "endpoint_not_qualified"
+                        )
+        except EvidenceDeadlineExpired as error:
+            return _expired_result(str(error), endpoints)
+        if (
+            support_gate_active
+            and support_bound is not None
+            and endpoint.ok
+            and support_bound.support_lower_deg is not None
+            and endpoint.required_steer_deg is not None
+            and endpoint.required_steer_deg
+            > support_bound.support_lower_deg + 1e-9
+        ):
+            endpoint = replace(
+                endpoint,
+                ok=False,
+                execution_ready=False,
+                reasons=tuple(
+                    dict.fromkeys(
+                        (
+                            *endpoint.reasons,
+                            "execution_support_insufficient:"
+                            f"{endpoint.required_steer_deg:.4f}>"
+                            f"{support_bound.support_lower_deg:.4f}",
+                        )
+                    )
+                ),
+            )
         endpoints.append(endpoint)
         selector_calls += 1
+        if _deadline_expired():
+            return _expired_result(
+                "evidence_expired_during_endpoint_evaluation", endpoints
+            )
         # A robust pose must pass every perturbation, so the first failure is
         # already a rejection. Stop the (expensive) Entry selector calls there;
         # a candidate that would be accepted still evaluates every scenario.
         if fail_fast_endpoints and not endpoint.ok:
             break
+    if _deadline_expired():
+        return _expired_result("evidence_expired_after_endpoint_evaluation", endpoints)
 
     failing = [item for item in endpoints if not item.ok]
     measured_failed = any(
@@ -1153,6 +1985,14 @@ def evaluate_joint_candidate(
     )
     predicted_failed = any(
         not item.ok and item.scenario.label == "plan_predicted_endpoint"
+        for item in endpoints
+    )
+    support_failed = any(
+        not item.ok
+        and any(
+            str(reason).startswith("execution_support_insufficient")
+            for reason in item.reasons
+        )
         for item in endpoints
     )
     if not failing:
@@ -1164,6 +2004,9 @@ def evaluate_joint_candidate(
     elif predicted_failed:
         status = JOINT_STATUS_PREDICTED_ENDPOINT_INFEASIBLE
         reasons = [f"{item.scenario.label}:{','.join(item.reasons[:3])}" for item in failing]
+    elif support_failed:
+        status = JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT
+        reasons = [f"{item.scenario.label}:{','.join(item.reasons[:3])}" for item in failing]
     else:
         status = JOINT_STATUS_NOMINAL_ONLY
         reasons = [f"{item.scenario.label}:{','.join(item.reasons[:3])}" for item in failing]
@@ -1174,9 +2017,75 @@ def evaluate_joint_candidate(
         if item.preview_clearance_m is not None
     ]
     steer_margins = []
+    support_steer_margins = []
+    endpoint_support_steer_margins: list[dict] = []
+    support_steer_margins_by_grade: dict[str, list[float]] = {}
+    support_lower_for_margin = (
+        support_bound.support_lower_deg
+        if support_bound is not None
+        and getattr(support_bound, "available", False)
+        and getattr(support_bound, "support_lower_deg", None) is not None
+        else None
+    )
     for item in endpoints:
         if item.required_steer_deg is not None:
             steer_margins.append(math.degrees(_MAX_STEER_EFF) - item.required_steer_deg)
+            margin_ref = (
+                float(support_lower_for_margin)
+                if support_lower_for_margin is not None
+                else math.degrees(_MAX_STEER_EFF)
+            )
+            support_margin = margin_ref - float(item.required_steer_deg)
+            support_steer_margins.append(support_margin)
+            grade = str(getattr(item.scenario, "evidence_grade", "") or "")
+            support_steer_margins_by_grade.setdefault(grade, []).append(
+                support_margin
+            )
+            endpoint_support_steer_margins.append(
+                {
+                    "scenario": item.scenario.label,
+                    "evidence_grade": grade,
+                    "required_steer_deg": float(item.required_steer_deg),
+                    "support_lower_deg": margin_ref,
+                    "steering_margin_deg": support_margin,
+                    "ok": bool(item.ok),
+                }
+            )
+    restaging_gear = tuple(restaging.gear_sequence or ())
+    restaging_forward_only = bool(restaging_gear) and all(
+        direction == "FORWARD" for direction in restaging_gear
+    )
+    maneuver_profile = restaging.maneuver_profile or {}
+    restaging_max_steer = maneuver_profile.get("max_required_steer_deg")
+    degradation_reserve = (
+        None
+        if support_bound is None
+        else getattr(support_bound, "degradation_reserve_deg", None)
+    )
+    evidence_remaining_s = None
+    try:
+        now_for_remaining = (
+            clock() if clock is not None else datetime.now(timezone.utc)
+        )
+        if (
+            deadline is not None
+            and getattr(deadline, "has_deadline", False)
+        ):
+            evidence_remaining_s = deadline.remaining_s(now_for_remaining)
+        elif support_bound is not None and support_bound.evidence_timestamp:
+            captured = datetime.fromisoformat(
+                str(support_bound.evidence_timestamp).replace("Z", "+00:00")
+            )
+            if captured.tzinfo is None:
+                captured = captured.replace(tzinfo=timezone.utc)
+            max_age = float(
+                getattr(evidence_validity, "max_age_s", 1800.0) or 1800.0
+            )
+            evidence_remaining_s = max_age - (
+                now_for_remaining - captured
+            ).total_seconds()
+    except Exception:  # noqa: BLE001 - observation only
+        evidence_remaining_s = None
     predicted_eval = next(
         (item for item in endpoints if item.scenario.label == "plan_predicted_endpoint"),
         None,
@@ -1208,7 +2117,39 @@ def evaluate_joint_candidate(
         "measured_endpoint_used": bool(measured_used),
         "measured_endpoint_rejection": measured_rejection,
         "worst_steer_margin_deg": (None if not steer_margins else min(steer_margins)),
+        "worst_endpoint_support_steer_margin_deg": (
+            None
+            if not support_steer_margins
+            else min(support_steer_margins)
+        ),
+        "steering_margin_deg": (
+            None
+            if not support_steer_margins
+            else min(support_steer_margins)
+        ),
+        "steering_margin_definition": (
+            "support_lower_bound - required_entry_steering; worst across "
+            "all evaluated endpoint scenarios"
+        ),
+        "endpoint_steering_margins": endpoint_support_steer_margins,
+        "worst_endpoint_support_steer_margin_by_grade": {
+            grade: min(values)
+            for grade, values in sorted(
+                support_steer_margins_by_grade.items()
+            )
+        },
+        "steering_degradation_reserve_deg": degradation_reserve,
+        "evidence_remaining_s": (
+            None
+            if evidence_remaining_s is None
+            else round(float(evidence_remaining_s), 3)
+        ),
+        "restaging_forward_only": bool(restaging_forward_only),
+        "restaging_max_steering_deg": restaging_max_steer,
+        "restaging_gear_sequence": list(restaging_gear),
         "restaging_path_length_m": restaging.path_length_m,
+        "restaging_min_obstacle_clearance_m": restaging.min_obstacle_clearance_m,
+        "restaging_min_boundary_clearance_m": restaging.min_boundary_clearance_m,
         "restaging_remaining_budget_m": restaging.remaining_budget_m,
         "planned_endpoint_position_error_m": restaging.endpoint_position_error_m,
         "planned_endpoint_heading_error_deg": restaging.endpoint_heading_error_deg,
@@ -1219,6 +2160,33 @@ def evaluate_joint_candidate(
             {item.route_hash for item in endpoints if item.route_hash is not None}
         ),
         "nominally_passed_endpoint": True,
+        "execution_support_bound": support_bound_metadata,
+        "required_steer_deg": nominal.required_steer_deg,
+        "support_lower_deg": (
+            None
+            if support_bound is None
+            else support_bound.support_lower_deg
+        ),
+        "support_upper_deg": (
+            None
+            if support_bound is None
+            else support_bound.support_upper_deg
+        ),
+        "support_margin_deg": (
+            None
+            if support_bound is None
+            else support_bound.support_margin_deg
+        ),
+        "evidence_timestamp": (
+            None
+            if support_bound is None
+            else support_bound.evidence_timestamp
+        ),
+        "evidence_provenance": (
+            []
+            if support_bound is None
+            else list(support_bound.evidence_provenance)
+        ),
     }
     return JointCandidateEvaluation(
         status=status,
@@ -1304,20 +2272,63 @@ def _dedupe_endpoint_scenarios(
 # --------------------------------------------------------------------------- #
 # Joint search over staging candidates
 # --------------------------------------------------------------------------- #
+class _JointDeadlineExceeded(Exception):
+    """Internal signal that the evidence deadline expired between phases."""
+
+    def __init__(self, boundary: str):
+        self.boundary = str(boundary)
+        super().__init__(self.boundary)
+
+
+def _candidate_outcome_category(status: str, reasons: Any = ()) -> str:
+    """Classify one evaluation without treating unassessed rows as infeasible."""
+
+    reason_list = [str(item) for item in (reasons or ())]
+    if status == JOINT_STATUS_ROBUST_EXECUTABLE:
+        return "robust_executable"
+    if status == JOINT_STATUS_EVIDENCE_INSUFFICIENT or any(
+        reason.startswith(
+            (
+                "evidence_expired",
+                "evidence_deadline_expired",
+                "evidence_not_live_eligible",
+                "closed_loop_evidence_expired",
+            )
+        )
+        for reason in reason_list
+    ):
+        return "evidence_expired"
+    if status == JOINT_STATUS_SEARCH_BUDGET_EXHAUSTED:
+        return "planning_budget_exhausted"
+    return "candidate_infeasible"
+
+
 def _lexicographic_rank(evaluation: JointCandidateEvaluation) -> tuple:
     """Safety-first lexicographic order; no unit-mixing weighted score."""
 
     metrics = evaluation.metrics
     clearance = metrics.get("worst_endpoint_preview_clearance_m")
     steer = metrics.get("worst_steer_margin_deg")
+    support_steer = metrics.get("worst_endpoint_support_steer_margin_deg")
+    boundary = metrics.get("restaging_min_boundary_clearance_m")
+    obstacle = metrics.get("restaging_min_obstacle_clearance_m")
     budget = metrics.get("restaging_remaining_budget_m")
     path = metrics.get("restaging_path_length_m")
+    forward_only = metrics.get("restaging_forward_only")
+    restaging_max_steer = metrics.get("restaging_max_steering_deg")
+    remaining = metrics.get("evidence_remaining_s")
     return (
         0 if evaluation.status == JOINT_STATUS_ROBUST_EXECUTABLE else 1,
-        -(1e9 if clearance is None else float(clearance)),
+        0 if forward_only is True else 1,
+        -(1e9 if support_steer is None else float(support_steer)),
         -(1e9 if steer is None else float(steer)),
+        -(1e9 if clearance is None else float(clearance)),
+        -(1e9 if boundary is None else float(boundary)),
+        -(1e9 if obstacle is None else float(obstacle)),
         -(1e9 if budget is None else float(budget)),
+        1e9 if restaging_max_steer is None else float(restaging_max_steer),
         1e9 if path is None else float(path),
+        -(1e9 if remaining is None else float(remaining)),
         evaluation.nominal.candidate_id or "",
     )
 
@@ -1501,6 +2512,11 @@ def evaluate_joint_staging(
             for item in evaluations
         ):
             status = JOINT_STATUS_ENTRY_INFEASIBLE_AFTER_EXECUTION
+        elif any(
+            item.status == JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT
+            for item in evaluations
+        ):
+            status = JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT
         else:
             status = JOINT_STATUS_NOMINAL_ONLY
 
@@ -1537,6 +2553,7 @@ class RobustStagingCandidate:
     joint: JointCandidateEvaluation
 
     def to_metadata(self) -> dict:
+        compensation = self.row.get("compensation")
         return {
             "pose": {
                 "x": round(self.pose[0], 6),
@@ -1545,6 +2562,10 @@ class RobustStagingCandidate:
             },
             "candidate_id": self.row.get("candidate_id"),
             "family": self.row.get("family"),
+            "source": str(self.row.get("source") or "nominal"),
+            "compensation": (
+                None if compensation is None else dict(compensation)
+            ),
             "entry_route_length_m": self.row.get("route_length_m"),
             "required_steer_deg": self.row.get("required_steer_deg"),
             "restaging": self.restaging.to_metadata(),
@@ -1561,6 +2582,7 @@ class RobustStagingSelection:
     stats: Mapping[str, Any] = field(default_factory=dict)
     evidence_gate: Mapping[str, Any] = field(default_factory=dict)
     termination_reason: str = ""
+    compensated_evaluations: tuple[JointCandidateEvaluation, ...] = ()
 
     @property
     def robust(self) -> bool:
@@ -1574,6 +2596,18 @@ class RobustStagingSelection:
             "selected": None if self.selected is None else self.selected.to_metadata(),
             "robust_candidates": [item.to_metadata() for item in self.robust_candidates],
             "evaluations": [item.to_metadata() for item in self.evaluations],
+            "compensated_evaluations": [
+                item.to_metadata() for item in self.compensated_evaluations
+            ],
+            "evaluated_candidates": [
+                dict(item)
+                for item in (self.stats.get("evaluated_candidates") or ())
+            ],
+            "unevaluated_candidates": [
+                dict(item)
+                for item in (self.stats.get("unevaluated_candidates") or ())
+            ],
+            "termination_category": self.stats.get("termination_category"),
             "stats": dict(self.stats),
             "evidence_gate": dict(self.evidence_gate),
             "termination_reason": self.termination_reason,
@@ -1599,6 +2633,20 @@ def _fair_robust_row_order(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[st
         lateral = row.get("lateral_offset_m")
         heading_offset = row.get("heading_offset_deg")
         margins = row.get("margins") or {}
+        required_steer = row.get("required_steer_deg")
+        try:
+            required_steer_value = float(required_steer)
+        except (TypeError, ValueError):
+            required_steer_value = 1e9
+        if not math.isfinite(required_steer_value):
+            required_steer_value = 1e9
+        steer_margin_raw = margins.get("steer_margin_deg")
+        try:
+            steer_margin_value = float(steer_margin_raw)
+        except (TypeError, ValueError):
+            steer_margin_value = -1e9
+        if not math.isfinite(steer_margin_value):
+            steer_margin_value = -1e9
         records.append(
             {
                 "row": row,
@@ -1617,12 +2665,17 @@ def _fair_robust_row_order(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[st
                 "heading_offset_deg": (
                     float(heading_offset) if heading_offset is not None else yaw
                 ),
+                # CAP-SIM-LOOP-08: lower Entry steering demand (larger
+                # measured steering/support headroom) is evaluated first.
+                # This changes evaluation order only; every candidate still
+                # passes the same full joint feasibility gates.
                 "priority": (
                     0,
+                    required_steer_value,
+                    -steer_margin_value,
                     -float(margins.get("preview_clearance_margin_m", -1e9)),
                     -float(margins.get("preview_cross_track_margin_m", -1e9)),
                     -float(margins.get("route_clearance_margin_m", -1e9)),
-                    -float(margins.get("steer_margin_deg", -1e9)),
                     float(row.get("distance_from_current_m") or 0.0),
                     abs(float(row.get("heading_delta_deg") or 0.0)),
                     index,
@@ -1632,7 +2685,108 @@ def _fair_robust_row_order(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[st
     return [record["row"] for record in _fair_pose_order(records)]
 
 
-def select_robust_staging(
+def _parse_capture_time(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _evidence_freshness_check(
+    evidence: Any,
+    validity: Any,
+    expectation: Any,
+    *,
+    now_utc: datetime,
+) -> tuple[bool, Any, dict, Optional[datetime]]:
+    """Revalidate live evidence at ``now_utc`` and expose its TTL deadline."""
+
+    now = now_utc.astimezone(timezone.utc) if now_utc.tzinfo else now_utc.replace(tzinfo=timezone.utc)
+    captured_raw = None
+    if validity is not None:
+        captured_raw = getattr(validity, "captured_at", None)
+    if (
+        captured_raw is None
+        and evidence is not None
+        and getattr(evidence, "quality", None) is not None
+    ):
+        captured_raw = getattr(evidence, "captured_at", None)
+    max_age_s = None
+    if validity is not None:
+        max_age_s = getattr(validity, "max_age_s", None)
+    if max_age_s is None:
+        policy = getattr(evidence, "validity_policy", None)
+        if policy is not None:
+            max_age_s = getattr(policy, "max_age_s", None)
+    if max_age_s is None:
+        max_age_s = DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
+    max_age_s = float(max_age_s)
+
+    # Re-run the production qualification whenever the object carries real
+    # evidence metadata. Lightweight test doubles without captured_at/quality
+    # are checked through their supplied validity object only.
+    if (
+        evidence is not None
+        and getattr(evidence, "captured_at", None) is not None
+        and getattr(evidence, "quality", None) is not None
+    ):
+        try:
+            validity = evaluate_steering_evidence_validity(
+                evidence,
+                mode=EVIDENCE_MODE_LIVE,
+                expectation=expectation,
+                now_utc=now,
+            )
+        except Exception as error:  # noqa: BLE001 - fail closed
+            return (
+                False,
+                validity,
+                {
+                    "live_eligible": False,
+                    "reasons": [f"evidence_revalidation_error:{type(error).__name__}:{error}"],
+                    "captured_at": captured_raw,
+                    "age_s": None,
+                    "max_age_s": max_age_s,
+                    "deadline_at": None,
+                },
+                None,
+            )
+        captured_raw = getattr(validity, "captured_at", None) or captured_raw
+
+    live = bool(getattr(validity, "live_eligible", False))
+    reasons = [str(item) for item in (getattr(validity, "reasons", ()) or ())]
+    captured_dt = _parse_capture_time(captured_raw)
+    age_s: Optional[float] = None
+    deadline: Optional[datetime] = None
+    if captured_dt is not None:
+        age_s = (now - captured_dt).total_seconds()
+        deadline = captured_dt + timedelta(seconds=max_age_s)
+        if age_s > max_age_s + 1e-9:
+            live = False
+            if "evidence_expired" not in reasons:
+                reasons.append("evidence_expired")
+    if not live and not reasons:
+        reasons.append("evidence_not_live_eligible")
+    metadata = {
+        "live_eligible": live,
+        "reasons": list(dict.fromkeys(reasons)),
+        "captured_at": captured_raw,
+        "age_s": None if age_s is None else round(age_s, 3),
+        "max_age_s": max_age_s,
+        "deadline_at": None if deadline is None else deadline.isoformat(),
+    }
+    return live, validity, metadata, deadline
+
+
+def _select_robust_staging_impl(
     *,
     task_id: str,
     staging_result: Mapping[str, Any],
@@ -1660,62 +2814,114 @@ def select_robust_staging(
     retry_full_family: bool = True,
     include_alignment_replan: bool = False,
     require_tracking_preview: bool = True,
-    max_candidates: int = 6,
+    max_candidates: Optional[int] = None,
     max_endpoint_selector_calls: Optional[int] = None,
+    max_compensated_candidates: int = 16,
+    error_aware_candidates: bool = True,
     stop_on_first_robust: bool = True,
     fail_fast_endpoints: bool = True,
+    evidence_clock: Optional[Callable[[], datetime]] = None,
+    evidence_deadline: Optional[EvidenceDeadline] = None,
+    forward_only_restaging: bool = False,
 ) -> RobustStagingSelection:
     """Choose a staging candidate that survives *execution* error.
 
-    This is the production decision function. A candidate is returned only when
-    the production Entry selector passes at the nominal pose **and** at every
+    The nominal staging rows are preserved and evaluated. When execution-error
+    evidence is available, conservative compensated candidate hypotheses are
+    also generated by exact staging-frame inverse transforms, re-qualified
+    through the production Entry selector and then subjected to the same full
+    Restaging + endpoint-scenario gate. A candidate is returned only when the
+    production Entry selector passes at the nominal pose **and** at every
     endpoint perturbation of the qualified Restaging plan. There is no
-    nominal-only fallback: if no candidate qualifies, the precise failure state
-    is returned and the caller must not execute Entry.
+    nominal-only fallback.
 
-    The plan is computed once here and returned for execution, so the joint
-    layer does not re-plan. Endpoint perturbations default to the labelled
-    production model (:func:`production_endpoint_scenarios`).
+    Budget semantics distinguish evaluated candidates from candidates that
+    were not assessed because a declared candidate/selector budget was
+    exhausted (``UNASSESSED``); unassessed is never marked infeasible.
     """
 
     started = time.monotonic()
+    clock = evidence_clock or (lambda: datetime.now(timezone.utc))
+    explicit_deadline = evidence_deadline
     tolerances = tolerances or EntryTolerances()
     budget = budget or EntryBudget()
     if total_budget_m is None:
         total_budget_m = float(EntryBudget().max_total_distance_m)
+    if max_candidates is not None:
+        if type(max_candidates) is not int or max_candidates < 1:
+            raise ValueError("max_candidates must be a positive int or None")
+    if type(max_compensated_candidates) is not int or max_compensated_candidates < 0:
+        raise ValueError("max_compensated_candidates must be a non-negative int")
+    if type(error_aware_candidates) is not bool:
+        raise ValueError("error_aware_candidates must be a bool")
     if evidence_validity is None:
         evidence_validity = evaluate_steering_evidence_validity(
-            closed_loop_evidence, mode="live", expectation=evidence_expectation
+            closed_loop_evidence, mode=EVIDENCE_MODE_LIVE,
+            expectation=evidence_expectation,
         )
-    gate = _validity_gate(evidence_validity)
-    gate_metadata = {"live_eligible": gate["live_eligible"], "reasons": list(gate["reasons"])}
+    live, evidence_validity, freshness_entry, freshness_deadline = (
+        _evidence_freshness_check(
+            closed_loop_evidence,
+            evidence_validity,
+            evidence_expectation,
+            now_utc=clock(),
+        )
+    )
+    gate_metadata = {
+        "live_eligible": live,
+        "reasons": list(freshness_entry.get("reasons") or ()),
+        "freshness_entry": dict(freshness_entry),
+    }
     scenarios = (
         tuple(endpoint_scenarios)
         if endpoint_scenarios is not None
-        else production_endpoint_scenarios()
+        else production_endpoint_scenarios(observed_error)
     )
     rows = tuple(staging_result.get("candidates") or ())
+    nominal_limit = (
+        len(rows)
+        if max_candidates is None
+        else min(len(rows), int(max_candidates))
+    )
     stats: dict[str, Any] = {
         "staging_search_status": staging_result.get("status"),
         "cheap_screen_count": int(
             dict(staging_result.get("search_bounds") or {}).get("poses_enumerated") or 0
         ),
         "candidate_rows": len(rows),
+        "nominal_candidate_rows": len(rows),
+        "nominal_candidates_planned": nominal_limit,
+        "compensated_candidate_rows": 0,
+        "compensation_attempts": 0,
+        "compensated_evaluations": 0,
+        "compensated_candidates_qualified": 0,
+        "compensated_candidates_rejected": 0,
+        "compensation_nominal_selector_calls": 0,
         "joint_evaluations": 0,
+        "nominal_evaluations": 0,
         "restaging_plans": 0,
         "endpoint_selector_calls": 0,
+        "total_selector_calls": 0,
         "endpoint_scenarios_per_candidate": len(scenarios),
         "rejected_by_status": {},
         "rejected_reasons": [],
         "elapsed_s": 0.0,
-        "max_candidates": int(max_candidates),
+        "max_candidates": None if max_candidates is None else int(max_candidates),
         "max_endpoint_selector_calls": (
             None if max_endpoint_selector_calls is None else int(max_endpoint_selector_calls)
+        ),
+        "max_compensated_candidates": int(max_compensated_candidates),
+        "error_aware_candidates": bool(error_aware_candidates),
+        "forward_only_restaging": bool(forward_only_restaging),
+        "evidence_freshness_entry": dict(freshness_entry),
+        "evidence_age_entry_s": freshness_entry.get("age_s"),
+        "evidence_deadline_entry": _explicit_deadline_metadata(
+            explicit_deadline, clock
         ),
         "ranking_policy": "hard_constraints_then_lexicographic_safety_first",
     }
 
-    if not gate["live_eligible"]:
+    if not live:
         stats["elapsed_s"] = round(time.monotonic() - started, 3)
         return RobustStagingSelection(
             status=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
@@ -1739,96 +2945,282 @@ def select_robust_staging(
             termination_reason=f"no_nominal_candidates:{upstream}",
         )
 
+    if len(rows) > nominal_limit:
+        ordered_nominal_rows = _fair_robust_row_order(rows)[:nominal_limit]
+    else:
+        ordered_nominal_rows = list(rows)
+
+    compensation_specs: tuple[ErrorAwareCandidateSpec, ...] = ()
+    if error_aware_candidates and scenarios:
+        with traced_operation(
+            "compensation_candidate_generation",
+            candidate_id="error_aware_candidates",
+            input_fingerprint=fingerprint_payload(
+                {
+                    "nominal_rows": [
+                        row.get("candidate_id") or row.get("pose")
+                        for row in ordered_nominal_rows
+                    ],
+                    "scenarios": [item.label for item in scenarios],
+                    "max_compensated_candidates": int(
+                        max_compensated_candidates
+                    ),
+                }
+            ),
+        ) as comp_ctx:
+            compensation_specs = generate_error_aware_staging_candidates(
+                ordered_nominal_rows,
+                endpoint_scenarios=scenarios,
+                observed_error=observed_error,
+                max_candidates=max_compensated_candidates,
+            )
+            comp_ctx.result = f"specs_{len(compensation_specs)}"
+            comp_ctx.metadata["spec_count"] = len(compensation_specs)
+    stats["compensated_candidate_rows"] = len(compensation_specs)
+    stats["compensation_hypotheses"] = len(
+        execution_error_hypotheses(
+            observed_error=observed_error,
+            endpoint_scenarios=scenarios,
+        )
+    ) if error_aware_candidates else 0
+
+    specs_by_row: dict[int, list[ErrorAwareCandidateSpec]] = {}
+    for spec in compensation_specs:
+        specs_by_row.setdefault(id(spec.nominal_row), []).append(spec)
+
+    tasks: list[tuple[str, Any]] = []
+    used_spec_ids: set[int] = set()
+    # CAP-SIM-LOOP-08: evaluate every original nominal staging candidate
+    # first; execution-error-compensated hypotheses are derived candidates
+    # and must not starve the remaining nominal rows inside the evidence
+    # window. This changes evaluation order only, not any gate.
+    for rank, row in enumerate(ordered_nominal_rows):
+        tasks.append(("nominal", (rank, row)))
+    for rank, row in enumerate(ordered_nominal_rows):
+        row_specs = specs_by_row.get(id(row), [])
+        if row_specs:
+            tasks.append(("compensated", row_specs[0]))
+            used_spec_ids.add(id(row_specs[0]))
+    for spec in compensation_specs:
+        if id(spec) not in used_spec_ids:
+            tasks.append(("compensated", spec))
+
     robust: list[RobustStagingCandidate] = []
     evaluations: list[JointCandidateEvaluation] = []
+    compensated_evaluations: list[JointCandidateEvaluation] = []
     termination = "candidates_exhausted"
     selector_calls_used = 0
-    if len(rows) > int(max_candidates):
-        ordered_rows = _fair_robust_row_order(rows)
-    else:
-        ordered_rows = list(rows)
-    row_dispositions: dict[int, str] = {}
-    evaluated_rows: list[Mapping[str, Any]] = []
-    for row in ordered_rows[: int(max_candidates)]:
-        if (
-            max_endpoint_selector_calls is not None
-            and selector_calls_used >= int(max_endpoint_selector_calls)
-        ):
-            termination = "endpoint_selector_budget_exhausted"
-            break
-        evaluated_rows.append(row)
-        pose_meta = row.get("pose") or {}
-        goal = (
-            float(pose_meta.get("x")),
-            float(pose_meta.get("y")),
-            math.radians(float(pose_meta.get("yaw_deg"))),
+    nominal_evaluated_rows: set[int] = set()
+    nominal_eval_by_row: dict[int, JointCandidateEvaluation] = {}
+    row_dispositions: dict[int, tuple[str, tuple[str, ...]]] = {}
+    comp_dispositions: dict[int, dict[str, Any]] = {}
+    row_to_spec_id: dict[int, int] = {}
+    robust_spec_ids: set[int] = set()
+    selected_spec_id: Optional[int] = None
+    evidence_expired_reason: Optional[str] = None
+    unevaluated_reasons: dict[int, str] = {}
+    unevaluated_spec_reasons: dict[int, str] = {}
+    candidate_boundaries: list[dict] = []
+    stats["evidence_age_at_candidate_boundaries"] = candidate_boundaries
+    for spec in compensation_specs:
+        item = spec.to_metadata()
+        item.update(
+            {
+                "disposition": STAGING_DISPOSITION_UNASSESSED,
+                "reasons": ["not_evaluated"],
+                "budget_limited": False,
+            }
         )
+        comp_dispositions[id(spec)] = item
+
+    def _deadline_expired() -> bool:
+        if _explicit_deadline_expired(explicit_deadline, clock):
+            return True
+        if freshness_deadline is None:
+            return False
+        current = clock()
+        if getattr(current, "tzinfo", None) is None:
+            current = current.replace(tzinfo=timezone.utc)
+        return current > freshness_deadline
+
+    def _record_candidate_boundary(label: str) -> dict:
+        """Record one authoritative evidence-budget boundary snapshot."""
+
+        try:
+            snapshot = build_evidence_budget_snapshot(
+                validity=evidence_validity,
+                evidence=closed_loop_evidence,
+                evidence_deadline=explicit_deadline,
+                now_utc=clock(),
+                boundary=label,
+            )
+        except Exception as error:  # noqa: BLE001 - observation only
+            snapshot = {
+                "schema": "vln.carla.evidence_budget.v1",
+                "boundary": label,
+                "error": f"{type(error).__name__}:{error}",
+            }
+        candidate_boundaries.append(snapshot)
+        return snapshot
+
+    def _plan_for_goal(
+        goal: tuple[float, float, float],
+        entry_route_length_m: Optional[float],
+    ) -> tuple[Any, RestagingQualification]:
         plan = None
-        restaging: RestagingQualification
+        plan_started_ns = time.monotonic_ns()
         try:
             common = dict(
                 start_pose=_pose3(current_pose),
                 goal_pose=goal,
                 footprint=footprint,
                 obstacle_points=tuple(
-                    (float(point[0]), float(point[1])) for point in obstacle_points
+                    (float(point[0]), float(point[1]))
+                    for point in obstacle_points
                 ),
                 bay_polygon=tuple(
-                    (float(point[0]), float(point[1])) for point in bay_polygon
+                    (float(point[0]), float(point[1]))
+                    for point in bay_polygon
                 ),
-                entry_route_length_m=row.get("route_length_m"),
+                entry_route_length_m=entry_route_length_m,
                 total_budget_m=float(total_budget_m),
                 alignment_budget_m=float(alignment_budget_m),
                 required_clearance_m=tolerances.obstacle_clearance_m,
                 boundary_clearance_m=float(boundary_clearance_m),
                 telemetry=dict(telemetry or {}),
             )
-            plan = restaging_planner(**common, prefer_topologies=("FORWARD_S_CURVE",))
-            if not getattr(plan, "ok", False) and retry_full_family:
-                plan = restaging_planner(**common)
+            if forward_only_restaging:
+                plan = restaging_planner(**common, forward_only=True)
+            else:
+                plan = restaging_planner(
+                    **common, prefer_topologies=("FORWARD_S_CURVE",)
+                )
+                if not getattr(plan, "ok", False) and retry_full_family:
+                    plan = restaging_planner(**common)
             restaging = restaging_qualification_from_plan(plan)
         except Exception as error:  # noqa: BLE001 - fail closed
             restaging = RestagingQualification(
                 ok=False,
                 status=JOINT_STATUS_RESTAGING_INFEASIBLE,
-                reasons=(f"restaging_planner_error:{type(error).__name__}:{error}",),
+                reasons=(
+                    f"restaging_planner_error:{type(error).__name__}:{error}",
+                ),
             )
         stats["restaging_plans"] += 1
-        evaluation = evaluate_joint_candidate(
-            task_id=task_id,
-            nominal=nominal_from_staging_candidate(row),
-            current_pose=current_pose,
-            footprint=footprint,
-            obstacle_points=obstacle_points,
-            bay_polygon=bay_polygon,
-            entry_route_selector=entry_route_selector,
-            closed_loop_evidence=closed_loop_evidence,
-            evidence_expectation=evidence_expectation,
-            evidence_validity=evidence_validity,
-            tolerances=tolerances,
-            budget=budget,
-            telemetry=telemetry,
-            total_budget_m=total_budget_m,
-            boundary_clearance_m=boundary_clearance_m,
-            endpoint_scenarios=scenarios,
-            observed_error=observed_error,
-            measured_endpoint_pose=measured_endpoint_pose,
-            measured_endpoint_provenance=measured_endpoint_provenance,
-            require_measured_provenance=require_measured_provenance,
-            measured_endpoint_max_distance_m=measured_endpoint_max_distance_m,
-            require_tracking_preview=require_tracking_preview,
-            include_alignment_replan=include_alignment_replan,
-            restaging_qualification=restaging,
-            fail_fast_endpoints=fail_fast_endpoints,
+        record_operation(
+            "restaging_plan",
+            candidate_id=(
+                f"goal:{goal[0]:.4f},{goal[1]:.4f},"
+                f"{math.degrees(goal[2]):.4f}"
+            ),
+            input_fingerprint=fingerprint_payload(
+                {
+                    "current_pose": [round(float(v), 6) for v in current_pose],
+                    "goal": [round(float(v), 6) for v in goal],
+                    "entry_route_length_m": entry_route_length_m,
+                    "obstacle_count": len(tuple(obstacle_points)),
+                    "total_budget_m": total_budget_m,
+                }
+            ),
+            result="feasible" if getattr(plan, "ok", False) else "infeasible",
+            failure_reason=(
+                None
+                if getattr(plan, "ok", False)
+                else (
+                    restaging.reasons[0]
+                    if restaging.reasons
+                    else "restaging_infeasible"
+                )
+            ),
+            elapsed_ms=(time.monotonic_ns() - plan_started_ns) / 1e6,
+            metadata={"restaging_status": restaging.status},
         )
-        evaluations.append(evaluation)
-        row_dispositions[id(row)] = (
-            JOINT_STATUS_ROBUST_EXECUTABLE
-            if evaluation.robust
-            else STAGING_DISPOSITION_JOINT_QUALIFICATION_REJECTED
+        return plan, restaging
+
+    def _evaluate_candidate(
+        *,
+        nominal: NominalEntryEvidence,
+        goal: tuple[float, float, float],
+        entry_route_length_m: Optional[float],
+        source_kind: str,
+    ) -> tuple[JointCandidateEvaluation, Any, RestagingQualification]:
+        if _deadline_expired():
+            raise _JointDeadlineExceeded("before_restaging_plan")
+        _record_candidate_boundary(
+            f"{source_kind}:{nominal.candidate_id}:before_restaging_plan"
         )
-        stats["joint_evaluations"] += 1
+        plan, restaging = _plan_for_goal(goal, entry_route_length_m)
+        if _deadline_expired():
+            raise _JointDeadlineExceeded("after_restaging_plan")
+        _record_candidate_boundary(
+            f"{source_kind}:{nominal.candidate_id}:after_restaging_plan"
+        )
+        evaluation_started_ns = time.monotonic_ns()
+        with evidence_deadline_scope(explicit_deadline, clock):
+            evaluation = evaluate_joint_candidate(
+                task_id=task_id,
+                nominal=nominal,
+                current_pose=current_pose,
+                footprint=footprint,
+                obstacle_points=obstacle_points,
+                bay_polygon=bay_polygon,
+                entry_route_selector=entry_route_selector,
+                closed_loop_evidence=closed_loop_evidence,
+                evidence_expectation=evidence_expectation,
+                evidence_validity=evidence_validity,
+                tolerances=tolerances,
+                budget=budget,
+                telemetry=telemetry,
+                total_budget_m=total_budget_m,
+                observed_error=observed_error,
+                endpoint_scenarios=scenarios,
+                measured_endpoint_pose=measured_endpoint_pose,
+                measured_endpoint_provenance=measured_endpoint_provenance,
+                require_measured_provenance=require_measured_provenance,
+                measured_endpoint_max_distance_m=measured_endpoint_max_distance_m,
+                require_tracking_preview=require_tracking_preview,
+                include_alignment_replan=include_alignment_replan,
+                restaging_qualification=restaging,
+                fail_fast_endpoints=fail_fast_endpoints,
+                evidence_deadline=explicit_deadline,
+                evidence_clock=clock,
+            )
+        record_operation(
+            "joint_compensated_evaluation"
+            if source_kind == "execution_error_compensated"
+            else "joint_nominal_evaluation",
+            candidate_id=nominal.candidate_id,
+            input_fingerprint=fingerprint_payload(
+                {
+                    "goal": [round(float(v), 6) for v in goal],
+                    "candidate_id": nominal.candidate_id,
+                    "endpoint_scenarios": len(scenarios),
+                }
+            ),
+            result=evaluation.status,
+            failure_reason=(
+                None
+                if evaluation.robust
+                else (
+                    evaluation.reasons[0]
+                    if evaluation.reasons
+                    else "not_robust"
+                )
+            ),
+            elapsed_ms=(time.monotonic_ns() - evaluation_started_ns) / 1e6,
+            metadata={
+                "selector_calls": int(evaluation.selector_calls),
+                "endpoint_scenarios_evaluated": int(
+                    evaluation.metrics.get("endpoint_scenarios_evaluated") or 0
+                ),
+            },
+        )
+        nonlocal selector_calls_used
         stats["endpoint_selector_calls"] += int(evaluation.selector_calls)
+        stats["total_selector_calls"] = (
+            stats["endpoint_selector_calls"]
+            + stats["compensation_nominal_selector_calls"]
+        )
         selector_calls_used += int(evaluation.selector_calls)
         stats["rejected_by_status"][evaluation.status] = (
             stats["rejected_by_status"].get(evaluation.status, 0) + 1
@@ -1836,12 +3228,18 @@ def select_robust_staging(
         if not evaluation.robust:
             stats["rejected_reasons"].append(
                 {
-                    "candidate_id": row.get("candidate_id"),
+                    "candidate_id": evaluation.nominal.candidate_id,
                     "pose": {
                         "x": round(goal[0], 6),
                         "y": round(goal[1], 6),
                         "yaw_deg": round(math.degrees(goal[2]), 6),
                     },
+                    "source": source_kind,
+                    "compensation": (
+                        None
+                        if evaluation.nominal.compensation is None
+                        else dict(evaluation.nominal.compensation)
+                    ),
                     "status": evaluation.status,
                     "reasons": list(evaluation.reasons)[:6],
                     "plan_predicted_heading_error_deg": evaluation.metrics.get(
@@ -1850,29 +3248,436 @@ def select_robust_staging(
                     "plan_predicted_endpoint_entry_ok": evaluation.metrics.get(
                         "plan_predicted_endpoint_entry_ok"
                     ),
+                    "required_steer_deg": evaluation.metrics.get(
+                        "required_steer_deg"
+                    ),
+                    "support_lower_deg": evaluation.metrics.get(
+                        "support_lower_deg"
+                    ),
+                    "support_upper_deg": evaluation.metrics.get(
+                        "support_upper_deg"
+                    ),
+                    "support_margin_deg": evaluation.metrics.get(
+                        "support_margin_deg"
+                    ),
+                    "evidence_timestamp": evaluation.metrics.get(
+                        "evidence_timestamp"
+                    ),
+                    "evidence_provenance": evaluation.metrics.get(
+                        "evidence_provenance"
+                    ),
+                    "execution_support_bound": evaluation.metrics.get(
+                        "execution_support_bound"
+                    ),
                 }
             )
-            continue
-        robust.append(
-            RobustStagingCandidate(
-                row=row, pose=goal, plan=plan, restaging=restaging, joint=evaluation
+        return evaluation, plan, restaging
+
+    _record_candidate_boundary("selection_tasks_begin")
+    for task_kind, task_item in tasks:
+        if task_kind == "nominal":
+            _task_row = task_item[1]
+            _task_label = f"nominal:{_task_row.get('candidate_id')}"
+        else:
+            _task_spec = task_item
+            _task_label = (
+                "compensated:"
+                f"{_task_spec.nominal_row.get('candidate_id')}:"
+                f"{_task_spec.label}"
             )
-        )
-        if stop_on_first_robust:
-            termination = "robust_found"
+        _record_candidate_boundary(f"{_task_label}:task_start")
+        if _deadline_expired():
+            evidence_expired_reason = "evidence_expired_during_search"
+            termination = "evidence_expired_during_search"
+            stats["evidence_expired_boundary"] = f"{_task_label}:before_task"
+            if task_kind == "nominal":
+                unevaluated_reasons[id(_task_row)] = (
+                    "evidence_expired_before_joint_candidate"
+                )
+            else:
+                unevaluated_spec_reasons[id(_task_spec)] = (
+                    "evidence_expired_before_compensated_evaluation"
+                )
+            break
+        if (
+            max_endpoint_selector_calls is not None
+            and selector_calls_used >= int(max_endpoint_selector_calls)
+        ):
+            termination = "endpoint_selector_budget_exhausted"
             break
 
-    robust.sort(key=lambda item: _lexicographic_rank(item.joint))
-    selected = robust[0] if robust else None
-    dispositions: list[dict] = []
-    if selected is not None:
-        row_dispositions[id(selected.row)] = STAGING_DISPOSITION_SELECTED
-    for row in rows:
-        pose = row.get("pose") or {}
-        disposition = row_dispositions.get(
-            id(row), STAGING_DISPOSITION_ORDERED_AFTER_BUDGET
+        if task_kind == "nominal":
+            _rank, row = task_item
+            nominal = nominal_from_staging_candidate(row)
+            goal = nominal.pose
+            try:
+                evaluation, plan, restaging = _evaluate_candidate(
+                    nominal=nominal,
+                    goal=goal,
+                    entry_route_length_m=row.get("route_length_m"),
+                    source_kind="nominal",
+                )
+            except _JointDeadlineExceeded as error:
+                evidence_expired_reason = "evidence_expired_during_search"
+                termination = "evidence_expired_during_search"
+                stats["evidence_expired_boundary"] = (
+                    f"nominal:{error.boundary}"
+                )
+                unevaluated_reasons[id(row)] = (
+                    f"evidence_expired_{error.boundary}"
+                )
+                break
+            nominal_evaluated_rows.add(id(row))
+            evaluations.append(evaluation)
+            nominal_eval_by_row[id(row)] = evaluation
+            stats["nominal_evaluations"] += 1
+            stats["joint_evaluations"] += 1
+            _record_candidate_boundary(
+                f"nominal:{nominal.candidate_id}:evaluated"
+            )
+            row_dispositions[id(row)] = (
+                (
+                    JOINT_STATUS_ROBUST_EXECUTABLE,
+                    tuple(evaluation.reasons[:6]),
+                )
+                if evaluation.robust
+                else (
+                    STAGING_DISPOSITION_JOINT_QUALIFICATION_REJECTED,
+                    tuple(evaluation.reasons[:6]),
+                )
+            )
+            if _deadline_expired():
+                evidence_expired_reason = "evidence_expired_during_search"
+                termination = "evidence_expired_during_search"
+                stats["evidence_expired_boundary"] = (
+                    f"nominal:{nominal.candidate_id}:after_evaluation"
+                )
+                break
+            if evaluation.robust:
+                robust.append(
+                    RobustStagingCandidate(
+                        row=row,
+                        pose=goal,
+                        plan=plan,
+                        restaging=restaging,
+                        joint=evaluation,
+                    )
+                )
+                if stop_on_first_robust:
+                    termination = "robust_found"
+                    break
+            continue
+
+        spec: ErrorAwareCandidateSpec = task_item
+        comp_item = comp_dispositions[id(spec)]
+        base_eval = nominal_eval_by_row.get(id(spec.nominal_row))
+        if base_eval is not None and (
+            not base_eval.restaging.ok
+            or base_eval.status
+            in (
+                JOINT_STATUS_RESTAGING_INFEASIBLE,
+                JOINT_STATUS_ENTRY_INFEASIBLE_AT_STAGING,
+                JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+            )
+        ):
+            comp_item["disposition"] = STAGING_DISPOSITION_UNASSESSED
+            comp_item["reasons"] = ["nominal_candidate_restaging_infeasible"]
+            comp_item["budget_limited"] = False
+            stats["compensation_skipped_nominal_infeasible"] = (
+                stats.get("compensation_skipped_nominal_infeasible", 0) + 1
+            )
+            continue
+        if stats["compensation_attempts"] >= int(max_compensated_candidates):
+            comp_item["disposition"] = STAGING_DISPOSITION_UNASSESSED
+            comp_item["reasons"] = ["compensated_candidate_budget_exhausted"]
+            comp_item["budget_limited"] = True
+            continue
+        stats["compensation_attempts"] += 1
+        _record_candidate_boundary(
+            f"{_task_label}:before_compensated_qualification"
         )
-        dispositions.append(
+        # Rebuild and re-qualify this candidate's Entry route from scratch; a
+        # compensated pose never inherits the nominal feasibility.
+        try:
+            with evidence_deadline_scope(explicit_deadline, clock):
+                qualification = qualify_production_entry_route(
+                    task_id=task_id,
+                    start_pose=spec.pose,
+                    entry_route_selector=entry_route_selector,
+                    obstacle_points=obstacle_points,
+                    closed_loop_evidence=closed_loop_evidence,
+                    evidence_expectation=evidence_expectation,
+                    tolerances=tolerances,
+                    budget=budget,
+                    require_tracking_preview=require_tracking_preview,
+                    include_alignment_replan=False,
+                    selector_source="execution_error_compensation",
+                    evidence_deadline=explicit_deadline,
+                    evidence_clock=clock,
+                )
+        except EvidenceDeadlineExpired:
+            evidence_expired_reason = "evidence_expired_during_search"
+            termination = "evidence_expired_during_search"
+            stats["evidence_expired_boundary"] = (
+                f"{_task_label}:during_compensated_qualification"
+            )
+            unevaluated_spec_reasons[id(spec)] = (
+                "evidence_expired_during_compensated_qualification"
+            )
+            break
+        _record_candidate_boundary(
+            f"{_task_label}:after_compensated_qualification"
+        )
+        stats["compensation_nominal_selector_calls"] += 1
+        stats["total_selector_calls"] = (
+            stats["endpoint_selector_calls"]
+            + stats["compensation_nominal_selector_calls"]
+        )
+        if _deadline_expired():
+            evidence_expired_reason = "evidence_expired_during_search"
+            termination = "evidence_expired_during_search"
+            stats["evidence_expired_boundary"] = (
+                f"{_task_label}:after_compensated_qualification"
+            )
+            unevaluated_spec_reasons[id(spec)] = (
+                "evidence_expired_after_compensated_qualification"
+            )
+            break
+        comp_meta = spec.to_metadata()
+        if not (qualification.ok and qualification.execution_ready):
+            stats["compensated_candidates_rejected"] += 1
+            nominal_ev = nominal_from_qualification(
+                qualification,
+                pose=spec.pose,
+                source="execution_error_compensated",
+                compensation=comp_meta,
+            )
+            try:
+                with evidence_deadline_scope(explicit_deadline, clock):
+                    evaluation = evaluate_joint_candidate(
+                        task_id=task_id,
+                        nominal=nominal_ev,
+                        current_pose=current_pose,
+                        footprint=footprint,
+                        obstacle_points=obstacle_points,
+                        bay_polygon=bay_polygon,
+                        entry_route_selector=entry_route_selector,
+                        closed_loop_evidence=closed_loop_evidence,
+                        evidence_expectation=evidence_expectation,
+                        evidence_validity=evidence_validity,
+                        tolerances=tolerances,
+                        budget=budget,
+                        telemetry=telemetry,
+                        total_budget_m=total_budget_m,
+                        observed_error=observed_error,
+                        endpoint_scenarios=scenarios,
+                        measured_endpoint_pose=measured_endpoint_pose,
+                        measured_endpoint_provenance=measured_endpoint_provenance,
+                        require_measured_provenance=require_measured_provenance,
+                        measured_endpoint_max_distance_m=measured_endpoint_max_distance_m,
+                        require_tracking_preview=require_tracking_preview,
+                        include_alignment_replan=include_alignment_replan,
+                        restaging_qualification=RestagingQualification(
+                            ok=False,
+                            status=JOINT_STATUS_ENTRY_INFEASIBLE_AT_STAGING,
+                            reasons=tuple(qualification.reasons)
+                            or ("production_selector_rejected",),
+                        ),
+                        fail_fast_endpoints=fail_fast_endpoints,
+                        evidence_deadline=explicit_deadline,
+                        evidence_clock=clock,
+                    )
+            except EvidenceDeadlineExpired:
+                evidence_expired_reason = "evidence_expired_during_search"
+                termination = "evidence_expired_during_search"
+                stats["evidence_expired_boundary"] = (
+                    f"{_task_label}:during_compensated_evaluation"
+                )
+                unevaluated_spec_reasons[id(spec)] = (
+                    "evidence_expired_during_compensated_evaluation"
+                )
+                break
+            compensated_evaluations.append(evaluation)
+            stats["compensated_evaluations"] += 1
+            stats["rejected_by_status"][evaluation.status] = (
+                stats["rejected_by_status"].get(evaluation.status, 0) + 1
+            )
+            comp_item["disposition"] = STAGING_DISPOSITION_ENTRY_SELECTOR_REJECTED
+            comp_item["reasons"] = list(qualification.reasons)[:8] or [
+                "entry_selector_rejected"
+            ]
+            if _deadline_expired():
+                evidence_expired_reason = "evidence_expired_during_search"
+                termination = "evidence_expired_during_search"
+                break
+            continue
+
+        stats["compensated_candidates_qualified"] += 1
+        comp_row = row_from_entry_qualification(
+            spec.pose,
+            qualification,
+            compensation=comp_meta,
+            source="execution_error_compensated",
+        )
+        nominal_ev = nominal_from_qualification(
+            qualification,
+            pose=spec.pose,
+            source="execution_error_compensated",
+            compensation=comp_meta,
+        )
+        try:
+            evaluation, plan, restaging = _evaluate_candidate(
+                nominal=nominal_ev,
+                goal=spec.pose,
+                entry_route_length_m=qualification.route_length_m,
+                source_kind="execution_error_compensated",
+            )
+        except _JointDeadlineExceeded as error:
+            evidence_expired_reason = "evidence_expired_during_search"
+            termination = "evidence_expired_during_search"
+            stats["evidence_expired_boundary"] = (
+                f"compensated:{error.boundary}"
+            )
+            unevaluated_spec_reasons[id(spec)] = (
+                f"evidence_expired_{error.boundary}"
+            )
+            break
+        compensated_evaluations.append(evaluation)
+        stats["compensated_evaluations"] += 1
+        stats["joint_evaluations"] += 1
+        comp_item["disposition"] = (
+            JOINT_STATUS_ROBUST_EXECUTABLE
+            if evaluation.robust
+            else STAGING_DISPOSITION_JOINT_QUALIFICATION_REJECTED
+        )
+        comp_item["reasons"] = list(evaluation.reasons)[:6]
+        comp_item["detected_entry_candidate_id"] = qualification.candidate_id
+        row_to_spec_id[id(comp_row)] = id(spec)
+        if _deadline_expired():
+            evidence_expired_reason = "evidence_expired_during_search"
+            termination = "evidence_expired_during_search"
+            break
+        if evaluation.robust:
+            robust.append(
+                RobustStagingCandidate(
+                    row=comp_row,
+                    pose=spec.pose,
+                    plan=plan,
+                    restaging=restaging,
+                    joint=evaluation,
+                )
+            )
+            robust_spec_ids.add(id(spec))
+            if stop_on_first_robust:
+                termination = "robust_found"
+                break
+
+    _record_candidate_boundary("selection_tasks_complete")
+    # Completion freshness check: evidence that expired while the candidates
+    # were being evaluated must not remain valid in memory.
+    live_exit, evidence_validity, freshness_exit, _ = (
+        _evidence_freshness_check(
+            closed_loop_evidence,
+            evidence_validity,
+            evidence_expectation,
+            now_utc=clock(),
+        )
+    )
+    stats["evidence_freshness_exit"] = dict(freshness_exit)
+    stats["evidence_age_exit_s"] = freshness_exit.get("age_s")
+    stats["evidence_deadline_exit"] = _explicit_deadline_metadata(
+        explicit_deadline, clock
+    )
+    if _explicit_deadline_expired(explicit_deadline, clock):
+        freshness_exit = dict(freshness_exit)
+        freshness_exit["live_eligible"] = False
+        freshness_exit["reasons"] = list(
+            dict.fromkeys(
+                [*(freshness_exit.get("reasons") or ()), "evidence_expired"]
+            )
+        )
+        live_exit = False
+        evidence_expired_reason = (
+            evidence_expired_reason or "evidence_expired_during_search"
+        )
+    if not live_exit:
+        evidence_expired_reason = (
+            evidence_expired_reason or "evidence_expired_at_search_completion"
+        )
+
+    def _evaluation_entry(evaluation: JointCandidateEvaluation) -> dict:
+        metrics = evaluation.metrics or {}
+        return {
+            "pose": evaluation.nominal.to_metadata()["pose"],
+            "candidate_id": evaluation.nominal.candidate_id,
+            "source": evaluation.nominal.source,
+            "compensation": (
+                None
+                if evaluation.nominal.compensation is None
+                else dict(evaluation.nominal.compensation)
+            ),
+            "status": evaluation.status,
+            "robust": bool(evaluation.robust),
+            "outcome_category": _candidate_outcome_category(
+                evaluation.status, evaluation.reasons
+            ),
+            "reasons": list(evaluation.reasons),
+            "required_steer_deg": (
+                metrics.get("required_steer_deg")
+                if metrics.get("required_steer_deg") is not None
+                else evaluation.nominal.required_steer_deg
+            ),
+            "support_lower_deg": metrics.get("support_lower_deg"),
+            "support_margin_deg": metrics.get("support_margin_deg"),
+            "worst_endpoint_support_steer_margin_deg": metrics.get(
+                "worst_endpoint_support_steer_margin_deg"
+            ),
+            "steering_margin_deg": metrics.get("steering_margin_deg"),
+            "steering_degradation_reserve_deg": metrics.get(
+                "steering_degradation_reserve_deg"
+            ),
+            "evidence_remaining_s": metrics.get("evidence_remaining_s"),
+            "restaging_forward_only": metrics.get("restaging_forward_only"),
+            "restaging_max_steering_deg": metrics.get(
+                "restaging_max_steering_deg"
+            ),
+            "restaging_min_boundary_clearance_m": metrics.get(
+                "restaging_min_boundary_clearance_m"
+            ),
+            "selector_calls": int(evaluation.selector_calls),
+            "elapsed_s": round(float(evaluation.elapsed_s), 3),
+        }
+
+    evaluated_candidates = [
+        _evaluation_entry(item) for item in (*evaluations, *compensated_evaluations)
+    ]
+    unevaluated_candidates: list[dict] = []
+    ordered_ids = {id(item) for item in ordered_nominal_rows}
+    for row in rows:
+        if id(row) in nominal_eval_by_row:
+            continue
+        pose = row.get("pose") or {}
+        reason = unevaluated_reasons.get(id(row))
+        if reason is None:
+            if id(row) not in ordered_ids:
+                reason = "max_candidates_limit"
+            elif evidence_expired_reason is not None:
+                reason = "evidence_expired_before_joint_candidate"
+            elif termination in (
+                "joint_evaluation_budget_exhausted",
+                "endpoint_selector_budget_exhausted",
+                "selector_call_budget_exhausted",
+            ):
+                reason = termination
+            else:
+                reason = "not_evaluated_after_search_stop"
+        if reason.startswith("evidence_expired"):
+            category = "evidence_expired"
+        elif reason == "max_candidates_limit" or "budget" in reason:
+            category = "planning_budget_exhausted"
+        else:
+            category = "not_evaluated"
+        unevaluated_candidates.append(
             {
                 "pose": {
                     "x": round(float(pose.get("x", 0.0)), 4),
@@ -1880,16 +3685,206 @@ def select_robust_staging(
                     "yaw_deg": round(float(pose.get("yaw_deg", 0.0)), 4),
                 },
                 "candidate_id": row.get("candidate_id"),
-                "disposition": disposition,
+                "source": str(row.get("source") or "nominal"),
+                "compensation": None,
+                "disposition": STAGING_DISPOSITION_UNASSESSED,
+                "assessment": JOINT_STATUS_UNASSESSED,
+                "assessment_reason": reason,
+                "outcome_category": category,
+                "infeasible": False,
+                "reasons": [reason],
             }
         )
-    stats["candidate_dispositions"] = dispositions
-    statuses = {item.status for item in evaluations}
+    for spec in compensation_specs:
+        item = comp_dispositions.get(id(spec)) or {}
+        if item.get("disposition") != STAGING_DISPOSITION_UNASSESSED:
+            continue
+        reason = unevaluated_spec_reasons.get(id(spec))
+        if reason is None:
+            reasons = list(item.get("reasons") or ())
+            reason = reasons[0] if reasons else "not_evaluated"
+        if reason.startswith("evidence_expired"):
+            category = "evidence_expired"
+        elif "budget" in reason:
+            category = "planning_budget_exhausted"
+        else:
+            category = "not_evaluated"
+        unevaluated_candidates.append(
+            {
+                "pose": item.get("pose"),
+                "candidate_id": item.get("nominal_candidate_id"),
+                "nominal_candidate_id": item.get("nominal_candidate_id"),
+                "source": "execution_error_compensated",
+                "compensation": dict(item),
+                "disposition": STAGING_DISPOSITION_UNASSESSED,
+                "assessment": JOINT_STATUS_UNASSESSED,
+                "assessment_reason": reason,
+                "outcome_category": category,
+                "infeasible": False,
+                "reasons": [reason],
+            }
+        )
+    stats["evaluated_candidates"] = evaluated_candidates
+    stats["unevaluated_candidates"] = unevaluated_candidates
+    stats["evaluated_candidate_count"] = len(evaluated_candidates)
+    stats["unevaluated_candidate_count"] = len(unevaluated_candidates)
+    stats["unevaluated_candidate_rows"] = sum(
+        1 for item in unevaluated_candidates if item.get("source") == "nominal"
+    )
+    stats["planning_budget_exhausted"] = bool(
+        termination in (
+            "joint_evaluation_budget_exhausted",
+            "endpoint_selector_budget_exhausted",
+            "selector_call_budget_exhausted",
+        )
+        or any(
+            item.get("outcome_category") == "planning_budget_exhausted"
+            for item in unevaluated_candidates
+        )
+    )
+
+    if evidence_expired_reason is not None:
+        stats["evidence_expired_during_search"] = True
+        stats["elapsed_s"] = round(time.monotonic() - started, 3)
+        stats["joint_evaluations_total"] = len(evaluations) + len(compensated_evaluations)
+        stats["nominal_evaluations_total"] = len(evaluations)
+        stats["compensated_evaluations_total"] = len(compensated_evaluations)
+        stats["robust_candidates"] = 0
+        stats["uninvoked_candidate_rows"] = max(
+            0, len(rows) - len(nominal_evaluated_rows)
+        )
+        stats["termination_category"] = "evidence_expired"
+        record_operation(
+            "joint_final_selection",
+            candidate_id="joint_selection",
+            input_fingerprint=fingerprint_payload(
+                {
+                    "status": JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+                    "rows": len(rows),
+                    "evaluations": len(evaluations),
+                    "compensated_evaluations": len(compensated_evaluations),
+                }
+            ),
+            result=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+            failure_reason=evidence_expired_reason,
+            elapsed_ms=0.0,
+            metadata={"robust_candidates": 0},
+        )
+        return RobustStagingSelection(
+            status=JOINT_STATUS_EVIDENCE_INSUFFICIENT,
+            selected=None,
+            robust_candidates=(),
+            evaluations=tuple(evaluations),
+            compensated_evaluations=tuple(compensated_evaluations),
+            stats=stats,
+            evidence_gate={
+                "live_eligible": False,
+                "reasons": list(
+                    dict.fromkeys(
+                        (
+                            evidence_expired_reason,
+                            *freshness_exit.get("reasons", ()),
+                        )
+                    )
+                ),
+                "freshness_entry": dict(freshness_entry),
+                "freshness_exit": dict(freshness_exit),
+            },
+            termination_reason=evidence_expired_reason,
+        )
+
+    robust.sort(key=lambda item: _lexicographic_rank(item.joint))
+    selected = robust[0] if robust else None
+    if selected is not None:
+        selected_spec_id = row_to_spec_id.get(id(selected.row))
+        if selected_spec_id is not None:
+            comp_dispositions[selected_spec_id]["disposition"] = (
+                STAGING_DISPOSITION_SELECTED
+            )
+            comp_dispositions[selected_spec_id]["budget_limited"] = False
+        else:
+            row_dispositions[id(selected.row)] = (
+                STAGING_DISPOSITION_SELECTED,
+                (),
+            )
+
+    nominal_dispositions: list[dict] = []
+    unassessed: list[dict] = []
+    for row in rows:
+        pose = row.get("pose") or {}
+        if id(row) in row_dispositions:
+            disposition, reasons = row_dispositions[id(row)]
+        elif id(row) not in {
+            id(item) for item in ordered_nominal_rows
+        }:
+            disposition, reasons = STAGING_DISPOSITION_UNASSESSED, (
+                "max_candidates_limit",
+            )
+        else:
+            disposition, reasons = STAGING_DISPOSITION_UNASSESSED, (
+                termination if termination in (
+                    "endpoint_selector_budget_exhausted",
+                    "evidence_expired_during_search",
+                ) else "not_evaluated_after_search_stop",
+            )
+        entry = {
+            "pose": {
+                "x": round(float(pose.get("x", 0.0)), 4),
+                "y": round(float(pose.get("y", 0.0)), 4),
+                "yaw_deg": round(float(pose.get("yaw_deg", 0.0)), 4),
+            },
+            "candidate_id": row.get("candidate_id"),
+            "source": str(row.get("source") or "nominal"),
+            "disposition": disposition,
+            "reasons": list(reasons),
+        }
+        nominal_dispositions.append(entry)
+        if disposition == STAGING_DISPOSITION_UNASSESSED:
+            unassessed.append(
+                {
+                    **entry,
+                    "assessment": JOINT_STATUS_UNASSESSED,
+                    "assessment_reason": "not_joint_evaluated",
+                }
+            )
+    compensated_dispositions = []
+    for spec in compensation_specs:
+        item = dict(comp_dispositions[id(spec)])
+        compensated_dispositions.append(item)
+        if item["disposition"] == STAGING_DISPOSITION_UNASSESSED:
+            unassessed.append(
+                {
+                    "pose": item.get("pose"),
+                    "candidate_id": item.get("nominal_candidate_id"),
+                    "nominal_candidate_id": item.get("nominal_candidate_id"),
+                    "source": "execution_error_compensated",
+                    "compensation": item,
+                    "disposition": STAGING_DISPOSITION_UNASSESSED,
+                    "assessment": JOINT_STATUS_UNASSESSED,
+                    "assessment_reason": "compensation_not_joint_evaluated",
+                    "reasons": list(item.get("reasons") or ()),
+                }
+            )
+    stats["candidate_dispositions"] = nominal_dispositions
+    stats["compensated_candidate_dispositions"] = compensated_dispositions
+    stats["unassessed_candidates"] = unassessed
+    stats["unassessed_candidate_count"] = len(unassessed)
+
+    statuses = {
+        item.status
+        for item in (*evaluations, *compensated_evaluations)
+    }
+    any_unassessed_budget = any(
+        entry.get("disposition") == STAGING_DISPOSITION_UNASSESSED
+        for entry in nominal_dispositions
+    ) or any(
+        item.get("disposition") == STAGING_DISPOSITION_UNASSESSED
+        and bool(item.get("budget_limited"))
+        for item in compensated_dispositions
+    )
     if robust:
         status = JOINT_STATUS_ROBUST_EXECUTABLE
-    elif len(evaluations) < len(rows):
-        # Some nominal rows were not joint-evaluated (candidate or selector
-        # budget). This is a bounded search, never a global infeasibility.
+    elif len(nominal_evaluated_rows) < len(rows) or any_unassessed_budget:
         status = JOINT_STATUS_SEARCH_BUDGET_EXHAUSTED
     elif statuses and statuses == {JOINT_STATUS_EVIDENCE_INSUFFICIENT}:
         status = JOINT_STATUS_EVIDENCE_INSUFFICIENT
@@ -1899,35 +3894,157 @@ def select_robust_staging(
         status = JOINT_STATUS_ENDPOINT_ROBUSTNESS_FAILED
     elif any(
         item.status == JOINT_STATUS_ENTRY_INFEASIBLE_AFTER_EXECUTION
-        for item in evaluations
+        for item in (*evaluations, *compensated_evaluations)
     ):
         status = JOINT_STATUS_ENTRY_INFEASIBLE_AFTER_EXECUTION
     elif any(
         item.status == JOINT_STATUS_PREDICTED_ENDPOINT_INFEASIBLE
-        for item in evaluations
+        for item in (*evaluations, *compensated_evaluations)
     ):
-        # The plan's own predicted delivery is not Entry-feasible. This is a
-        # planning-level failure that the ideal-goal qualification missed.
         status = JOINT_STATUS_PREDICTED_ENDPOINT_INFEASIBLE
+    elif any(
+        item.status == JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT
+        for item in (*evaluations, *compensated_evaluations)
+    ):
+        status = JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT
     else:
         status = JOINT_STATUS_NOMINAL_ONLY
 
+    stats["execution_support_insufficient_candidates"] = sum(
+        1
+        for item in (*evaluations, *compensated_evaluations)
+        if item.status == JOINT_STATUS_EXECUTION_SUPPORT_INSUFFICIENT
+    )
     stats["predicted_endpoint_infeasible_candidates"] = sum(
         1
-        for item in evaluations
+        for item in (*evaluations, *compensated_evaluations)
         if item.status == JOINT_STATUS_PREDICTED_ENDPOINT_INFEASIBLE
     )
     stats["elapsed_s"] = round(time.monotonic() - started, 3)
-    stats["joint_evaluations_total"] = len(evaluations)
+    stats["joint_evaluations_total"] = len(evaluations) + len(compensated_evaluations)
+    stats["nominal_evaluations_total"] = len(evaluations)
+    stats["compensated_evaluations_total"] = len(compensated_evaluations)
     stats["robust_candidates"] = len(robust)
-    stats["uninvoked_candidate_rows"] = max(0, min(len(rows), int(max_candidates)) - len(evaluations))
-    stats["unevaluated_candidate_rows"] = max(0, len(rows) - int(max_candidates))
+    stats["uninvoked_candidate_rows"] = max(
+        0, len(rows) - len(nominal_evaluated_rows)
+    )
+    stats["total_selector_calls"] = (
+        stats["endpoint_selector_calls"]
+        + stats["compensation_nominal_selector_calls"]
+    )
+    if robust:
+        stats["termination_category"] = "robust_found"
+    elif stats.get("planning_budget_exhausted"):
+        stats["termination_category"] = "planning_budget_exhausted"
+    elif stats.get("unevaluated_candidate_count", 0) > 0:
+        stats["termination_category"] = "not_evaluated_after_search_stop"
+    else:
+        stats["termination_category"] = "candidates_exhausted"
+    record_operation(
+        "joint_final_selection",
+        candidate_id="joint_selection",
+        input_fingerprint=fingerprint_payload(
+            {
+                "status": status,
+                "rows": len(rows),
+                "evaluations": len(evaluations),
+                "compensated_evaluations": len(compensated_evaluations),
+                "robust_candidates": len(robust),
+            }
+        ),
+        result=status,
+        failure_reason=(
+            None
+            if status == JOINT_STATUS_ROBUST_EXECUTABLE
+            else "no_robust_staging_candidate"
+        ),
+        elapsed_ms=0.0,
+        metadata={
+            "robust_candidates": len(robust),
+            "selected_candidate_id": (
+                None
+                if selected is None
+                else selected.row.get("candidate_id")
+            ),
+        },
+    )
     return RobustStagingSelection(
         status=status,
         selected=selected,
         robust_candidates=tuple(robust),
         evaluations=tuple(evaluations),
+        compensated_evaluations=tuple(compensated_evaluations),
         stats=stats,
         evidence_gate=gate_metadata,
         termination_reason=termination,
     )
+
+
+def select_robust_staging(**kwargs) -> RobustStagingSelection:
+    recorder = kwargs.pop("performance_recorder", None)
+    pose = kwargs.get("current_pose")
+    try:
+        pose_values = [round(float(v), 6) for v in pose] if pose is not None else None
+    except Exception:  # noqa: BLE001 - trace only
+        pose_values = repr(pose)
+    staging_result = kwargs.get("staging_result") or {}
+    deadline = kwargs.get("evidence_deadline")
+    payload = {
+        "task_id": kwargs.get("task_id"),
+        "current_pose": pose_values,
+        "candidate_rows": len(tuple(staging_result.get("candidates") or ())),
+        "staging_status": staging_result.get("status"),
+        "evidence_clock": repr(kwargs.get("evidence_clock")),
+        "deadline_at": (
+            None
+            if deadline is None or not getattr(deadline, "has_deadline", False)
+            else deadline.deadline_utc.isoformat()
+        ),
+        "flags": {
+            "max_candidates": kwargs.get("max_candidates"),
+            "max_endpoint_selector_calls": kwargs.get(
+                "max_endpoint_selector_calls"
+            ),
+            "max_compensated_candidates": kwargs.get(
+                "max_compensated_candidates"
+            ),
+            "error_aware_candidates": kwargs.get("error_aware_candidates"),
+            "stop_on_first_robust": kwargs.get("stop_on_first_robust"),
+        },
+    }
+    fingerprint = fingerprint_payload(payload)
+
+    def _run() -> RobustStagingSelection:
+        with traced_operation(
+            "joint_selection",
+            candidate_id="joint_selection",
+            input_fingerprint=fingerprint,
+        ) as ctx:
+            result = _select_robust_staging_impl(**kwargs)
+            ctx.result = result.status
+            if result.status != JOINT_STATUS_ROBUST_EXECUTABLE:
+                ctx.failure_reason = str(
+                    result.termination_reason or result.status
+                )
+            ctx.metadata.update(
+                {
+                    "robust_candidates": len(result.robust_candidates),
+                    "evaluations": len(result.evaluations),
+                    "compensated_evaluations": len(result.compensated_evaluations),
+                    "selected_candidate_id": (
+                        None
+                        if result.selected is None
+                        else result.selected.row.get("candidate_id")
+                    ),
+                }
+            )
+            return result
+
+    if recorder is not None:
+        with performance_scope(
+            recorder,
+            deadline=kwargs.get("evidence_deadline"),
+            clock=kwargs.get("evidence_clock"),
+        ):
+            return _run()
+    return _run()

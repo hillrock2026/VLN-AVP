@@ -780,14 +780,21 @@ class GraphSessionRunner:
                 "executor attached in this session",
                 {"note": "integration gap"},
             )
-        if contract.execution_mode == SkillMode.MOTION and not isinstance(
-            executor, KernelMotionDelegate
-        ):
-            return (
-                FailureState.AWAITING_KERNEL_AUTHORIZATION,
-                "a motion skill may only be executed by a Kernel motion delegate",
-                {},
-            )
+        if contract.execution_mode == SkillMode.MOTION:
+            from vln.simulation_motion import SimulationMotionDelegate
+
+            kernel_delegate = isinstance(executor, KernelMotionDelegate)
+            simulation_delegate = isinstance(
+                executor, SimulationMotionDelegate
+            ) and bool(getattr(self.link, "is_simulation_motion_link", False))
+            if not (kernel_delegate or simulation_delegate):
+                return (
+                    FailureState.AWAITING_KERNEL_AUTHORIZATION,
+                    "a motion skill may only be executed by a Kernel motion "
+                    "delegate or an explicit simulation motion delegate bound "
+                    "to a simulation session link",
+                    {},
+                )
         if contract.execution_mode == SkillMode.MOTION and self.link is None:
             return (
                 FailureState.AWAITING_KERNEL_AUTHORIZATION,

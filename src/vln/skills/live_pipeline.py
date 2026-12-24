@@ -91,6 +91,10 @@ EVENT_EXECUTION_FEEDBACK = "EXECUTION_FEEDBACK"
 EVENT_RECOVERY_TRIGGERED = "RECOVERY_TRIGGERED"
 EVENT_FINAL_VERIFICATION = "FINAL_VERIFICATION"
 EVENT_PARKING_COMPLETED = "PARKING_COMPLETED"
+#: Task-level continuation decision emitted by the continuous task loop
+#: (:mod:`vln.skills.continuous_task_execution`): one event per classified
+#: stage failure and per executed recovery branch.
+EVENT_TASK_CONTINUATION = "TASK_CONTINUATION"
 
 EVENT_NAMES = frozenset(
     {
@@ -109,6 +113,7 @@ EVENT_NAMES = frozenset(
         EVENT_RECOVERY_TRIGGERED,
         EVENT_FINAL_VERIFICATION,
         EVENT_PARKING_COMPLETED,
+        EVENT_TASK_CONTINUATION,
     }
 )
 
@@ -275,6 +280,7 @@ class LiveScenePlan:
     reobserve_request: Optional[Mapping[str, Any]] = None
     observation: Mapping[str, Any] = field(default_factory=dict)
     grounding: Mapping[str, Any] = field(default_factory=dict)
+    wp2_r2_planning: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _nonblank(self.instruction, "instruction")
@@ -293,6 +299,8 @@ class LiveScenePlan:
             raise TypeError("grounding must be a mapping")
         if self.observation is not None and not isinstance(self.observation, Mapping):
             raise TypeError("observation must be a mapping")
+        if not isinstance(self.wp2_r2_planning, Mapping):
+            raise TypeError("wp2_r2_planning must be a mapping")
 
 
 @dataclass(frozen=True)
@@ -328,7 +336,11 @@ class LivePipelineResult:
                     "observation_revision": self.scene.observation_revision,
                     "plan_status": self.scene.plan.status,
                     "stage_status": dict(self.scene.plan.stage_status),
+                    "wp2_r2_planning": dict(self.scene.wp2_r2_planning),
                 }
+            ),
+            "wp2_r2_planning": (
+                {} if self.scene is None else dict(self.scene.wp2_r2_planning)
             ),
             "requirement": (
                 None if self.requirement is None else self.requirement.to_metadata()
@@ -452,6 +464,7 @@ def run_live_pipeline(
     task_id: str,
     require_refinement: bool = True,
     max_rounds: Optional[int] = None,
+    prior_state: Any = None,
 ) -> LivePipelineResult:
     """Run the live autonomous pipeline through the production execution path.
 
@@ -462,6 +475,14 @@ def run_live_pipeline(
     (target verification after Approach, final verification and the parking
     completion gate). ``runner`` must execute the requirement graph against the
     same ``link``.
+
+    ``prior_state`` is an optional :class:`~vln.skills.session_runtime.GraphRunState`
+    from an earlier execution of the *same* graph. The production requirement
+    executor adopts its COMPLETED nodes only, so a retried pass re-dispatches
+    exactly the nodes that never completed; it never re-executes a completed
+    stage and never resurrects a failed one's outputs. A prior state from a
+    different graph (different plan digest) is ignored by that same production
+    gate.
     """
 
     _nonblank(instruction, "instruction")
@@ -562,6 +583,7 @@ def run_live_pipeline(
             "scene_id": scene.scene_id,
             "observation_revision": scene.observation_revision,
             **dict(scene.observation),
+            "wp2_r2_planning": dict(scene.wp2_r2_planning),
         },
     )
 
@@ -701,6 +723,7 @@ def run_live_pipeline(
             planner_evidence=planner_evidence,
             after_approach=after_approach,
             max_rounds=max_rounds,
+            prior_state=prior_state,
         )
     except Exception as error:  # noqa: BLE001 - report, never fabricate success
         return _result(

@@ -16,6 +16,7 @@ import json
 import math
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,10 @@ for candidate in (REPO_ROOT / "src", REPO_ROOT / "scripts"):
 
 from vln.carla.live_planning import capture_live_occupancy
 from vln.carla.parking_verdict import PARKING_FOOTPRINT
+from vln.carla.parking_target_discovery import (
+    discover_parking_targets,
+    scene_identity_for_model,
+)
 from vln.carla.scene_adaptive_planning import EgoObservation, OccupancyEvidence
 from vln.carla.north_w6_connector_search import (
     STATUS_CLEAR,
@@ -35,6 +40,7 @@ from vln.carla.north_w6_connector_search import (
     CellGrid,
 )
 from vln.carla.runtime_occupancy import ObservationView
+from vln.carla.scene_expansion import EXPANSION_CANDIDATE_CONFIG
 from vln.carla.scene_geometry import (
     DiscoveryConfig,
     load_scene_geometry,
@@ -89,10 +95,10 @@ def _find_ego(world):
     return None
 
 
-def _spawn_ego(world, carla_module):
+def _spawn_ego(world, carla_module, poses=EGO_POSES):
     blueprint = world.get_blueprint_library().find(VEHICLE_BP)
     blueprint.set_attribute("role_name", EGO_ROLE)
-    for index, (x, y, z, yaw) in enumerate(EGO_POSES):
+    for index, (x, y, z, yaw) in enumerate(poses):
         transform = carla_module.Transform(
             carla_module.Location(x=x, y=y, z=z),
             carla_module.Rotation(yaw=yaw),
@@ -103,9 +109,35 @@ def _spawn_ego(world, carla_module):
     raise RuntimeError("stationary ego spawn failed at every measured pose")
 
 
-def _settle(ego, timeout_s: float = 15.0) -> dict:
+def _hold_brake(ego, carla_module) -> dict:
+    """Hold the stationary observation ego with brake only.
+
+    No throttle, steer or reverse command is ever applied; this replaces the
+    spawn's free rolling so the production stationarity gate measures a real
+    stopped vehicle instead of chassis creep.
+    """
+
+    control = carla_module.VehicleControl()
+    control.throttle = 0.0
+    control.brake = 1.0
+    control.hand_brake = True
+    control.steer = 0.0
+    control.reverse = False
+    ego.apply_control(control)
+    return {
+        "control": "BRAKE_HOLD_ONLY",
+        "throttle": 0.0,
+        "steer": 0.0,
+        "reverse": False,
+        "brake": 1.0,
+        "hand_brake": True,
+    }
+
+
+def _settle(ego, timeout_s: float = 20.0, consecutive: int = 10) -> dict:
     deadline = time.time() + timeout_s
     speed = float("inf")
+    stable = 0
     while time.time() < deadline:
         velocity = ego.get_velocity()
         speed = math.sqrt(
@@ -114,11 +146,16 @@ def _settle(ego, timeout_s: float = 15.0) -> dict:
             + float(velocity.z) ** 2
         )
         if speed <= 0.05:
-            break
+            stable += 1
+            if stable >= consecutive:
+                break
+        else:
+            stable = 0
         time.sleep(0.2)
     return {
         "settled_speed_mps": round(speed, 6),
-        "control_applied": False,
+        "consecutive_below_0_05": stable,
+        "control_applied": "BRAKE_HOLD_ONLY",
         "timeout_s": timeout_s,
     }
 
@@ -203,6 +240,15 @@ def _roi_polygon(ego: EgoObservation, records) -> tuple[tuple[float, float], ...
         (max(xs) + pad, min(ys) - pad),
         (max(xs) + pad, max(ys) + pad),
         (min(xs) - pad, max(ys) + pad),
+    )
+
+
+def _ego_roi(ego: EgoObservation, half_size_m: float = 14.0):
+    return (
+        (ego.x - half_size_m, ego.y - half_size_m),
+        (ego.x + half_size_m, ego.y - half_size_m),
+        (ego.x + half_size_m, ego.y + half_size_m),
+        (ego.x - half_size_m, ego.y + half_size_m),
     )
 
 
@@ -303,7 +349,67 @@ def main() -> int:
     parser.add_argument("--keep-ego", action="store_true")
     parser.add_argument("--reuse-occupancy", default="")
     parser.add_argument("--no-inventory-merge", action="store_true")
+    parser.add_argument(
+        "--inventory",
+        action="append",
+        default=None,
+        help=(
+            "target inventory JSON (repeatable). Defaults to the frozen "
+            "CAP-18.03-02-01 clusters; pass a fresh CAP-18.03-06 inventory to "
+            "reuse a rebuilt live layout."
+        ),
+    )
+    parser.add_argument(
+        "--ego-pose",
+        default="",
+        help="stationary ego spawn override 'x,y,z,yaw_deg' for route search",
+    )
+    parser.add_argument(
+        "--discover-targets",
+        action="store_true",
+        default=False,
+        help=(
+            "run production target discovery on this capture's own scene "
+            "model + occupancy instead of loading an inventory file, so the "
+            "route search consumes only same-snapshot evidence"
+        ),
+    )
+    parser.add_argument(
+        "--roi-polygon",
+        default="",
+        help="explicit capture ROI 'xmin,ymin,xmax,ymax' (default ego ROI)",
+    )
+    parser.add_argument(
+        "--static-region-radius-m",
+        type=float,
+        default=45.0,
+        help="scene snapshot static-object capture radius around the ego",
+    )
     args = parser.parse_args()
+
+    inventory_paths = (
+        tuple(Path(item) for item in args.inventory)
+        if args.inventory
+        else INVENTORY
+    )
+    ego_poses = EGO_POSES
+    if args.ego_pose.strip():
+        parts = [float(item) for item in args.ego_pose.split(",")]
+        if len(parts) != 4:
+            raise SystemExit("--ego-pose must be 'x,y,z,yaw_deg'")
+        ego_poses = (tuple(parts),)
+    explicit_roi = None
+    if args.roi_polygon.strip():
+        parts = [float(item) for item in args.roi_polygon.split(",")]
+        if len(parts) != 4:
+            raise SystemExit("--roi-polygon must be 'xmin,ymin,xmax,ymax'")
+        xmin, ymin, xmax, ymax = parts
+        explicit_roi = (
+            (xmin, ymin),
+            (xmax, ymin),
+            (xmax, ymax),
+            (xmin, ymax),
+        )
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -313,9 +419,9 @@ def main() -> int:
         "status": "STARTED",
         "error": None,
         "safety": {
-            "vehicle_control": "NONE",
-            "apply_control": False,
-            "vehicle_motion": "STATIONARY_SPAWN_ONLY",
+            "vehicle_control": "BRAKE_HOLD_ONLY",
+            "apply_control": "BRAKE_HOLD_ONLY_NO_THROTTLE_STEER_REVERSE",
+            "vehicle_motion": "STATIONARY_SPAWN_BRAKE_HOLD",
             "kernel_session": "ABSENT_BY_DESIGN",
             "permit": "ABSENT_BY_DESIGN",
             "parking_move": "NOT_CALLED",
@@ -339,11 +445,13 @@ def main() -> int:
         }
         ego_actor = _find_ego(world)
         if ego_actor is None:
-            ego_actor, pose_index = _spawn_ego(world, carla)
+            ego_actor, pose_index = _spawn_ego(world, carla, ego_poses)
             spawned = True
+            brake_hold = _hold_brake(ego_actor, carla)
             summary["ego_spawn"] = {
                 "pose_index": pose_index,
-                "control_applied": False,
+                "control_applied": "BRAKE_HOLD_ONLY",
+                "brake_hold": brake_hold,
                 "settle": _settle(ego_actor),
             }
         else:
@@ -353,7 +461,7 @@ def main() -> int:
             world,
             carla,
             ego_actor_id=int(ego_actor.id),
-            static_region_radius_m=45.0,
+            static_region_radius_m=float(args.static_region_radius_m),
             server_version=client.get_server_version(),
             client_version=client.get_client_version(),
             endpoint=f"{args.host}:{args.port}",
@@ -366,20 +474,31 @@ def main() -> int:
                 f"{ego.speed_mps:.4f} m/s"
             )
         write_json(out_dir / "ego_observation.json", ego.to_metadata())
+        discovery_config = dict(EXPANSION_CANDIDATE_CONFIG)
+        discovery_config["max_floor_levels"] = args.max_floor_levels
         model = reconstruct_scene_geometry(
             snapshot,
-            config=DiscoveryConfig(
-                max_candidates=400,
-                max_floor_levels=args.max_floor_levels,
-            ),
+            config=DiscoveryConfig(**discovery_config),
             source_snapshot_path=str(out_dir / "scene_snapshot.json"),
         )
         model.save(out_dir / "scene_geometry_model.json")
-        records = load_target_inventory(INVENTORY)
+        records = (
+            None
+            if args.discover_targets
+            else load_target_inventory(inventory_paths)
+        )
         scene_id = (
             f"route-discovery:{map_name}:{snapshot.snapshot_id}"
         )
-        polygon = _roi_polygon(ego, records)
+        polygon = (
+            explicit_roi
+            if explicit_roi is not None
+            else (
+                _ego_roi(ego)
+                if args.discover_targets
+                else _roi_polygon(ego, records)
+            )
+        )
         run_id = f"{TASK_ID}-{snapshot.snapshot_id}"
         capture = capture_live_occupancy(
             world,
@@ -401,6 +520,31 @@ def main() -> int:
         merged_grid = capture.grid
         merged_views = list(capture.occupancy.views)
         merge_notes = list(capture.occupancy.merge_notes)
+        if args.discover_targets:
+            # The capture labels its occupancy with the route-run scene id;
+            # discovery compares it against the model's discovery scene id.
+            # Both describe this same snapshot, so bind the occupancy to the
+            # model identity instead of weakening the identity check.
+            discovery_identity = scene_identity_for_model(model)
+            inventory = discover_parking_targets(
+                model,
+                occupancy=replace(
+                    capture.occupancy, scene_id=discovery_identity.scene_id
+                ),
+                footprint=PARKING_FOOTPRINT,
+                now_utc=capture.captured_at_utc,
+                max_evidence_age_s=None,
+                max_capture_skew_s=300.0,
+                max_records=400,
+            )
+            records = tuple(inventory.records)
+            inventory.save(out_dir / "discovered_target_inventory.json")
+            summary["discovered_targets"] = {
+                "source": "in_run_discovery_same_snapshot",
+                "target_count": len(records),
+                "valid_count": len(inventory.valid_targets),
+                "counts": dict(inventory.summary),
+            }
         focused_records = []
         for record in records:
             if record.target_status != TARGET_VALID:
@@ -462,7 +606,10 @@ def main() -> int:
         occupancy.save(out_dir / "occupancy.json", include_cells=True)
         summary["occupancy"] = occupancy.to_metadata(include_cells=False)
         summary["inventory"] = {
-            "paths": [str(path.relative_to(REPO_ROOT)) for path in INVENTORY],
+            "paths": (
+                ["IN_RUN_DISCOVERY"] if args.discover_targets
+                else [str(path) for path in inventory_paths]
+            ),
             "target_count": len(records),
         }
         result = discover_and_search(

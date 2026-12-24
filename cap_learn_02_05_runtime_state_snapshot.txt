@@ -1,0 +1,723 @@
+========== GIT ==========
+cap-learn-04-trajectory-to-skill
+cb262eaf2f5004b3112339ac485d979e9f869962
+ M src/vln/carla/north_w6_required_region_capture.py
+ M src/vln/learning/trajectory_skills/__init__.py
+ M src/vln/learning/trajectory_skills/cli.py
+ M src/vln/learning/trajectory_skills/expressions.py
+ M src/vln/learning/trajectory_skills/ingest.py
+ M src/vln/learning/trajectory_skills/schema.py
+ M src/vln/learning/trajectory_skills/validation.py
+ M tests/vln/test_learn04_trajectory_skill_learning.py
+?? "-files --others --exclude-standard"
+?? artifacts/
+?? cap15_03_03_fix_git_state.txt
+?? cap15_03_04_02_01_git_state.txt
+?? cap15_03_04_03_live_graph_execution_status.txt
+?? cap15_06_03_01_carla_python_runtime_check.txt
+?? cap15_06_03_01_carla_runtime_resolution_check.txt
+?? cap15_06_03_02_stage_a_r2_result_summary.txt
+?? cap15_06_03_02_stage_a_r2_stdout.txt
+?? cap15_carla_live_state_check.txt
+?? cap15_execution_chain_snapshot.txt
+?? cap_learn_02_05_runtime_state_snapshot.txt
+?? configs/ab02_02_04_w4_bay11_joint.json
+?? configs/ab02_02_05_near_staging_bay11_joint.json
+?? configs/ab03_06_w7_yaw90.json
+?? configs/ab03_07_baseline_run04.json
+?? configs/ab03_07_baseline_run04_r2.json
+?? configs/ab03_07_w4_bay11.json
+?? configs/ab03_07_w4_bay11_scenario.json
+?? configs/ab03_08_02a_w7_ahead.json
+?? configs/ab03_08_02a_w7_ahead_r1.json
+?? configs/ab03_08_03a_start03_heading_r1.json
+?? configs/ab03_08_03a_w7_ahead_nominal.json
+?? configs/ab03_08_03a_w7_ahead_nominal_r1.json
+?? configs/cap15_05_06_01a_w7_bay03_intent_consistent.json
+?? configs/cap_learn_02_02_acquisition.json
+?? configs/cap_learn_02_02_acquisition_declared.json
+?? configs/cap_learn_02_02_acquisition_declared_start2.json
+?? configs/cap_learn_02_02_smoke.json
+?? configs/cap_learn_02_02_w7_bay03_yaw100.json
+?? docs/CAP-15-AUTO-SKILL-DEMO-01A-UNSEEN-SCENE-BOOTSTRAP.md
+?? docs/M1-VLN-AVP-CAP-13-01-02-REVIEW.md
+?? docs/evidence/ab-01/
+?? docs/evidence/ab-02-02-02a/
+?? docs/evidence/ab-02-02-03/
+?? docs/evidence/ab-02-02-04/
+?? docs/evidence/ab-02-02-05/
+?? docs/evidence/ab-02-02-06/
+?? docs/evidence/ab-02-02-08/
+?? docs/evidence/ab-02-02-09/
+?? docs/evidence/ab-02-02-10-02/
+?? docs/evidence/ab-02-02-10-03/
+?? docs/evidence/ab-02/
+?? docs/evidence/ab-03-01-01/
+?? docs/evidence/ab-03-01-02/
+?? docs/evidence/ab-03-02-01/
+?? docs/evidence/ab-03-02-02/
+?? docs/evidence/ab-03-02-03/
+?? docs/evidence/ab-03-02-04/
+?? docs/evidence/ab-03-02-05/
+?? docs/evidence/ab-03-03-02/
+?? docs/evidence/ab-03-03-03-01/
+?? docs/evidence/ab-03-03-04/
+?? docs/evidence/ab-03-03-05/
+?? docs/evidence/c2-01/
+?? docs/evidence/cap-08a-01/
+?? docs/evidence/cap-08b-01-attempt1-arg-validation/
+?? docs/evidence/cap-08b-01-attempt2-stopped-before-model/
+?? docs/evidence/cap-08b-01-attempt3-stale-floor/
+?? docs/evidence/cap-08b-01-attempt4-real-model-arbitration-bug/
+?? docs/evidence/cap-08b-01/
+?? docs/evidence/cap-08b-02/
+?? docs/evidence/cap-08c-01-attempt1-keyerror/
+?? docs/evidence/cap-08c-01-attempt2-session-mismatch/
+?? docs/evidence/cap-08c-01-preflight/
+?? docs/evidence/cap-08c-01/
+?? docs/evidence/cap-12-03-07-02/
+?? docs/evidence/cap-12-03-07-03-03-01/
+?? docs/evidence/cap-12-03-07-03-03-02/
+?? docs/evidence/cap-12-03-07-03-03-03a/
+?? docs/evidence/cap-12-03-07-03-03-03b/
+?? docs/evidence/cap-12-03-07-03-03-03c/03b-merged-run-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_capture_r1/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_inventory/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_merged_r1/
+?? docs/evidence/cap-12-demo-01/
+?? docs/evidence/cap-12-demo-02/
+?? docs/evidence/cap-13-01-01/
+?? docs/evidence/cap-13-01-02/
+?? docs/evidence/cap-14-01/
+?? docs/evidence/cap-15-02-01/
+?? docs/evidence/cap-15-02-02/
+?? docs/evidence/cap-15-02-03/
+?? docs/evidence/cap-15-02-04-01/
+?? docs/evidence/cap-15-02-04-02b/
+?? docs/evidence/cap-15-03-04-03/
+?? docs/evidence/cap-15-03-04-04/
+?? docs/evidence/cap-15-04-02/
+?? docs/evidence/cap-15-04-03/
+?? docs/evidence/cap-15-05-02/
+?? docs/evidence/cap-15-05-03/
+?? docs/evidence/cap-15-05-05-02/
+?? docs/evidence/cap-15-05-06-01b/
+?? docs/evidence/cap-15-06-03-02/
+?? docs/evidence/cap-15-06-03-04/
+?? docs/evidence/cap-15-06-03-05/
+?? docs/evidence/cap-15-06-03-06/
+?? docs/evidence/cap-15-06-03-07/
+?? docs/evidence/cap-15-07-01/
+?? docs/evidence/cap-15-07-02a/
+?? docs/evidence/cap-15-07-02b/
+?? docs/evidence/cap-15-07-03-01/
+?? docs/evidence/cap-15-auto-skill-demo-01a/
+?? docs/evidence/cap-15-auto-skill-demo-01b/
+?? docs/evidence/cap-15-demo-01-03/
+?? docs/evidence/cap07a/
+?? docs/evidence/cap07b-01-w4-4096/
+?? docs/evidence/cap07b-01-w6/
+?? docs/evidence/cap07b-01/
+?? docs/evidence/carla-01a/
+?? docs/evidence/carla-01b/
+?? docs/evidence/carla-01c/
+?? docs/evidence/carla-01d/
+?? docs/evidence/carla-01e/
+?? docs/evidence/carla-02-regression-01b-nominal/
+?? docs/evidence/carla-02-regression-01b-obstacle/
+?? docs/evidence/carla-02-run2/
+?? docs/evidence/carla-02-run3/
+?? docs/evidence/carla-02-run4/
+?? docs/evidence/carla-02-run5/
+?? docs/evidence/carla-02-run6/
+?? docs/evidence/carla-02-safety-auth-fail/
+?? docs/evidence/carla-02-safety-intent-reject/
+?? docs/evidence/carla-02/
+?? docs/evidence/carla-03a-regression-01b-nominal/
+?? docs/evidence/carla-03a-regression-01b-obstacle/
+?? docs/evidence/carla-03a-run2/
+?? docs/evidence/carla-03a-run3/
+?? docs/evidence/carla-03a/
+?? docs/evidence/carla-03b-regression-01b-nominal/
+?? docs/evidence/carla-03b-regression-01b-obstacle/
+?? docs/evidence/carla-03b-routeA-w4-goal/
+?? docs/evidence/carla-03b-routeB-w6-w9-run2/
+?? docs/evidence/carla-03b-routeB-w6-w9/
+?? docs/evidence/carla-03b-routeC-w4-w9/
+?? docs/evidence/carla-03b-routeC-w8-goal-run2/
+?? docs/evidence/carla-03b-routeC-w8-goal-run3/
+?? docs/evidence/carla-03b-routeC-w8-goal-run4/
+?? docs/evidence/carla-03b-routeC-w8-goal-run5/
+?? docs/evidence/carla-03b-routeC-w8-goal/
+?? docs/evidence/carla-03b/
+?? docs/evidence/carla-04a02-direct/
+?? docs/evidence/carla-04a02-goalA-final/
+?? docs/evidence/carla-04a02-goalA-final2/
+?? docs/evidence/carla-04a02-goalA-negative-red/
+?? docs/evidence/carla-04a02-goalA-negative2/
+?? docs/evidence/carla-04a02-goalA-run2/
+?? docs/evidence/carla-04a02-goalA-run3/
+?? docs/evidence/carla-04a02-goalA-run4/
+?? docs/evidence/carla-04a02-goalA/
+?? docs/evidence/carla-04a02-goalB-final/
+?? docs/evidence/carla-04a02-goalB-final2/
+?? docs/evidence/carla-04a02-goalB-run1/
+?? docs/evidence/carla-04b-goalA-far-final/
+?? docs/evidence/carla-04b-goalA-far-final2/
+?? docs/evidence/carla-04b-goalA-far-final3/
+?? docs/evidence/carla-04b-goalA-far-run1/
+?? docs/evidence/carla-04b-goalA-far-run2/
+?? docs/evidence/carla-04b-goalA-far-run3/
+?? docs/evidence/carla-04b-goalA-far-run4/
+?? docs/evidence/carla-04b-goalA-far-run5/
+?? docs/evidence/carla-04b-goalB-far-final/
+?? docs/evidence/carla-04b-goalB-far-final2/
+?? docs/evidence/carla-04b-goalB-far-final3/
+?? docs/evidence/carla-04b-goalB-far-final4/
+?? docs/evidence/carla-04b-goalB-far/
+?? docs/evidence/carla-04b-goalB-fork-direct/
+?? docs/evidence/carla-04b-goalB-fork-final/
+?? docs/evidence/carla-04b-goalB-fork-final2/
+?? docs/evidence/carla-04b-goalB-fork/
+?? docs/evidence/carla-04b-negative-wrong-target-final/
+?? docs/evidence/carla-04b-negative-wrong-target-final2/
+?? docs/evidence/carla-04b-negative-wrong-target/
+?? docs/evidence/carla-04b-preflight/
+?? docs/evidence/carla-04b-verification.json
+?? docs/evidence/carla-04c-multipoint-run1/
+?? docs/evidence/carla-04c-multipoint-run2/
+?? docs/evidence/carla-04c-multipoint-run3/
+?? docs/evidence/carla-04c-multipoint-run4/
+?? docs/evidence/carla-04c-negative-identity/
+?? docs/evidence/carla-04c-negative-j2-conflict/
+?? docs/evidence/carla-04c-negative-unreachable-precheck.txt
+?? docs/evidence/carla-04c-preflight/
+?? docs/evidence/carla-04c-regression-goalB-fork/
+?? docs/evidence/carla-04c-verification.json
+?? docs/evidence/carla-04d-preflight/
+?? docs/evidence/carla-04d-recovery-run1/
+?? docs/evidence/carla-04d-recovery-run2/
+?? docs/evidence/carla-04d-recovery-run3/
+?? docs/evidence/carla-04d-recovery-run4/
+?? docs/evidence/carla-04d-recovery-run5/
+?? docs/evidence/carla-04d-recovery-run6/
+?? docs/evidence/carla-04d-recovery-run7/
+?? docs/evidence/carla-04d-recovery-run8/
+?? docs/evidence/carla-04d-recovery-run9/
+?? docs/evidence/carla-04d-verification.json
+?? docs/evidence/carla-05a-preflight/
+?? docs/evidence/carla-05a-recovery-east-run1/
+?? docs/evidence/carla-05a-recovery-east-upstream-run1/
+?? docs/evidence/carla-05a-recovery-north-control-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run2/
+?? docs/evidence/carla-05b-preflight/
+?? docs/evidence/carla-05b-recovery-a-run1/
+?? docs/evidence/carla-05b-recovery-a-run2/
+?? docs/evidence/carla-05b-recovery-a-upstream-run1/
+?? docs/evidence/carla-05b-recovery-a-upstream-run2/
+?? docs/evidence/carla-05b-recovery-b-run1/
+?? docs/evidence/carla-05b-recovery-c-run1/
+?? docs/evidence/carla-05b-recovery-c-run2/
+?? docs/evidence/carla-06-preflight/
+?? docs/evidence/carla-07b/
+?? docs/evidence/carla-07c/
+?? docs/evidence/carla-07d/
+?? docs/evidence/carla-demo-01-medium-preflight/
+?? docs/evidence/carla-demo-01-preflight/
+?? docs/evidence/carla-demo-01/
+?? docs/evidence/carla-demo-02/
+?? docs/evidence/carla-demo-03/
+?? docs/evidence/carla-demo-04/
+?? docs/evidence/carla-demo-04b/
+?? docs/evidence/carla-demo-05a/
+?? docs/evidence/carla-demo-05b/
+?? docs/evidence/carla-demo-06a/
+?? docs/evidence/carla-demo-07a/
+?? docs/evidence/carla-demo-07b/
+?? docs/evidence/carla-demo-08a/
+?? docs/evidence/post-04-01-geo-01/
+?? docs/evidence/post-04-01-real-02/
+?? docs/evidence/vln-avp-cap-08c-02-demo-attempt1-binding-model-error/
+?? docs/evidence/vln-avp-cap-08c-02-demo/
+?? docs/evidence/vln-avp-cap-09a-03/
+?? docs/evidence/vln-avp-cap-10a-01/
+?? docs/evidence/vln-avp-cap-10b-01a/
+?? docs/evidence/vln-avp-cap-10b-01b/
+?? docs/evidence/vln-avp-cap-10b-01c/
+?? docs/evidence/vln-avp-cap-10b-02/
+?? docs/evidence/vln-avp-cap-11a-03/
+?? docs/evidence/vln-avp-cap-11a-04/
+?? docs/evidence/vln-avp-cap-11a-post-01a/
+?? docs/evidence/vln-avp-cap-11a-post-02/
+?? docs/evidence/vln-avp-cap-11a/
+?? docs/evidence/vln-avp-cap-11b-01-real-01/
+?? docs/evidence/vln-avp-cap-12-01-02/
+?? docs/evidence/vln-avp-cap-12-01-03/
+?? docs/evidence/vln-avp-cap-12-01-04b-real-01/
+?? docs/evidence/vln-avp-cap-12-02-01/
+?? docs/evidence/vln-avp-cap-12-02-02/
+?? docs/evidence/vln-avp-cap-12-02-03/
+?? docs/evidence/vln-avp-cap-12-03-01/
+?? docs/evidence/vln-avp-cap-12-03-02-02/
+?? docs/evidence/vln-avp-cap-12-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03/
+?? docs/evidence/vln-avp-cap-12-03-04-02-02/
+?? docs/evidence/vln-avp-cap-12-03-04-02-03/
+?? docs/evidence/vln-avp-cap-12-03-05-01/
+?? docs/evidence/vln-avp-cap-12-03-05-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-01-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-02/
+?? docs/evidence/vln-avp-parking-compilation/
+?? docs/evidence/vln-avp-post-04-01-real-01/
+?? docs/evidence/vln-carla-cap-01/
+?? docs/evidence/vln-carla-cap-02a/
+?? docs/evidence/vln-carla-cap-02b/
+?? docs/evidence/vln-carla-cap-02c/
+?? docs/evidence/vln-carla-cap-03/
+?? docs/evidence/vln-carla-cap-04/
+?? docs/evidence/vln-carla-cap-05/
+?? docs/evidence/vln-carla-cap-06/
+?? docs/evidence/vln-carla-cap-07b-02-attempt1-missing-raw/
+?? docs/evidence/vln-carla-cap-07b-02-attempt2-preexisting-actors/
+?? docs/evidence/vln-carla-cap-07b-02/
+?? docs/evidence/vln-carla-cap-07b-03-attempt1-understeer/
+?? docs/evidence/vln-carla-cap-07b-03/
+?? docs/evidence/vln-carla-cap-07b-04-attempt1-corridor/
+?? docs/evidence/vln-carla-cap-07b-04-attempt2-arc-residual/
+?? docs/evidence/vln-carla-cap-07b-04-attempt3-terminal-reverse/
+?? docs/evidence/vln-carla-cap-07b-04-attempt4-terminal-verifier/
+?? docs/evidence/vln-carla-cap-07b-04/
+?? docs/evidence/vln-carla-cap-07b-05-attempt1-handoff-leftover/
+?? docs/evidence/vln-carla-cap-07b-05-attempt2-phase-floor/
+?? docs/evidence/vln-carla-cap-07b-05/
+?? docs/evidence/vln-carla-cap-07b-06-attempt1-runner-nameerror/
+?? docs/evidence/vln-carla-cap-07b-06/
+?? docs/evidence/vln-carla-cap-08c-01-attempt1-missing-decision/
+?? docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context/
+?? docs/evidence/vln-carla-cap-08c-01/
+?? docs/evidence/vln-carla-demo-09a/
+?? docs/evidence/vln-carla-demo-10a/
+?? docs/evidence/vln-carla-perf-03-r2/
+?? docs/evidence/vln-carla-perf-03/
+?? docs/evidence/vln-carla-perf-05/
+?? docs/evidence/vln-carla-perf-06/
+?? docs/evidence/vln-perf-01/
+?? docs/evidence/vln-perf-02/
+?? docs/learning/
+?? images/
+?? scripts/ab01_scene_composition.py
+?? scripts/ab02_02_02a_area_discovery.py
+?? scripts/ab02_02_02a_capture_videos.py
+?? scripts/ab02_02_03_capture_start_footprint.py
+?? scripts/ab02_02_03_joint_planning.py
+?? scripts/ab02_02_05_joint_planning.py
+?? scripts/ab02_02_06_preflight.py
+?? scripts/ab02_capture_joint_corridor.py
+?? scripts/ab02_joint_planning.py
+?? scripts/ab02_live_ego_joint.py
+?? scripts/ab03_03_02_real_probe.py
+?? scripts/ab03_06_experiment.py
+?? scripts/build_parking_compilation.py
+?? scripts/cap12030703303i0302_capture.py
+?? scripts/cap12030703303i0302_reevaluate.py
+?? scripts/cap130102_graph_parking.py
+?? scripts/cap15_02_03_scene_derived_planner_validation.py
+?? scripts/cap15_auto_skill_demo01a_scene_bootstrap.py
+?? scripts/carla_ab03_01_01_scene_snapshot.py
+?? scripts/carla_ab03_01_02_scene_geometry.py
+?? scripts/carla_ab03_02_01_scene_constraints.py
+?? scripts/carla_ab03_02_02_runtime_association.py
+?? scripts/carla_ab03_02_03_task_understanding.py
+?? scripts/carla_ab03_02_04_target_grounding.py
+?? scripts/carla_ab03_02_05_planner_adapter.py
+?? scripts/carla_cap15_02_04_01_live_scene_planning.py
+?? scripts/carla_cap15_05_04_entry_clearance_validation.py
+?? src/vln/carla/active_observation.py
+?? src/vln/carla/alignment_reachability.py
+?? src/vln/carla/auto_task_understanding.py
+?? src/vln/carla/automatic_target_grounding.py
+?? src/vln/carla/candidate_bay_consistency.py
+?? src/vln/carla/connector_topology_planning.py
+?? src/vln/carla/directional_usability.py
+?? src/vln/carla/dynamic_hit_attribution.py
+?? src/vln/carla/entry_clearance.py
+?? src/vln/carla/joint_execution.py
+?? src/vln/carla/joint_parking.py
+?? src/vln/carla/live_bay_geometry.py
+?? src/vln/carla/live_candidate_grounding.py
+?? src/vln/carla/live_planning.py
+?? src/vln/carla/live_scene_planning.py
+?? src/vln/carla/measured_entry_geometry.py
+?? src/vln/carla/mid_obstacle.py
+?? src/vln/carla/planner_adapter.py
+?? src/vln/carla/planner_observation_requirements.py
+?? src/vln/carla/production_entry_adaptation.py
+?? src/vln/carla/runtime_floor_evidence.py
+?? src/vln/carla/runtime_occupancy.py
+?? src/vln/carla/runtime_scene_state.py
+?? src/vln/carla/scene_bootstrap.py
+?? src/vln/carla/scene_constraints.py
+?? src/vln/carla/scene_derived_planning.py
+?? src/vln/carla/scene_entry_maneuvers.py
+?? src/vln/carla/scene_geometry.py
+?? src/vln/carla/scene_snapshot.py
+?? src/vln/carla/scene_target_geometry.py
+?? src/vln/carla/target_profiles.py
+?? src/vln/carla/target_region_capture.py
+?? src/vln/carla/targeted_observation.py
+?? src/vln/experiment/
+?? src/vln/learning/trajectory_skills/behavior_discovery.py
+?? src/vln/learning/trajectory_skills/candidate_generation.py
+?? src/vln/learning/trajectory_skills/contract_validation.py
+?? src/vln/learning/trajectory_skills/features.py
+?? src/vln/learning/trajectory_skills/mvp.py
+?? src/vln/skills/
+?? tests/integration/test_cap13_01_02_kernel_session.py
+?? tests/integration/test_cap15_demo01_02_kernel_motion_real_kernel.py
+?? tests/vln/test_ab01_planner_driven_composition.py
+?? tests/vln/test_ab02_02_04_target_profiles.py
+?? tests/vln/test_ab02_02_05_alignment_reachability.py
+?? tests/vln/test_ab02_02_06_joint_alignment_margin.py
+?? tests/vln/test_ab02_02_08_entry_terminal_recovery.py
+?? tests/vln/test_ab02_02_09_adaptive_refinement.py
+?? tests/vln/test_ab02_02_10_03_trajectory_residual_floor.py
+?? tests/vln/test_ab02_joint_parking.py
+?? tests/vln/test_ab03_02_02_runtime_association.py
+?? tests/vln/test_ab03_02_03_task_understanding.py
+?? tests/vln/test_ab03_02_04_target_grounding.py
+?? tests/vln/test_ab03_02_05_planner_adapter.py
+?? tests/vln/test_ab03_03_01_planner_graph.py
+?? tests/vln/test_ab03_03_02_production_context.py
+?? tests/vln/test_ab03_03_04_live_planning.py
+?? tests/vln/test_ab03_03_05_active_observation.py
+?? tests/vln/test_ab03_06_experiment.py
+?? tests/vln/test_ab03_08_02a_w7_ahead.py
+?? tests/vln/test_cap13_01_02_kernel_dispatch.py
+?? tests/vln/test_cap13_02_03_01_scene_pipeline.py
+?? tests/vln/test_cap13_02_03_02_runner_integration.py
+?? tests/vln/test_cap13_02_03_03_01_runtime_occupancy.py
+?? tests/vln/test_cap13_02_03_03_02_01_live_observation.py
+?? tests/vln/test_cap13_02_03_03_02_02_01_graph_update.py
+?? tests/vln/test_cap13_02_03_03_02_02_02_runner_update.py
+?? tests/vln/test_cap13_02_03_03_02_02_03_01a_post_approach_obstacle.py
+?? tests/vln/test_cap13_02_03_03_02_02_03_02_dynamic_replan.py
+?? tests/vln/test_cap13_02_03_03_02_02_03_runtime_dynamic.py
+?? tests/vln/test_cap13_skill_framework.py
+?? tests/vln/test_cap14_01_replay_handoff.py
+?? tests/vln/test_cap15_02_01_live_bay_geometry.py
+?? tests/vln/test_cap15_02_02_measured_entry_directional.py
+?? tests/vln/test_cap15_02_03_scene_derived_planning.py
+?? tests/vln/test_cap15_02_04_01_live_scene_planning.py
+?? tests/vln/test_cap15_02_04_02_live_candidate_grounding.py
+?? tests/vln/test_cap15_02_04_02b_occupancy_evidence.py
+?? tests/vln/test_cap15_03_01_requirement_extraction.py
+?? tests/vln/test_cap15_03_02_skill_composition.py
+?? tests/vln/test_cap15_03_03_parameter_instantiation.py
+?? tests/vln/test_cap15_03_04_01_production_dispatch.py
+?? tests/vln/test_cap15_03_04_02_01_incremental_execution.py
+?? tests/vln/test_cap15_03_04_02_02_entry_wiring.py
+?? tests/vln/test_cap15_03_04_02_02_production_entry_adaptation.py
+?? tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py
+?? tests/vln/test_cap15_04_02a_live_candidate_grounding.py
+?? tests/vln/test_cap15_05_01_vehicle_envelope_occupancy.py
+?? tests/vln/test_cap15_05_03_runtime_floor_evidence.py
+?? tests/vln/test_cap15_05_04_entry_clearance.py
+?? tests/vln/test_cap15_05_05_01_live_candidate_grounding.py
+?? tests/vln/test_cap15_05_06_01a_w7_intent_consistency.py
+?? tests/vln/test_cap15_05_06_02_targeted_observation.py
+?? tests/vln/test_cap15_06_03_03_candidate_bay_consistency.py
+?? tests/vln/test_cap15_06_03_05_planner_observation_requirements.py
+?? tests/vln/test_cap15_06_03_06_dynamic_hit_attribution.py
+?? tests/vln/test_cap15_06_03_07_lateral_observation.py
+?? tests/vln/test_cap15_07_01_ego_self_exclusion.py
+?? tests/vln/test_cap15_07_02a_entry_ego_self.py
+?? tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py
+?? tests/vln/test_cap15_07_03_01_bidirectional_entry.py
+?? tests/vln/test_cap15_demo01_02_kernel_motion_binding.py
+?? tests/vln/test_cap15_demo01_03_live_driver.py
+?? tests/vln/test_cap15_demo01_live_pipeline.py
+?? tests/vln/test_cap15_demo01a_scene_bootstrap.py
+?? tests/vln/test_cap15_entry_clearance_evidence_fix.py
+?? tests/vln/test_connector_topology_planning.py
+?? tests/vln/test_learn02_02_production_mode.py
+?? tests/vln/test_learn02_03_canonical_normalization.py
+?? tests/vln/test_learn02_04_01_behavior_discovery.py
+?? tests/vln/test_learn02_04_02_01_contract_candidates.py
+?? tests/vln/test_learn02_04_02_02_contract_validation.py
+?? tests/vln/test_learn05_acquisition.py
+?? tests/vln/test_learn05_mvp.py
+?? tests/vln/test_refinement_obstacle_input.py
+?? tests/vln/test_scene_constraints.py
+?? tests/vln/test_scene_geometry.py
+?? tests/vln/test_scene_snapshot.py
+?? tests/vln/test_scene_target_geometry.py
+========== PROCESSES ==========
+ 574168    02:03:42 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python server.py
+ 628152    01:42:14 /bin/sh ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+ 628160    01:42:14 /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux/CarlaUnreal/Binaries/Linux/CarlaUnreal-Linux-Shipping CarlaUnreal -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+========== PORTS ==========
+LISTEN 0      10           0.0.0.0:20000      0.0.0.0:*                                                 
+LISTEN 0      2048         0.0.0.0:8100       0.0.0.0:*    users:(("python",pid=574168,fd=136))         
+LISTEN 0      4096         0.0.0.0:2000       0.0.0.0:*    users:(("CarlaUnreal-Lin",pid=628160,fd=194))
+========== CAP-15 ==========
+artifacts/cap15-entry-clearance-evidence-fix-01/carla-precondition/result.json
+========== CAP-LEARN ==========
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/episodes/docs_evidence_cap-14-01_replay-01-1dcec15c.json
+artifacts/learning/cap-learn-02-05-mvp/run-001/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/episodes/docs_evidence_cap-14-01_replay-01-1dcec15c.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/cross_scene.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/holdout/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/holdout/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/holdout/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/holdout/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-002/retrieval.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/run_manifest.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/skill_registry.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/split.json
+artifacts/learning/cap-learn-02-05-mvp/run-002.stdout.log
+artifacts/learning/cap-learn-02-05-mvp/run-002/summary.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/contracts/candidate_generation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/contracts/contract_candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/contracts/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/discovery/candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/discovery/discovery.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/discovery/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/validation/candidate_validation.json
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/validation/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-002/train/validation/validation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/episodes/docs_evidence_cap-14-01_replay-01-1dcec15c.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/cross_scene.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/holdout/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/holdout/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/holdout/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/holdout/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-003/retrieval.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/run_manifest.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/skill_registry.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/split.json
+artifacts/learning/cap-learn-02-05-mvp/run-003.stdout.log
+artifacts/learning/cap-learn-02-05-mvp/run-003/summary.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/contracts/candidate_generation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/contracts/contract_candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/contracts/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/discovery/candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/discovery/discovery.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/discovery/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/validation/candidate_validation.json
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/validation/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-003/train/validation/validation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/episodes/docs_evidence_cap-14-01_replay-01-1dcec15c.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/cross_scene.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/holdout/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/holdout/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/holdout/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/holdout/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-004/retrieval.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/run_manifest.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/skill_registry.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/split.json
+artifacts/learning/cap-learn-02-05-mvp/run-004.stdout.log
+artifacts/learning/cap-learn-02-05-mvp/run-004/summary.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/contracts/candidate_generation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/contracts/contract_candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/contracts/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/discovery/candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/discovery/discovery.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/discovery/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/validation/candidate_validation.json
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/validation/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-004/train/validation/validation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/episodes/docs_evidence_cap-14-01_replay-01-1dcec15c.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/cross_scene.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/holdout/canonical/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/holdout/canonical/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/holdout/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/holdout/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-005/retrieval.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/run_manifest.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/skill_registry.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/split.json
+artifacts/learning/cap-learn-02-05-mvp/run-005.stdout.log
+artifacts/learning/cap-learn-02-05-mvp/run-005/summary.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_c2-01_live-dynamic-replan-01-db65298f.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-01-87596c04.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/canonical/index.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/contracts/candidate_generation_report.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/contracts/contract_candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/contracts/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/discovery/candidates.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/discovery/discovery.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/discovery/features.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/validation/candidate_validation.json
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/validation/REPORT.md
+artifacts/learning/cap-learn-02-05-mvp/run-005/train/validation/validation_report.json
+========== EPISODES ==========
+artifacts/ab03-06/ab03-06-w7-yaw90/experiment_episode.json
+artifacts/ab03-07/ab03-07-01-run04-live-r1/experiment_episode.json
+artifacts/ab03-07/ab03-07-01-run04-live-r2/experiment_episode.json
+artifacts/ab03-07/ab03-07-02-02-w4-bay11-r1/experiment_episode.json
+artifacts/ab03-08/ab03-08-02a-w7-ahead-r1/experiment_episode.json
+artifacts/ab03-08/ab03-08-03a-start03-heading-r1/experiment_episode.json
+artifacts/ab03-08/ab03-08-03a-w7-ahead-nominal-r1/experiment_episode.json
+artifacts/cap-learn-02-02/acquisition/w7-bay03-declared/exp-20261130T025824Z-c8915c/experiment_episode.json
+artifacts/cap-learn-02-02/acquisition/w7-bay03-yaw100-declared/exp-20261130T030832Z-d48330/experiment_episode.json
+artifacts/cap-learn-02-02/canonical/episodes/artifacts_cap-learn-02-02_acquisition_w7-bay03-declared_exp-2026-c8f1a52d.json
+artifacts/cap-learn-02-02/canonical/episodes/artifacts_cap-learn-02-02_acquisition_w7-bay03-yaw100-declared_e-b9f7af2d.json
+artifacts/cap-learn-02-02/ingest/episodes/artifacts_cap-learn-02-02_acquisition_w7-bay03-declared_exp-2026-c8f1a52d.json
+artifacts/cap-learn-02-02/smoke-w7-bay03/exp-20261129T160617Z-b036f6/experiment_episode.json
+artifacts/cap-learn-02-03/canonical/episodes/artifacts_cap-learn-02-02_acquisition_w7-bay03-declared_exp-2026-c8f1a52d.json
+artifacts/cap-learn-02-03/canonical/episodes/artifacts_cap-learn-02-02_acquisition_w7-bay03-yaw100-declared_e-b9f7af2d.json
+artifacts/cap-learn-02-03/v1/episodes/artifacts_cap-learn-02-02_acquisition_w7-bay03-declared_exp-2026-c8f1a52d.json
+artifacts/cap-learn-02-04/discovery.json
+artifacts/learning/learn04/episodes/docs_evidence_ab-01_carla_run-01-92b41353.json
+artifacts/learning/learn04/episodes/docs_evidence_ab-02-02-05_full-joint-02-64bde628.json
+artifacts/learning/learn04/episodes/docs_evidence_ab-02-02-08_full-joint-03-2331301f.json
+artifacts/learning/learn04/episodes/docs_evidence_ab-02-02-10-02_full-joint-04-6b1c5ad7.json
+artifacts/learning/learn04/episodes/docs_evidence_ab-02_carla_run-w7-01-6c5286b0.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-08a-01-37e2f7da.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-08c-01-141c16a2.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-08c-01-attempt1-keyerror-015f086e-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-08c-01-attempt2-session-mismatch-fe8a1e96-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-12-demo-01_run-01_raw_run-211f7d80.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-13-01-02_carla_run-02-cad49a35.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-13-01-02_carla_run-03-ffc8c250.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-13-01-02_carla_run-04-27953660.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-14-01_replay-01-1dcec15c.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-08c-02-c3be25f7.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-08c-02-demo_run-0972cbbd.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-09a-03_baseline-249629b1.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-09a-03_memory_assisted-3478b3ed.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-10a-01_S1_w6_reference_run_01-49b5064a.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-10a-01_S3_w4_aisle_far_run_01-00fbffaf.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-10a-01_S4_w7_short_aisle_run_01-aecbebbe-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-10b-01a_S2_recovery_run_01-37641be0.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-10b-02_session_s4-6435b6b0-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_baseline_run_01_S1_w6_-0dfcb2d1.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_baseline_run_02_S1_w6_-ae63d644.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_baseline_run_03_S1_w6_-cdb9c9f7.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_baseline_run_04_S1_w6_-e8edcdc5.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_baseline_run_05_S1_w6_-6f64d64a.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_optimized_run_01_S1_w6-9640c360.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_optimized_run_02_S1_w6-415d2112.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_optimized_run_03_S1_w6-554a65c1.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_campaign_optimized_run_04_S1_w6-9f320772.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_preflight_baseline_run_01_S1_w6-8862b2cb.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-03_preflight_optimized_run_01_S1_w-e5020270.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_baseline_run_1_S4_w-6da37838-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_baseline_run_2_S4_w-309ad5bd-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_baseline_run_3_S4_w-e5320b4a-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_baseline_run_4_S4_w-79e46414-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_baseline_run_5_S4_w-b3723ca3-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_optimized_run_1_S4_-9306f49b-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_optimized_run_3_S4_-a55294b5-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_campaign_s4_optimized_run_4_S4_-0c38e717-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a-04_smoke_optimized_s4_S4_w7_short_-270b80b6-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a_baseline_run_01-e96d8423.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a_baseline_run_02-5557491d.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a_baseline_run_03-5803c6c6.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a_baseline_run_04-89d796ad.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-11a_baseline_run_06-71072d49.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-01-04b-real-01_S4_w7_short_aisle_ru-863b9768.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-02-01_S4_w7_recovery_r4-87dc87a3.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-02-02_S4_w7_refinement_r1-21fcdc09.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-02-03_S4_w7_unforced_r1-527364a2.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-01_start01_candidate_C_r1-5d2aff4c.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-02-02_w7_full_parking_r1-d04830b3.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-03-02_ms-long-040-r1-7b49e91a.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-04-02-03_mh_w7_090_full_parking_-1fcb8d7e.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-05-01_start03_heading_r1-8245dd2c.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-05-02_yaw90_repro_r1-ed1a75dd.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-avp-cap-12-03-05-04-02_real-01-97439e2b.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-carla-cap-08c-01-46c0f94f.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-carla-cap-08c-01-attempt1-missing-decision-10fc7176-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-carla-cap-08c-01-attempt2-oversize-context-43019fa4.json

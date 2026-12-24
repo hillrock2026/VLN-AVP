@@ -182,7 +182,7 @@ _REQUIREMENT_STAGE = {
     CAPABILITY_RECOVERY: "recovery",
 }
 _SKILL_FOR_CAPABILITY = {
-    CAPABILITY_APPROACH: "vln.approach.endpoint_plan",
+    CAPABILITY_APPROACH: "vln.approach.endpoint_feasibility",
     CAPABILITY_ALIGNMENT: "vln.motion.alignment",
     CAPABILITY_ENTRY: "vln.motion.entry",
     CAPABILITY_POSE_REFINEMENT: "vln.motion.refinement",
@@ -1480,7 +1480,7 @@ def integrate_scene_understanding(
             )
         verdict = approach_verdict_from_endpoint_plan(
             approach_plan,
-            planner="vln.approach.endpoint_plan",
+            planner="vln.approach.endpoint_feasibility",
         )
         evidence = MeasuredTargetEvidence(
             target=target,

@@ -1,0 +1,3307 @@
+{
+  "canonical_samples": 398,
+  "checks": {
+    "all_samples_unique": true,
+    "cross_scene_test_groups_isolated": true,
+    "duplicate_image_hashes": {},
+    "episode_isolation": true,
+    "independent_test_subset_available": true,
+    "model_ready_extra": [],
+    "model_ready_missing": [],
+    "model_role_counts": {
+      "cross_scene_test": 12,
+      "same_scene_test": 10,
+      "train": 48,
+      "validation": 9
+    },
+    "model_role_counts_expected": {
+      "cross_scene_test": 12,
+      "same_scene_test": 10,
+      "train": 48,
+      "validation": 9
+    },
+    "model_role_counts_ok": true,
+    "same_scene_test_is_diagnostic": true,
+    "scene_family_isolation": true
+  },
+  "dataset_id": "learn03-occupancy-sft-v1",
+  "excluded": [
+    {
+      "issues": [],
+      "sample_id": "learn01-6b35017189fad56c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3504b4e90da1fff7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f868c6ebe386cae2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-03547dcb6170d813",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-28ab2dda926d5c8e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-16ad3c8363d03051",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-85623937391f43d5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "target slot identity empty (analysis sample)",
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ac94ed94308bda54",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-86ff70b760b9550e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-13f8b2d7fe87390a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-62276d44ca00cfe3",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-21f01af57473d498",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1ca7ec17fdee1b63",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-38d77cb1304e3669",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-39d752cc76333442",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2c013fa13db79464",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-23181aa57b72213c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2f1509e76016e889",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a791a6eb0fb2113a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ec2002a5ae48c0bb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1ddef99fc0148738",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f8cdbb50c7d7c538",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-91d95c8ec7af80da",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d97372d6bda76181",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-14f292e651bf18f9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9ddfe878fde71168",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f5f0c8f336aedd06",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fbd06f49a95d7c09",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9c0d6950046c88d9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b7a2ef3e00d2c5c9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-21f3d06478797caf",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4d40ad552b0f9e30",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-49f2ea711892bdb2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f9e2d790fc6da652",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9433b1e706bf6a55",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f63156ac57002407",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7da6c6a5f499fea5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-34aca435d3ef4479",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-547f63c09169c25c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-89bdc94e055918e5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d6fbde896edee7d1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7253eb7968dfb8ea",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bc257f4de31f3786",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ac7793b3c1852218",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f6a75b013434efa5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d3b804fa3a089f9d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-83d62e72e41962f7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b1fc5cd75669b5d6",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9ea3adec257b6569",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f74b4938dceebb45",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ccbceb6287ca08db",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-af2b44a250dd864a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e68b04910a88e896",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3c41ac23de1487ce",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1d8495e04501f326",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bafdd02381095e51",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-99047d728ded02fc",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ef5cbd13c9970cf8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3e7793ccea782c85",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4d6804be24c235bb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-91ccc1924876c951",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-95c080b1d8b91088",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6aa02e7960e22b5f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-489eb449c4350a5c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6887bd4dc75f9a43",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-47b34e8887650644",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4bd7c390e6ecf6e9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b6758f2601d635ee",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-38de3588ae797415",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1305390ffd3973ff",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b9b56d812fbae3a4",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ce5948f65fad8a74",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-57a3a2bc7f4d5a35",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-be815cb8c817fe77",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-51f24890b2ec117a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0e8c1d8fdae20701",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2852d2e95436d023",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0d4715157e6797b9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ef037fa86ec97d8e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b6eea3fc0679d0cb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6333b2661285acb1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-dc44e10657d2d555",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bc23511b41cf3bee",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-18d206b4cc7ef048",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-01efdfa08dcd1447",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-dc856f2a20bbead0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-50f8b90dd1c40227",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bd3a9f9ec683064f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-352822c3fef81720",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1761bf3cdce8beed",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-268b6b4d2c3d94ed",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5b01042c71971655",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6c60de6b45bc606b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1067f0581016c3b2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d2f3ef6c7ccff0a8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-252de10e69f3660c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-800ba682eeb767c8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-78b8c3391ae5c6d2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-65a245db10a9602e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9b90232788a6bee9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ddcab6c2c74f90e2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-842fe2e4c3e70fff",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0e4a62203f83044f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-854518f4c9e8923d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-def231010db00eb1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8da5202c08270d16",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c15f0a999abda12d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9a862661bc8ee241",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2f3af2b7520854ab",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fdda69b9eefa40b0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-446f0aa7c9c13535",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-166f16b8a044b560",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fe7dc47079636b15",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c4bcc5d01dc1c751",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-013a728605165767",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a79320c0b60ccf27",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bd2dcc828eaba80d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-df9424de1035133b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4911210c03347565",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e802a8dfdbb8e5c3",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cf7a0c474fbd94cd",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-274c5371f444eba0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a9fcc5bb41241ab1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cd713bc512df5e9c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f9f14d4e624918ac",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-01fd48e992058f8a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6d2ae22168bbdec5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4bc92db306c99437",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-34024c90248e76ce",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ba133be223516fda",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4edacfb48a6197fc",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ac1e81370da4a486",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5b66fcb61918f416",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-866cd640ee8081db",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7331f77ded1d0f64",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2c039b290d7df75d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0301199640aadb4c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-111cbea33b9c472c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-035ea6c42a88574e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fc31111ebee54f44",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a893c456013df338",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f5801a74439345c7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2f3502485ae54c87",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "target slot identity empty (analysis sample)",
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8df4ff3279c25bb4",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d0e8897896112c21",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-094718d7707c2620",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2f1767e83882dcc3",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-eefe18033b8d84a7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ad9d3da0297991c5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-af18db79b699126e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-612712bb4ddd4248",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d45708d58cd9fc3c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-25cbb05236cbca78",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bda0312a94e30b81",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7bb39f298c1a3c1f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-738c564d939202a9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-95fa5607ef76b80b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-15705ce546be02ef",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6665fc0b986eba49",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8eb25a59e8a0d5f7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5a9e87ea3d7b054c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-24ecb9c5e9d2c33a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e0a0c79867833cdc",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7e6f951542cf6780",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9e542ef84b20be03",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a462a11404232747",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-69d471144aece8d3",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c5bb1d12715ad69d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-27102f5a996e42a2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-234796ffaa274b5e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-338b24b3c2bd12a4",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-11b77824adfdcb92",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-118fd5a537c5af98",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9f59793b4f95745a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b4134b8447a93130",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e34383016766694f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3fa74673734d8750",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bfc460ac515d5e53",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c1e04dd7f0d0bdc1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-127c462243e45f8c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3f26bd5498b5e458",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0d95c4b7c3ef46d9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3480540a6a847dad",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9dd96ef116dfc68b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2f9ba5ced1c32268",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d72b584437f7fb2a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1a62877dab42729d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8a3a98a9d39dc47e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bc3c936b206217e2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7ad27ea9f2917a16",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-78003b635597659b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d37b8121854ab179",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fbf2f1db7742bdac",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-60babff2368d27a9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-df36dbdb3e365d57",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fcdb093fdfaad8a2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e38da636ed98be55",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3da500e93e4430a1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-03ef75502cd9396b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-095c735b5d1ce6f8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fe203c2a383146bb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-764bef8dabfc4c3f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-646766e9a9363141",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2da9f029a7ea1b7d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0b68e74f80ac9f4a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6d0e3723ae4df79c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a4095aac99cf65d2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3b4b5097d36c79a9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0d209addfbc31849",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-dd0d43f1debc5b29",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4948f299a4466b31",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2ac78e884f75ff99",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-593f93d2e93c32a5",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4cc7dadf9cd0e3f8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bfb06d9e93a9c37e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5b075527b9993ae9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-17bf465351fd8dc8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-369c321b5b1ce4f2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7de82115e02f7cae",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ca679e66d69df965",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f863c82300560b61",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-61345290d1011fc8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9d46adba9b94e2a9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-30dd5e4a8f7b59b7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-96d684b816e1d4f2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-21781517b93b0ce2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-58edf93069270dfd",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c5ad41d01b8f0a5d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f15357fedf206a4d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-839786221e07f878",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-17a277f64a4b170f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cbd6299d304357fb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1d15f2d885ea41b2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6417e7bf7c32c652",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d1cb409e25b2346c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cd82b984fd43b26c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-35f6808a9be28348",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cbbdcb08b097a457",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bf82f69de610f140",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-599d6f4461ff0f5f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d982f98b58efa411",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3e1c45ab1e503b23",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-78fe3708d810605a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-24770755a706254b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4fb533bb45890f77",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8074b372a60abbcb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9cc5b89ca053357c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-09782d101bdc09c6",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f26f2302e0827376",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-15ac19a6546f54fa",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c22688b7698da154",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-67e1e86f7b66e7c6",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ea564d9650420940",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d21d5d75509942c6",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-685e8f6d518a8ce6",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-793452bc51b0e1c2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-190f687ba9dc50cb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b4951b55c86d4ab7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9e75167632a5208b",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0ddf1bed40dd1c66",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-959683200c9f383e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e30195fc189f030f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1b3455701585dc79",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-393f408f0b514b69",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7827bbd2292a303e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cac272e38b4c4ab1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c8268051deeec2b4",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-20db4d6e7393ef2d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d6ca2132b20df056",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4c83a968214186f1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d4988c9e9e165f6d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-07d03374f890fa98",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-21726e7a1dba082a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-313b8445739efa3f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ceb0e997ad4b1d0f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f3abd323906a09dd",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e167bf58c13d14c6",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9279e6af77721c76",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-65e5e33240f00322",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-68b9cd511cc5a4ad",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f232672b4d2ce8eb",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6beaff965dc53555",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9aa9a3152e78fed0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-76d9b908c2cb8ce9",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ea0cdc5f1a3f3f2d",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-529255380c8a9966",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-42823fc0f7e2581e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1546e2d17d9f9178",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d91750376a57f5c0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a7d5d72aaf8c4846",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c0332b1eecde8081",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1af1f885e88b778e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f47f9a947a8ee2f0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0977c29677ea5bb7",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1b41ee9800856bc1",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bb077fafc6b1cada",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ba1e2cab2fd774e2",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9cc0cd96563ad486",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b2fa3bc3e2e15e25",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-12fab7684fa30071",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5e2378876a3b7445",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-144b0ad6c416de0f",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7615695c777162a3",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9aff8992a72d686e",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6d3ad22410af030c",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7d653dbae538a78a",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2e86029f9641c5aa",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-56b097aef29532b3",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": [
+        "learn03 provenance_complete is false"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9bfba41022202c56",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-87e582a6a13d31fa",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-50524d80979f2016",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2af297f4921b4a53",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e4faf6f88e195605",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-369d8ba8e3a5b0d0",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b2fdc58c719934e8",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-16f961587dfa4a99",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f76719d62b907005",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2daca4555e9ed5fd",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e6bf18985b418230",
+      "split": "unsplit",
+      "split_role": "analysis",
+      "status": "EXCLUDED",
+      "warnings": []
+    }
+  ],
+  "failures": [],
+  "generated_utc": "2026-11-14T03:26:04.884182+00:00",
+  "limited": false,
+  "model_ready_samples": 79,
+  "model_results": [
+    {
+      "issues": [],
+      "sample_id": "learn01-ec9db3839f555d15",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b46e3f956649f7fe",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-4b189706184221d2",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-bce06bd3cff0454b",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-420ccdfc767c2af9",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5cd6109e544e9747",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-a6ee13efe12361f9",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-fe195a8edbbbb7c1",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-49c14e3c6fb161ef",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b35f13a63e8f13e4",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9dcbe15e5d4eb9bb",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2dab8faf2e4a3118",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9fea2c62d8f576fe",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b95bfdb129846d59",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-adf95a82823bc013",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-dddac1c6a2149ef9",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-09b4c7222bbb84d7",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-915cb30307d7b29e",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-773e11327a9e6ec3",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5c5d3d64939518ef",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6695b9599c5cd526",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9616b78e3f036884",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-cd8f7634dbd532d7",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7acef5dc5adff989",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f5cd3150a9321f1f",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8804cbba15a8a3ae",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-78f43cbff530fecd",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-355d3fec56a75ec4",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f4f4634fd3aab182",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-df9dc132ae8f9a43",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ee61977a301fbb60",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-420e72ed1ac54abb",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-7d09603be5204647",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9590baf38040f8a4",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-477712ac52f66f0a",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8a7c097646d288d8",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8037f1dc4651f8fe",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b136c39db7b00164",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5735ad906f177437",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-5802e3c3910d5193",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0a62f72b7bdcb7dd",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9e6794c326fe7c9b",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-ddbe9b9e2a4e0119",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-2c0b31616e017667",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c57fef1fc1888820",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8511d0f07d453f40",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e131071a69b53e7d",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-1220eec1ec250f58",
+      "split": "train",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e234cc6e01a16a32",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-351072c16a3efbc9",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-03285af05ecb16b3",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-97d4af21c78dbe76",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-38b2f835f7489a2c",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f3c666e90f51063a",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-936a39d48d2ca427",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0e82ebf37aa5c74b",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-937d48c3e9ddbf98",
+      "split": "validation",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-61d07eccdf50b4f8",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d503334e200f5005",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-27b03a7c73be4ddf",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c33a9aa228690584",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8b729c35d46f62db",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-894960230ceae09b",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b083ba5173f5da1e",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-95268327cdf2841f",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-9858dcbed013e523",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-00826b0b055ce72a",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-dc7a430a998d8e86",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6c31cd03603c6c13",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-6599dfe2d71b7587",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e7484464e7ff53b1",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-69ddacf7f03059af",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-21a81e6f7e6caf4e",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e981b92317cc175d",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c5cb63a7e7bf78fe",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-0cb390a4bb399eec",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-3286c08f98abbed1",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-b0e2bf8e8ea48a15",
+      "split": "test",
+      "status": "PASS"
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e035d1519859dc91",
+      "split": "test",
+      "status": "PASS"
+    }
+  ],
+  "ok": true,
+  "sample_limit": null,
+  "schema": "vln.learn03.validation_report.v1",
+  "sft_samples": 79,
+  "status_counts": {
+    "EXCLUDED": 319,
+    "PASS": 68,
+    "WARNING": 11
+  },
+  "warnings": [
+    {
+      "issues": [],
+      "sample_id": "learn01-61d07eccdf50b4f8",
+      "split": "test",
+      "split_role": "cross_scene_test",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-d503334e200f5005",
+      "split": "test",
+      "split_role": "cross_scene_test",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-c33a9aa228690584",
+      "split": "test",
+      "split_role": "cross_scene_test",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-8b729c35d46f62db",
+      "split": "test",
+      "split_role": "cross_scene_test",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-e234cc6e01a16a32",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-351072c16a3efbc9",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-03285af05ecb16b3",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-97d4af21c78dbe76",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-38b2f835f7489a2c",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-f3c666e90f51063a",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    },
+    {
+      "issues": [],
+      "sample_id": "learn01-937d48c3e9ddbf98",
+      "split": "validation",
+      "split_role": "validation",
+      "status": "WARNING",
+      "warnings": [
+        "derived crop input: full-frame polygon coordinates are not in crop space"
+      ]
+    }
+  ]
+}

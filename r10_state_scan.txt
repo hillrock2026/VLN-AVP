@@ -1,0 +1,1427 @@
+===== REPOSITORY IDENTITY =====
+/home/gaosong/workspace/Agentic_Program/VLN-AVP
+cap-learn-04-trajectory-to-skill
+62864eb7efc9ca3eb457d41a0916817017bab1f5
+ M Agent-Kernel/include/agent_kernel/agent/runtime/runtime_invocation_request.hpp
+ M Agent-Kernel/include/agent_kernel/agent/runtime/runtime_submission_result.hpp
+ M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_execution_authority.hpp
+ M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_public_api_adapter.hpp
+ M Agent-Kernel/src/CMakeLists.txt
+ M Agent-Kernel/src/runtime_integration/CMakeLists.txt
+ M Agent-Kernel/src/runtime_integration/runtime_public_api_adapter.cpp
+ M Agent-Kernel/tests/CMakeLists.txt
+ M docs/evidence/vln-avp-cap-08c-02/planner_bridge_stderr.log
+ M docs/evidence/vln-avp-cap-08c-02/result.json
+ M runtime_host/CMakeLists.txt
+ M runtime_host/README.md
+ M runtime_host/kernel_host.cpp
+ M scripts/cap130102_graph_parking.py
+ M scripts/cap18_03_02_02_route_discovery.py
+ M scripts/carla_cap07b03_align.py
+ M scripts/carla_cap07b04_entry.py
+ M scripts/carla_cap07b05_refine.py
+ M scripts/carla_cap07b06_final_verify.py
+ M scripts/carla_cap08c01_session_parking.py
+ M scripts/carla_cap08c02_live_parking.py
+ M scripts/carla_parking_nav.py
+ M scripts/carla_vln_navigate.py
+ M src/vln/carla/alignment_control.py
+ M src/vln/carla/alignment_lateral.py
+ M src/vln/carla/alignment_route.py
+ M src/vln/carla/authorization.py
+ M src/vln/carla/auto_task_understanding.py
+ M src/vln/carla/automatic_target_grounding.py
+ M src/vln/carla/dynamic_hit_attribution.py
+ M src/vln/carla/entry_control.py
+ M src/vln/carla/entry_maneuvers.py
+ M src/vln/carla/entry_reachability.py
+ M src/vln/carla/entry_route.py
+ M src/vln/carla/entry_scene.py
+ M src/vln/carla/experiment_integration.py
+ M src/vln/carla/joint_staging_feasibility.py
+ M src/vln/carla/live_bay_geometry.py
+ M src/vln/carla/live_candidate_grounding.py
+ M src/vln/carla/live_planning.py
+ M src/vln/carla/north_w6_required_region_capture.py
+ M src/vln/carla/parking_target_discovery.py
+ M src/vln/carla/reposition_maneuvers.py
+ M src/vln/carla/scene_adaptive_planning.py
+ M src/vln/carla/scene_constraints.py
+ M src/vln/carla/scene_entry_maneuvers.py
+ M src/vln/carla/scene_geometry.py
+ M src/vln/carla/scene_route_discovery.py
+ M src/vln/carla/scene_snapshot.py
+ M src/vln/carla/scene_understanding.py
+ M src/vln/carla/steering_experiment_runtime.py
+ M src/vln/carla/steering_response_analysis.py
+ M src/vln/carla/target_region_capture.py
+ M src/vln/ipc/envelope.py
+ M src/vln/nav/binding_runtime.py
+ M src/vln/parking/alignment.py
+ M src/vln/parking/entry_recovery.py
+ M src/vln/parking/entry_restaging.py
+ M src/vln/parking/restage_lifecycle.py
+ M src/vln/session_closure.py
+ M src/vln/skills/__init__.py
+ M src/vln/skills/composer.py
+ M src/vln/skills/contract.py
+ M src/vln/skills/lifecycle_evidence.py
+ M src/vln/skills/live_driver.py
+ M src/vln/skills/live_pipeline.py
+ M src/vln/skills/planner_graph_adapter.py
+ M src/vln/skills/planning.py
+ M src/vln/skills/production_dispatch.py
+ M src/vln/skills/production_requirement_execution.py
+ M src/vln/skills/production_stages.py
+ M src/vln/skills/session_runtime.py
+ M src/vln/skills/validator.py
+ M src/vln/vlm/server_client.py
+ M tests/integration/test_kernel_host.py
+ M tests/vln/test_ab02_02_05_alignment_reachability.py
+ M tests/vln/test_alignment_route_control.py
+ M tests/vln/test_approach_feasibility.py
+ M tests/vln/test_cap15_03_03_parameter_instantiation.py
+ M tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py
+ M tests/vln/test_cap16_02_03_02a02_steering_telemetry.py
+ M tests/vln/test_cap16_02_03_02a03b_steering_experiment_integration.py
+ M tests/vln/test_cap16_03_06_01_telemetry_fail_closed.py
+ M tests/vln/test_cap16_03_06_03_02a_production_integration.py
+ M tests/vln/test_cap17_01_01_scene_understanding.py
+ M tests/vln/test_cap18_01c04_01_entry_recovery.py
+ M tests/vln/test_cap18_01c04_02a_evidence_freshness.py
+ M tests/vln/test_cap18_01c_02_approach_reference.py
+ M tests/vln/test_cap18_02_03_descriptor_and_endpoint.py
+ M tests/vln/test_cap18_03_07_00_normal_entry_authorization.py
+ M tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py
+ M tests/vln/test_cap18_03_08_06_02_alignment_lateral.py
+ M tests/vln/test_cap18_03_08_08_alignment_recovery.py
+ M tests/vln/test_cap18_03_08_20_wp2_production_integration.py
+ M tests/vln/test_cap18_03_08_22_entry_aware_staging.py
+ M tests/vln/test_north_w6_required_region_capture.py
+ M tests/vln/test_scene_geometry.py
+ M tests/vln/test_scene_snapshot.py
+?? "-files --others --exclude-standard"
+?? Agent-Kernel/include/agent_kernel/authorization/
+?? Agent-Kernel/src/authorization/
+?? Agent-Kernel/tests/authorization/
+?? CAP-18.03-08-31_GLM_Independent_Review.md
+?? CAP-18.03-08-32_GLM_Independent_Review.md
+?? CAP-18.03-08-34_GLM_PreExecution_Review.md
+?? CAP-18.03-08-36_GLM_Handoff_Readiness_Review.md
+?? CAP-18.03-08-38_GLM_Independent_Review.md
+?? CAP-18.03-08-39-D2_GLM_Independent_Audit.md
+?? CAP-18.03-08-40A_GLM_Independent_Audit.md
+?? CAP-18.03-08-42_IMPLEMENTATION_REPORT.md
+?? CAP-SIM-LOOP-12-RCA-01-A-READONLY-EXTRACTION.md
+?? CAP-SIM-LOOP-12-RCA-01-B-GLM-INDEPENDENT-REVIEW.md
+?? CAP-SIM-LOOP-12-WP3-A-GLM-INDEPENDENT-REVIEW.md
+?? CAP-SIM-LOOP-12-WP3-A-R1-FINAL-ACCEPTANCE-REPORT.md
+?? CAP-SIM-LOOP-13-C1-R10-IMPLEMENT-01_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R10-IMPLEMENT-02-R1_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R10-IMPLEMENT-02-R2_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R10-IMPLEMENT-03_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R10-VERIFY-02_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R4-RUN-02_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R4-RUN-05-EXECUTION-REPORT.md
+?? CAP-SIM-LOOP-13-C1-R5-ENGINEERING-REPORT.md
+?? CAP-SIM-LOOP-13-C1-R6-REPORT.md
+?? CAP-SIM-LOOP-13-C1-R8-02_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R9-02_REPORT.md
+?? CAP-SIM-LOOP-13-C1-R9-03_REPORT.md
+?? CAP-SIM-LOOP-13-WP1-B-REAL-VALIDATION-REPORT.md
+?? CAP-SIM-LOOP-13-WP2-A-PHASE1-GLM-5.3-INDEPENDENT-ACCEPTANCE-REVIEW.md
+?? CAP-SIM-LOOP-13-WP2-B-GLM-5.3-INDEPENDENT-ACCEPTANCE-REVIEW.md
+?? CAP-SIM-LOOP-13-WP3-A-GLM-5.3-INDEPENDENT-ACCEPTANCE-REVIEW.md
+?? CAP-SIM-LOOP-13-WP4-A6-C0-GLM-5.3-REVIEW_PACKAGE.md
+?? artifacts/
+?? cap15_03_03_fix_git_state.txt
+?? cap15_03_04_02_01_git_state.txt
+?? cap15_03_04_03_live_graph_execution_status.txt
+?? cap15_06_03_01_carla_python_runtime_check.txt
+?? cap15_06_03_01_carla_runtime_resolution_check.txt
+?? cap15_06_03_02_stage_a_r2_result_summary.txt
+?? cap15_06_03_02_stage_a_r2_stdout.txt
+?? cap15_carla_live_state_check.txt
+?? cap15_execution_chain_snapshot.txt
+?? cap16_02_03_02a02_audit.txt
+?? cap18_03_08_17_source_snapshot.txt
+?? cap18_03_08_17_state_check.txt
+?? cap18_03_08_26_alignment_terminal_diff.txt
+?? cap18_03_08_38_git_diff.txt
+?? cap25_alignment_restaging_sources.txt
+?? cap25_run01_real_evidence_batch1.txt
+?? cap25_run01_real_evidence_batch1.zip
+?? cap_learn_02_05_runtime_state_snapshot.txt
+?? cap_sim_loop_10_wp1_r1_state_check.txt
+?? configs/ab03_07_baseline_run04.json
+?? configs/ab03_07_baseline_run04_r2.json
+?? configs/ab03_07_w4_bay11.json
+?? configs/ab03_08_03a_start03_heading_r1.json
+?? configs/ab03_08_03a_w7_ahead_nominal.json
+?? configs/ab03_08_03a_w7_ahead_nominal_r1.json
+?? configs/cap16_02_03_02a03a_steering_experiment.json
+?? configs/cap16_03_06_03_02a_three_step_steering_experiment.json
+?? configs/cap180307_entry_steering_experiment.json
+?? configs/cap180307_steering_experiment.json
+?? configs/cap18_03_08_07_w7_bay03_yaw120.json
+?? configs/cap_learn_02_02_acquisition.json
+?? configs/cap_learn_02_02_acquisition_declared.json
+?? configs/cap_learn_02_02_acquisition_declared_start2.json
+?? configs/cap_learn_02_02_smoke.json
+?? configs/cap_learn_02_02_w7_bay03_yaw100.json
+?? docs/CAP-15-AUTO-SKILL-DEMO-01A-UNSEEN-SCENE-BOOTSTRAP.md
+?? docs/M1-VLN-AVP-CAP-13-01-02-REVIEW.md
+?? docs/evidence/CAP-SIM-LOOP-07-GLM-READONLY-ROOT-CAUSE-REPORT.md
+?? docs/evidence/CAP-SIM-LOOP-08-RCA-GLM-REPORT.md
+?? docs/evidence/CAP-SIM-LOOP-09-RCA-GLM-REPORT.md
+?? docs/evidence/ab-01/
+?? docs/evidence/ab-02-02-02a/
+?? docs/evidence/ab-02-02-03/
+?? docs/evidence/ab-02-02-04/
+?? docs/evidence/ab-02-02-05/
+?? docs/evidence/ab-02-02-06/
+?? docs/evidence/ab-02-02-08/
+?? docs/evidence/ab-02-02-09/
+?? docs/evidence/ab-02-02-10-02/
+?? docs/evidence/ab-02-02-10-03/
+?? docs/evidence/ab-02/
+?? docs/evidence/ab-03-01-01/
+?? docs/evidence/ab-03-01-02/
+?? docs/evidence/ab-03-02-01/
+?? docs/evidence/ab-03-02-02/
+?? docs/evidence/ab-03-02-03/
+?? docs/evidence/ab-03-02-04/
+?? docs/evidence/ab-03-02-05/
+?? docs/evidence/ab-03-03-02/
+?? docs/evidence/ab-03-03-03-01/
+?? docs/evidence/ab-03-03-04/
+?? docs/evidence/ab-03-03-05/
+?? docs/evidence/c2-01/
+?? docs/evidence/cap-08a-01/
+?? docs/evidence/cap-08b-01-attempt1-arg-validation/
+?? docs/evidence/cap-08b-01-attempt2-stopped-before-model/
+?? docs/evidence/cap-08b-01-attempt3-stale-floor/
+?? docs/evidence/cap-08b-01-attempt4-real-model-arbitration-bug/
+?? docs/evidence/cap-08b-01/
+?? docs/evidence/cap-08b-02/
+?? docs/evidence/cap-08c-01-attempt1-keyerror/
+?? docs/evidence/cap-08c-01-attempt2-session-mismatch/
+?? docs/evidence/cap-08c-01-preflight/
+?? docs/evidence/cap-08c-01/
+?? docs/evidence/cap-12-03-07-02/
+?? docs/evidence/cap-12-03-07-03-03-01/
+?? docs/evidence/cap-12-03-07-03-03-02/
+?? docs/evidence/cap-12-03-07-03-03-03a/
+?? docs/evidence/cap-12-03-07-03-03-03b/
+?? docs/evidence/cap-12-03-07-03-03-03c/03b-merged-run-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_capture_r1/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_inventory/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_merged_r1/
+?? docs/evidence/cap-12-demo-01/
+?? docs/evidence/cap-12-demo-02/
+?? docs/evidence/cap-13-01-01/
+?? docs/evidence/cap-13-01-02/
+?? docs/evidence/cap-14-01/
+?? docs/evidence/cap-15-02-01/
+?? docs/evidence/cap-15-02-02/
+?? docs/evidence/cap-15-02-03/
+?? docs/evidence/cap-15-02-04-01/
+?? docs/evidence/cap-15-02-04-02b/
+?? docs/evidence/cap-15-03-04-03/
+?? docs/evidence/cap-15-03-04-04/
+?? docs/evidence/cap-15-04-02/
+?? docs/evidence/cap-15-04-03/
+?? docs/evidence/cap-15-05-02/
+?? docs/evidence/cap-15-05-03/
+?? docs/evidence/cap-15-05-05-02/
+?? docs/evidence/cap-15-05-06-01b/
+?? docs/evidence/cap-15-06-03-02/
+?? docs/evidence/cap-15-06-03-04/
+?? docs/evidence/cap-15-06-03-05/
+?? docs/evidence/cap-15-06-03-06/
+?? docs/evidence/cap-15-06-03-07/
+?? docs/evidence/cap-15-07-01/
+?? docs/evidence/cap-15-07-02a/
+?? docs/evidence/cap-15-07-02b/
+?? docs/evidence/cap-15-07-03-01/
+?? docs/evidence/cap-15-auto-skill-demo-01a/
+?? docs/evidence/cap-15-auto-skill-demo-01b/
+?? docs/evidence/cap-15-demo-01-03/
+?? docs/evidence/cap-16-01-01/
+?? docs/evidence/cap-16-01-02a/
+?? docs/evidence/cap-16-01-03-01/
+?? docs/evidence/cap-16-01-03-02/
+?? docs/evidence/cap-16-01-03-03a/
+?? docs/evidence/cap-16-01-03-03b/
+?? docs/evidence/cap-16-01-04/
+?? docs/evidence/cap-16-01-05/
+?? docs/evidence/cap-16-02-01/
+?? docs/evidence/cap-16-02-03-01/
+?? docs/evidence/cap-16-03-06-02-real-ego/
+?? docs/evidence/cap-16-03-06-02-real/
+?? docs/evidence/cap-17-01-01/
+?? docs/evidence/cap-17-02-01/
+?? docs/evidence/cap-17-02-02/
+?? docs/evidence/cap-17-02-03-01/
+?? docs/evidence/cap-17-02-03-02a/
+?? docs/evidence/cap-17-02-03-02b/
+?? docs/evidence/cap-17-02-03-02c/
+?? docs/evidence/cap-17-02-03-02e/
+?? docs/evidence/cap-17-02-03-02f/
+?? docs/evidence/cap-17-02-03-03a/
+?? docs/evidence/cap-18-03-08-01/
+?? docs/evidence/cap-18-03-08-02/
+?? docs/evidence/cap-18-03-08-03/
+?? docs/evidence/cap-18-03-08-04/
+?? docs/evidence/cap-sim-closed-loop-08-20261217-152454/
+?? docs/evidence/cap-sim-closed-loop-08b-20261217-160903/
+?? docs/evidence/cap-sim-closed-loop-09-20261218-013417/
+?? docs/evidence/cap-sim-closed-loop-20261217-202042/
+?? docs/evidence/cap-sim-closed-loop-20261217-202856/
+?? docs/evidence/cap-sim-closed-loop-20261217-203805/
+?? docs/evidence/cap-sim-closed-loop-20261217-204746/
+?? docs/evidence/cap-sim-closed-loop-20261217-210355/
+?? docs/evidence/cap-sim-closed-loop-20261217-211943/
+?? docs/evidence/cap-sim-debug-approach-20261217-210206/
+?? docs/evidence/cap-sim-debug-approach-20261217-210311/
+?? docs/evidence/cap-sim-debug-approach-20261217-210336/
+?? docs/evidence/cap-sim-loop-11-wp1-01/
+?? docs/evidence/cap-sim-loop-11-wp1-02/
+?? docs/evidence/cap-sim-loop-11-wp1-03/
+?? docs/evidence/cap-sim-loop-11-wp1-04/
+?? docs/evidence/cap-sim-loop-11-wp1-05/
+?? docs/evidence/cap-sim-loop-12-wp2-r1-offline-replay/
+?? docs/evidence/cap-sim-loop-12-wp2-r2/
+?? docs/evidence/cap-sim-loop-12-wp3-b-phase1-offline-replay/
+?? docs/evidence/cap07a/
+?? docs/evidence/cap07b-01-w4-4096/
+?? docs/evidence/cap07b-01-w6/
+?? docs/evidence/cap07b-01/
+?? docs/evidence/carla-01a/
+?? docs/evidence/carla-01b/
+?? docs/evidence/carla-01c/
+?? docs/evidence/carla-01d/
+?? docs/evidence/carla-01e/
+?? docs/evidence/carla-02-regression-01b-nominal/
+?? docs/evidence/carla-02-regression-01b-obstacle/
+?? docs/evidence/carla-02-run2/
+?? docs/evidence/carla-02-run3/
+?? docs/evidence/carla-02-run4/
+?? docs/evidence/carla-02-run5/
+?? docs/evidence/carla-02-run6/
+?? docs/evidence/carla-02-safety-auth-fail/
+?? docs/evidence/carla-02-safety-intent-reject/
+?? docs/evidence/carla-02/
+?? docs/evidence/carla-03a-regression-01b-nominal/
+?? docs/evidence/carla-03a-regression-01b-obstacle/
+?? docs/evidence/carla-03a-run2/
+?? docs/evidence/carla-03a-run3/
+?? docs/evidence/carla-03a/
+?? docs/evidence/carla-03b-regression-01b-nominal/
+?? docs/evidence/carla-03b-regression-01b-obstacle/
+?? docs/evidence/carla-03b-routeA-w4-goal/
+?? docs/evidence/carla-03b-routeB-w6-w9-run2/
+?? docs/evidence/carla-03b-routeB-w6-w9/
+?? docs/evidence/carla-03b-routeC-w4-w9/
+?? docs/evidence/carla-03b-routeC-w8-goal-run2/
+?? docs/evidence/carla-03b-routeC-w8-goal-run3/
+?? docs/evidence/carla-03b-routeC-w8-goal-run4/
+?? docs/evidence/carla-03b-routeC-w8-goal-run5/
+?? docs/evidence/carla-03b-routeC-w8-goal/
+?? docs/evidence/carla-03b/
+?? docs/evidence/carla-04a02-direct/
+?? docs/evidence/carla-04a02-goalA-final/
+?? docs/evidence/carla-04a02-goalA-final2/
+?? docs/evidence/carla-04a02-goalA-negative-red/
+?? docs/evidence/carla-04a02-goalA-negative2/
+?? docs/evidence/carla-04a02-goalA-run2/
+?? docs/evidence/carla-04a02-goalA-run3/
+?? docs/evidence/carla-04a02-goalA-run4/
+?? docs/evidence/carla-04a02-goalA/
+?? docs/evidence/carla-04a02-goalB-final/
+?? docs/evidence/carla-04a02-goalB-final2/
+?? docs/evidence/carla-04a02-goalB-run1/
+?? docs/evidence/carla-04b-goalA-far-final/
+?? docs/evidence/carla-04b-goalA-far-final2/
+?? docs/evidence/carla-04b-goalA-far-final3/
+?? docs/evidence/carla-04b-goalA-far-run1/
+?? docs/evidence/carla-04b-goalA-far-run2/
+?? docs/evidence/carla-04b-goalA-far-run3/
+?? docs/evidence/carla-04b-goalA-far-run4/
+?? docs/evidence/carla-04b-goalA-far-run5/
+?? docs/evidence/carla-04b-goalB-far-final/
+?? docs/evidence/carla-04b-goalB-far-final2/
+?? docs/evidence/carla-04b-goalB-far-final3/
+?? docs/evidence/carla-04b-goalB-far-final4/
+?? docs/evidence/carla-04b-goalB-far/
+?? docs/evidence/carla-04b-goalB-fork-direct/
+?? docs/evidence/carla-04b-goalB-fork-final/
+?? docs/evidence/carla-04b-goalB-fork-final2/
+?? docs/evidence/carla-04b-goalB-fork/
+?? docs/evidence/carla-04b-negative-wrong-target-final/
+?? docs/evidence/carla-04b-negative-wrong-target-final2/
+?? docs/evidence/carla-04b-negative-wrong-target/
+?? docs/evidence/carla-04b-preflight/
+?? docs/evidence/carla-04b-verification.json
+?? docs/evidence/carla-04c-multipoint-run1/
+?? docs/evidence/carla-04c-multipoint-run2/
+?? docs/evidence/carla-04c-multipoint-run3/
+?? docs/evidence/carla-04c-multipoint-run4/
+?? docs/evidence/carla-04c-negative-identity/
+?? docs/evidence/carla-04c-negative-j2-conflict/
+?? docs/evidence/carla-04c-negative-unreachable-precheck.txt
+?? docs/evidence/carla-04c-preflight/
+?? docs/evidence/carla-04c-regression-goalB-fork/
+?? docs/evidence/carla-04c-verification.json
+?? docs/evidence/carla-04d-preflight/
+?? docs/evidence/carla-04d-recovery-run1/
+?? docs/evidence/carla-04d-recovery-run2/
+?? docs/evidence/carla-04d-recovery-run3/
+?? docs/evidence/carla-04d-recovery-run4/
+?? docs/evidence/carla-04d-recovery-run5/
+?? docs/evidence/carla-04d-recovery-run6/
+?? docs/evidence/carla-04d-recovery-run7/
+?? docs/evidence/carla-04d-recovery-run8/
+?? docs/evidence/carla-04d-recovery-run9/
+?? docs/evidence/carla-04d-verification.json
+?? docs/evidence/carla-05a-preflight/
+?? docs/evidence/carla-05a-recovery-east-run1/
+?? docs/evidence/carla-05a-recovery-east-upstream-run1/
+?? docs/evidence/carla-05a-recovery-north-control-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run2/
+?? docs/evidence/carla-05b-preflight/
+?? docs/evidence/carla-05b-recovery-a-run1/
+?? docs/evidence/carla-05b-recovery-a-run2/
+?? docs/evidence/carla-05b-recovery-a-upstream-run1/
+?? docs/evidence/carla-05b-recovery-a-upstream-run2/
+?? docs/evidence/carla-05b-recovery-b-run1/
+?? docs/evidence/carla-05b-recovery-c-run1/
+?? docs/evidence/carla-05b-recovery-c-run2/
+?? docs/evidence/carla-06-preflight/
+?? docs/evidence/carla-07b/
+?? docs/evidence/carla-07c/
+?? docs/evidence/carla-07d/
+?? docs/evidence/carla-demo-01-medium-preflight/
+?? docs/evidence/carla-demo-01-preflight/
+?? docs/evidence/carla-demo-01/
+?? docs/evidence/carla-demo-02/
+?? docs/evidence/carla-demo-03/
+?? docs/evidence/carla-demo-04/
+?? docs/evidence/carla-demo-04b/
+?? docs/evidence/carla-demo-05a/
+?? docs/evidence/carla-demo-05b/
+?? docs/evidence/carla-demo-06a/
+?? docs/evidence/carla-demo-07a/
+?? docs/evidence/carla-demo-07b/
+?? docs/evidence/carla-demo-08a/
+?? docs/evidence/post-04-01-geo-01/
+?? docs/evidence/post-04-01-real-02/
+?? docs/evidence/vln-avp-cap-08c-02-demo-attempt1-binding-model-error/
+?? docs/evidence/vln-avp-cap-08c-02-demo/
+?? docs/evidence/vln-avp-cap-08c-02/trace.jsonl
+?? docs/evidence/vln-avp-cap-09a-03/
+?? docs/evidence/vln-avp-cap-10a-01/
+?? docs/evidence/vln-avp-cap-10b-01a/
+?? docs/evidence/vln-avp-cap-10b-01b/
+?? docs/evidence/vln-avp-cap-10b-01c/
+?? docs/evidence/vln-avp-cap-10b-02/
+?? docs/evidence/vln-avp-cap-11a-03/
+?? docs/evidence/vln-avp-cap-11a-04/
+?? docs/evidence/vln-avp-cap-11a-post-01a/
+?? docs/evidence/vln-avp-cap-11a-post-02/
+?? docs/evidence/vln-avp-cap-11a/
+?? docs/evidence/vln-avp-cap-11b-01-real-01/
+?? docs/evidence/vln-avp-cap-12-01-02/
+?? docs/evidence/vln-avp-cap-12-01-03/
+?? docs/evidence/vln-avp-cap-12-01-04b-real-01/
+?? docs/evidence/vln-avp-cap-12-02-01/
+?? docs/evidence/vln-avp-cap-12-02-02/
+?? docs/evidence/vln-avp-cap-12-02-03/
+?? docs/evidence/vln-avp-cap-12-03-01/
+?? docs/evidence/vln-avp-cap-12-03-02-02/
+?? docs/evidence/vln-avp-cap-12-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03/
+?? docs/evidence/vln-avp-cap-12-03-04-02-02/
+?? docs/evidence/vln-avp-cap-12-03-04-02-03/
+?? docs/evidence/vln-avp-cap-12-03-05-01/
+?? docs/evidence/vln-avp-cap-12-03-05-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-01-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-02/
+?? docs/evidence/vln-avp-parking-compilation/
+?? docs/evidence/vln-avp-post-04-01-real-01/
+?? docs/evidence/vln-carla-cap-01/
+?? docs/evidence/vln-carla-cap-02a/
+?? docs/evidence/vln-carla-cap-02b/
+?? docs/evidence/vln-carla-cap-02c/
+?? docs/evidence/vln-carla-cap-03/
+?? docs/evidence/vln-carla-cap-04/
+?? docs/evidence/vln-carla-cap-05/
+?? docs/evidence/vln-carla-cap-06/
+?? docs/evidence/vln-carla-cap-07b-02-attempt1-missing-raw/
+?? docs/evidence/vln-carla-cap-07b-02-attempt2-preexisting-actors/
+?? docs/evidence/vln-carla-cap-07b-02/
+?? docs/evidence/vln-carla-cap-07b-03-attempt1-understeer/
+?? docs/evidence/vln-carla-cap-07b-03/
+?? docs/evidence/vln-carla-cap-07b-04-attempt1-corridor/
+?? docs/evidence/vln-carla-cap-07b-04-attempt2-arc-residual/
+?? docs/evidence/vln-carla-cap-07b-04-attempt3-terminal-reverse/
+?? docs/evidence/vln-carla-cap-07b-04-attempt4-terminal-verifier/
+?? docs/evidence/vln-carla-cap-07b-04/
+?? docs/evidence/vln-carla-cap-07b-05-attempt1-handoff-leftover/
+?? docs/evidence/vln-carla-cap-07b-05-attempt2-phase-floor/
+?? docs/evidence/vln-carla-cap-07b-05/
+?? docs/evidence/vln-carla-cap-07b-06-attempt1-runner-nameerror/
+?? docs/evidence/vln-carla-cap-07b-06/
+?? docs/evidence/vln-carla-cap-08c-01-attempt1-missing-decision/
+?? docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context/
+?? docs/evidence/vln-carla-cap-08c-01/
+?? docs/evidence/vln-carla-demo-09a/
+?? docs/evidence/vln-carla-demo-10a/
+?? docs/evidence/vln-carla-perf-03-r2/
+?? docs/evidence/vln-carla-perf-03/
+?? docs/evidence/vln-carla-perf-05/
+?? docs/evidence/vln-carla-perf-06/
+?? docs/evidence/vln-perf-01/
+?? docs/evidence/vln-perf-02/
+?? docs/learning/
+?? group1_wp1_sources.txt
+?? group2_reposition_cleanup_sources.txt
+?? group3_runtime_host_sources.txt
+?? group4_wp2_tests.txt
+?? images/
+?? r10_state_scan.txt
+?? runtime_host/agent_intent_version.hpp
+?? runtime_host/tests/
+?? scripts/cap18_03_08_29_run01_replay.py
+?? scripts/cap18_03_08_39_d2_replay.py
+?? scripts/cap_sim_loop_11_wp1_reverse_calibration.py
+?? scripts/cap_sim_loop_12_wp2_r1_offline_replay.py
+?? scripts/cap_sim_loop_12_wp2_r2_offline_replay.py
+?? scripts/cap_sim_loop_12_wp3_a_geometry_adapter.py
+?? scripts/cap_sim_loop_12_wp3_a_r1_scene_recovery.py
+?? scripts/cap_sim_loop_12_wp3_a_scene_geometry_capture.py
+?? scripts/cap_sim_loop_12_wp3_b_phase2_scene_understanding.py
+?? scripts/cap_sim_loop_13_c1_r3_offline_replay.py
+?? scripts/cap_sim_loop_13_c1_r4_run01_joint_planning_replay.py
+?? scripts/cap_sim_loop_13_c1_r4_run04_offline_replay.py
+?? scripts/cap_sim_loop_13_c1_r4_runtime_preparation.py
+?? scripts/cap_sim_loop_13_c1_r8_02_occupancy_compare.py
+?? scripts/cap_sim_loop_13_c1_r8_02_occupancy_evidence.py
+?? scripts/cap_sim_loop_13_c1_r8_02_region_evidence.py
+?? scripts/cap_sim_loop_13_c1_r8_02_route_search_reuse.py
+?? scripts/cap_sim_loop_13_c1_r9_02_boundary_fresh.py
+?? scripts/cap_sim_loop_13_c1_r9_02_deferred_evidence.py
+?? scripts/cap_sim_loop_13_c1_r9_02_ego_views.py
+?? scripts/cap_sim_loop_13_c1_r9_02_probe_sweep.py
+?? scripts/cap_sim_loop_13_c1_r9_03_boundary_fresh.py
+?? scripts/cap_sim_loop_13_c1_r9_03_probe_evidence.py
+?? scripts/cap_sim_loop_13_wp1_b_real_validation.py
+?? scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py
+?? scripts/cap_sim_loop_13_wp3a_r2_analysis.py
+?? scripts/cap_sim_loop_13_wp3a_r2_real_scene_replay.py
+?? scripts/cap_sim_loop_13_wp3a_real_scene_replay.py
+?? scripts/carla_sim_parking_loop.py
+?? src/vln/carla/bidirectional_staging_discovery.py
+?? src/vln/carla/calibration_start_pose.py
+?? src/vln/carla/deterministic_cache.py
+?? src/vln/carla/dynamic_obstacle_constraint.py
+?? src/vln/carla/evidence_budget.py
+?? src/vln/carla/evidence_deadline.py
+?? src/vln/carla/forward_staging_discovery.py
+?? src/vln/carla/joint_terminal_planning.py
+?? src/vln/carla/loop12_offline_replay.py
+?? src/vln/carla/operator_abort.py
+?? src/vln/carla/performance_instrumentation.py
+?? src/vln/carla/production_reposition.py
+?? src/vln/carla/reposition_safety.py
+?? src/vln/carla/reverse_calibration.py
+?? src/vln/carla/reverse_calibration_execution.py
+?? src/vln/carla/reverse_calibration_protocol.py
+?? src/vln/carla/reverse_qualification.py
+?? src/vln/carla/reverse_response_analysis.py
+?? src/vln/carla/reverse_staging_evaluation.py
+?? src/vln/carla/reverse_staging_profile.py
+?? src/vln/carla/steering_calibration.py
+?? src/vln/carla/wp2_live_integration.py
+?? src/vln/carla/wp3a_geometry_adapter.py
+?? src/vln/runtime_mode.py
+?? src/vln/simulation_motion.py
+?? src/vln/skills/entry_candidate_binding.py
+?? src/vln/skills/task_continuation.py
+?? src/vln/skills/task_run_state.py
+?? tests/integration/test_cap13_01_02_kernel_session.py
+?? tests/integration/test_cap15_demo01_02_kernel_motion_real_kernel.py
+?? tests/integration/test_cap16_03_03_host_bridge_authorization.py
+?? tests/integration/test_cap16_03_04_offline_e2e.py
+?? tests/integration/test_cap16_03_05_driver_experiment_integration.py
+?? tests/integration/test_cap16_03_06_03_02a_three_step_host.py
+?? tests/integration/test_kernel_host_experimental_authorization.py
+?? tests/vln/test_cap18_03_06_r6_region_promotion.py
+?? tests/vln/test_cap18_03_08_26_alignment_terminal.py
+?? tests/vln/test_cap18_03_08_27_multiphase_restage.py
+?? tests/vln/test_cap18_03_08_28_budget_admission.py
+?? tests/vln/test_cap18_03_08_29_error_aware_staging.py
+?? tests/vln/test_cap18_03_08_30_replanning_budget.py
+?? tests/vln/test_cap18_03_08_31_restaging_dynamic_safety.py
+?? tests/vln/test_cap18_03_08_32_dynamic_safety_sampling.py
+?? tests/vln/test_cap18_03_08_35_restaging_entry_handoff.py
+?? tests/vln/test_cap18_03_08_38_cap37_closure.py
+?? tests/vln/test_cap18_03_08_39_d2_evidence_budget.py
+?? tests/vln/test_cap18_03_08_40a_production_cache.py
+?? tests/vln/test_cap18_03_08_40a_r1_authorization_boundary.py
+?? tests/vln/test_cap18_03_08_40b_restaging_reobservation_sync.py
+?? tests/vln/test_cap18_03_08_40c_execution_coupled_staging.py
+?? tests/vln/test_cap18_03_08_40d_failure_semantics_integrity.py
+?? tests/vln/test_cap18_03_08_42_steering_calibration.py
+?? tests/vln/test_cap18_03_08_44_entry_planning.py
+?? tests/vln/test_cap18_03_08_45_entry_tracking_integration.py
+?? tests/vln/test_cap_sim_loop_08_recovery_priority.py
+?? tests/vln/test_cap_sim_loop_09_forward_staging.py
+?? tests/vln/test_cap_sim_loop_10_wp1_reverse_calibration.py
+?? tests/vln/test_cap_sim_loop_11_wp1_reverse_calibration_execution.py
+?? tests/vln/test_cap_sim_loop_12_wp2_r1_bidirectional_staging.py
+?? tests/vln/test_cap_sim_loop_12_wp2_r2_measured_support_alignment.py
+?? tests/vln/test_cap_sim_loop_12_wp3_b_geometry_adapter.py
+?? tests/vln/test_cap_sim_loop_12_wp3_b_phase2_live_integration.py
+?? tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py
+?? tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py
+?? tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py
+?? tests/vln/test_cap_sim_loop_13_c1_r3_directional_evidence.py
+?? tests/vln/test_cap_sim_loop_13_c1_r3_joint_terminal_planning.py
+?? tests/vln/test_cap_sim_loop_13_c1_r4_geometry_complete_planning.py
+?? tests/vln/test_cap_sim_loop_13_c1_r4_run02_ground_probe.py
+?? tests/vln/test_cap_sim_loop_13_c1_r4_run02_phase_b_accounting.py
+?? tests/vln/test_cap_sim_loop_13_c1_r4_run04_ground_probe.py
+?? tests/vln/test_cap_sim_loop_13_wp2a_phase1_dynamic_identity.py
+?? tests/vln/test_cap_sim_loop_13_wp2b_dynamic_obstacle_consumption.py
+?? tests/vln/test_cap_sim_loop_13_wp3a_occupancy_target_and_entry.py
+?? tests/vln/test_cap_sim_loop_13_wp3a_r1_smooth_arc_entry.py
+?? tests/vln/test_cap_sim_loop_13_wp3a_r2_entry_clearance.py
+?? tests/vln/test_cap_sim_loop_13_wp4a3_entry_recovery_preservation.py
+?? tests/vln/test_cap_sim_loop_13_wp4a3_evidence_aware_alignment.py
+?? tests/vln/test_cap_sim_loop_13_wp4a6a_production_continuity.py
+?? tests/vln/test_cap_sim_loop_13_wp4a6b_production_reposition.py
+?? tests/vln/test_cap_sim_loop_13_wp4a6c0_reposition_readiness.py
+?? tests/vln/test_cap_sim_loop_13_wp4a6c1_persistence_safety.py
+?? tests/vln/test_cap_sim_loop_13_wp4a6c1_r1_operator_abort.py
+?? tests/vln/test_cap_sim_loop_13_wp4a6c1_r2_operator_channel.py
+?? tests/vln/test_cap_sim_loop_13_wp4a_calibration_start_pose.py
+?? tests/vln/test_cap_sim_loop_13_wp4a_forward_evidence_consumption.py
+?? tests/vln/test_runtime_mode_decoupling.py
+?? tests/vln/test_sim_closed_loop_runner.py
+?? tests/vln/test_simulation_motion.py
+?? wp4_a5_rca02_probe.txt
+===== TASK STATE / FAILURE SYMBOLS =====
+./src/vln/skills/task_continuation.py:342:def classify_stage_failure(
+./src/vln/skills/task_continuation.py:582:    def handle_stage_failure(
+./src/vln/skills/task_run_state.py:59:class TaskRunStateError(ValueError):
+./src/vln/skills/task_run_state.py:77:class TaskRunState:
+./scripts/carla_cap08c02_live_parking.py:4425:    def _stage_task_failure(
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:286:    boundary = source.index("def _stage_task_failure(")
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1197:            "def _stage_task_failure("
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:252:    boundary = source.index("def _stage_task_failure(")
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:323:    assert "raise" not in segment.split("def _stage_task_failure(")[0].replace(
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:327:    boundary = source.index("def _stage_task_failure(")
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:209:    boundary = source[source.index("def _stage_task_failure("):][:4000]
+===== STOP / RECOVERY DISPATCH =====
+./src/vln/session_closure.py:36:        task_state: Optional R10 task-continuation state (HARD_STOP /
+./src/vln/session_closure.py:37:            LOCAL_STOP / EVIDENCE_BLOCKED / PLANNING_DEFERRED /
+./src/vln/session_closure.py:38:            RECOVERY_PENDING / TASK_COMPLETED / TASK_ABORTED)
+./src/vln/session_closure.py:62:        "LOCAL_STOP",
+./src/vln/session_closure.py:63:        "EVIDENCE_BLOCKED",
+./src/vln/session_closure.py:64:        "PLANNING_DEFERRED",
+./src/vln/session_closure.py:65:        "RECOVERY_PENDING",
+./src/vln/skills/task_run_state.py:108:    task_state: str = "RECOVERY_PENDING"
+./src/vln/skills/task_run_state.py:310:    invoked; HARD_STOP / terminal states are never resumable; an exhausted
+./src/vln/skills/task_run_state.py:326:    if state.task_state in ("HARD_STOP", "TASK_ABORTED", "TASK_COMPLETED"):
+./src/vln/skills/task_continuation.py:8:- classify a stage failure into ``HARD_STOP`` / ``LOCAL_STOP`` /
+./src/vln/skills/task_continuation.py:9:  ``EVIDENCE_BLOCKED`` / ``PLANNING_DEFERRED`` / ``RECOVERY_PENDING`` /
+./src/vln/skills/task_continuation.py:14:- guarantee that ``HARD_STOP`` is never converted into an automatic motion
+./src/vln/skills/task_continuation.py:35:    HARD_STOP = "HARD_STOP"
+./src/vln/skills/task_continuation.py:36:    LOCAL_STOP = "LOCAL_STOP"
+./src/vln/skills/task_continuation.py:37:    EVIDENCE_BLOCKED = "EVIDENCE_BLOCKED"
+./src/vln/skills/task_continuation.py:38:    PLANNING_DEFERRED = "PLANNING_DEFERRED"
+./src/vln/skills/task_continuation.py:39:    RECOVERY_PENDING = "RECOVERY_PENDING"
+./src/vln/skills/task_continuation.py:69:        TaskContinuationState.LOCAL_STOP,
+./src/vln/skills/task_continuation.py:70:        TaskContinuationState.EVIDENCE_BLOCKED,
+./src/vln/skills/task_continuation.py:71:        TaskContinuationState.PLANNING_DEFERRED,
+./src/vln/skills/task_continuation.py:72:        TaskContinuationState.RECOVERY_PENDING,
+./src/vln/skills/task_continuation.py:95:    StageFailureClass.HARD_SAFETY: TaskContinuationState.HARD_STOP,
+./src/vln/skills/task_continuation.py:96:    StageFailureClass.AUTHORIZATION: TaskContinuationState.HARD_STOP,
+./src/vln/skills/task_continuation.py:97:    StageFailureClass.UNKNOWN: TaskContinuationState.HARD_STOP,
+./src/vln/skills/task_continuation.py:98:    StageFailureClass.LOCAL_MOTION: TaskContinuationState.LOCAL_STOP,
+./src/vln/skills/task_continuation.py:99:    StageFailureClass.EVIDENCE: TaskContinuationState.EVIDENCE_BLOCKED,
+./src/vln/skills/task_continuation.py:100:    StageFailureClass.PLANNING: TaskContinuationState.PLANNING_DEFERRED,
+./src/vln/skills/task_continuation.py:501:    constraint. HARD_STOP decisions always carry ``branch=NONE`` and
+./src/vln/skills/task_continuation.py:651:                task_state=TaskContinuationState.HARD_STOP,
+./scripts/carla_cap08c02_live_parking.py:1852:    # task-continuation boundary extracts these facts and forces HARD_STOP.
+./scripts/carla_cap08c02_live_parking.py:4450:        HARD_STOP-class failures keep the existing fatal path unchanged
+./scripts/carla_cap08c02_live_parking.py:4467:        if decision.task_state is TaskContinuationState.HARD_STOP:
+./scripts/carla_cap08c02_live_parking.py:4468:            # R10-IMPLEMENT-02-R2 (Task D): persist the HARD_STOP task
+./scripts/carla_cap08c02_live_parking.py:4953:                    is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:180:        assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:188:        assert loaded.task_state == "HARD_STOP"
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:208:    # HARD_STOP persistence ordering (R2) is unchanged on this path.
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:210:    hard = boundary.index("is TaskContinuationState.HARD_STOP:")
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:236:        assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:241:        assert loaded.task_state == "HARD_STOP"
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:284:        assert decision.task_state is not TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:286:            TaskContinuationState.LOCAL_STOP,
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:287:            TaskContinuationState.PLANNING_DEFERRED,
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:288:            TaskContinuationState.EVIDENCE_BLOCKED,
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:330:        assert decision.task_state is TaskContinuationState.PLANNING_DEFERRED
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:378:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:5:are deferred with a resumable TaskRunState, HARD_STOP is never converted
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:72:    assert decision.task_state is TaskContinuationState.PLANNING_DEFERRED
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:108:    assert decision.task_state is TaskContinuationState.EVIDENCE_BLOCKED
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:154:    assert decision.task_state is TaskContinuationState.LOCAL_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:165:        task_state="LOCAL_STOP",
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:257:# Requirement 7 + 8: HARD_STOP never enters an automatic motion recovery
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:278:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:289:        "if decision.task_state is TaskContinuationState.HARD_STOP:"
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:294:        "if decision.task_state is TaskContinuationState.HARD_STOP:"
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:301:    # A verifier safety failure must stay HARD_STOP regardless of the
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:316:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:354:    assert loaded.task_state == "PLANNING_DEFERRED"
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:403:        task_state="EVIDENCE_BLOCKED",
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:426:        task_state="EVIDENCE_BLOCKED",
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:548:        task_state="PLANNING_DEFERRED",
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:556:        task_state="PLANNING_DEFERRED",
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:576:    assert metadata["task_state"] == "EVIDENCE_BLOCKED"
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:579:    assert "[EVIDENCE_BLOCKED]" in str(error)
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:674:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:687:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:698:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:712:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:728:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:740:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:753:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:760:    assert decision_unknown_motion.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:769:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:797:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:807:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:813:    persistence -> resume eligibility. Must be HARD_STOP and NOT
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:831:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:892:    assert decision.task_state is TaskContinuationState.EVIDENCE_BLOCKED
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:901:    assert decision.task_state is TaskContinuationState.PLANNING_DEFERRED
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:910:    assert decision.task_state is TaskContinuationState.LOCAL_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1060:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1081:        task_state="PLANNING_DEFERRED",
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1094:        transitions=[{"at_utc": "t0", "to_state": "PLANNING_DEFERRED"}],
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1164:        task_state=TaskContinuationState.PLANNING_DEFERRED.value,
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1177:    assert loaded.transitions[0]["to_state"] == "PLANNING_DEFERRED"
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1211:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:3:Real-artifact safety-extraction regression (Tasks A/B/C), HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:97:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:168:    assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:188:    assert decision.task_state is TaskContinuationState.PLANNING_DEFERRED
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:242:    assert decision.task_state is TaskContinuationState.PLANNING_DEFERRED
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:246:# Task D — HARD_STOP persistence ordering
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:255:        "if decision.task_state is TaskContinuationState.HARD_STOP:"
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:260:        "HARD_STOP TaskRunState must be persisted before the fatal raise"
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:283:        assert decision.task_state is TaskContinuationState.HARD_STOP
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:296:        assert loaded.task_state == "HARD_STOP"
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:428:                task_state="HARD_STOP",
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:454:                task_state="PLANNING_DEFERRED",
+===== RESUME / ORCHESTRATOR =====
+./src/vln/carla/joint_staging_feasibility.py:2545:    The full production :class:`RepositionPlan` is retained so the orchestrator
+./src/vln/acquisition/__init__.py:12:  ``vln.learning.trajectory_skills.mvp.run_mvp`` orchestrator.
+./src/vln/pipeline.py:12:fields: each step delegates to the module that already owns it. The orchestrator
+./src/vln/__main__.py:19:import argparse
+./src/vln/__main__.py:71:def main(argv: list[str] | None = None) -> int:
+./src/vln/__main__.py:72:    parser = argparse.ArgumentParser(
+./src/vln/nav/route_execution.py:26:import argparse
+./src/vln/nav/route_execution.py:795:def main(argv: list[str] | None = None) -> int:
+./src/vln/nav/route_execution.py:796:    parser = argparse.ArgumentParser(
+./src/vln/learning/__main__.py:5:import argparse
+./src/vln/learning/__main__.py:14:def _cmd_build(args: argparse.Namespace) -> int:
+./src/vln/learning/__main__.py:52:def _cmd_validate(args: argparse.Namespace) -> int:
+./src/vln/learning/__main__.py:58:def _cmd_stats(args: argparse.Namespace) -> int:
+./src/vln/learning/__main__.py:69:def build_parser() -> argparse.ArgumentParser:
+./src/vln/learning/__main__.py:70:    parser = argparse.ArgumentParser(
+./src/vln/learning/__main__.py:104:def main(argv: list[str] | None = None) -> int:
+./src/vln/planning_ltm/demo.py:11:import argparse
+./src/vln/planning_ltm/demo.py:157:def main(argv: list[str] | None = None) -> int:
+./src/vln/planning_ltm/demo.py:158:    parser = argparse.ArgumentParser(
+./src/vln/nav/offline_e2e.py:33:import argparse
+./src/vln/nav/offline_e2e.py:623:def main(argv: list[str] | None = None) -> int:
+./src/vln/nav/offline_e2e.py:624:    parser = argparse.ArgumentParser(
+./src/vln/skills/live_pipeline.py:115:#: Source attributed to orchestrator-level events. Stage events carry the
+./src/vln/skills/task_run_state.py:3:R10-IMPLEMENT-01. The task-level state survives the orchestrator process:
+./src/vln/parking/entry_restaging.py:3:Pure helpers shared by the live orchestrator and offline tests. The actual
+./src/vln/learning/trajectory_skills/cli.py:5:import argparse
+./src/vln/learning/trajectory_skills/cli.py:22:def _cmd_demo(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:33:def _cmd_ingest(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:52:def _cmd_ingest_canonical(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:76:def _cmd_discover_skills(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:106:def _cmd_generate_skill_candidates(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:125:def _cmd_validate_skill_candidates(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:144:def _cmd_analyze(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:164:def _cmd_retrieve(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:214:def _cmd_mvp(args: argparse.Namespace) -> int:
+./src/vln/learning/trajectory_skills/cli.py:254:def build_parser() -> argparse.ArgumentParser:
+./src/vln/learning/trajectory_skills/cli.py:255:    parser = argparse.ArgumentParser(
+./src/vln/learning/trajectory_skills/cli.py:408:def main(argv: list[str] | None = None) -> int:
+./src/vln/skills/task_continuation.py:6:continuation policy used by the live orchestrator:
+./src/vln/skills/task_continuation.py:497:    """Bounded task-level continuation policy for the live orchestrator.
+./src/vln/skills/task_continuation.py:721:                planned += "; resume from the verified checkpoint pose"
+./runtime_host/stub_host.py:141:def main() -> int:
+./scripts/carla_parking_smoke.py:14:import argparse
+./scripts/carla_parking_smoke.py:165:def main():
+./scripts/carla_parking_smoke.py:166:    parser = argparse.ArgumentParser()
+./scripts/ab01_scene_composition.py:24:import argparse
+./scripts/ab01_scene_composition.py:340:def main(argv: Optional[list[str]] = None) -> int:
+./scripts/ab01_scene_composition.py:341:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303f_targeted_capture.py:14:import argparse
+./scripts/cap12030703303f_targeted_capture.py:384:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303f_targeted_capture.py:385:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303g_obstacle_aware_search.py:6:import argparse
+./scripts/cap12030703303g_obstacle_aware_search.py:179:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303g_obstacle_aware_search.py:180:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_02_01_target_discovery.py:15:import argparse
+./scripts/cap18_03_02_01_target_discovery.py:275:def main() -> int:
+./scripts/cap18_03_02_01_target_discovery.py:276:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/ab02_02_02a_area_discovery.py:16:import argparse
+./scripts/ab02_02_02a_area_discovery.py:414:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_02a_area_discovery.py:415:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_parking_nav.py:18:import argparse
+./scripts/carla_parking_nav.py:822:def main():
+./scripts/carla_parking_nav.py:823:    parser = argparse.ArgumentParser()
+./scripts/cap12030703302_w6_connector_reassessment.py:10:import argparse
+./scripts/cap12030703302_w6_connector_reassessment.py:35:def main() -> int:
+./scripts/cap12030703302_w6_connector_reassessment.py:36:    parser = argparse.ArgumentParser()
+./scripts/ab03_03_02_real_probe.py:20:import argparse
+./scripts/ab03_03_02_real_probe.py:118:def main(argv: list[str] | None = None) -> int:
+./scripts/ab03_03_02_real_probe.py:119:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap08c02_demo.py:11:import argparse
+./scripts/carla_cap08c02_demo.py:112:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap08c02_demo.py:113:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_02_07_targeted_evidence.py:24:import argparse
+./scripts/cap18_02_07_targeted_evidence.py:659:def main(argv=None) -> int:
+./scripts/cap18_02_07_targeted_evidence.py:660:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap16_02_03_01_scene_reachable_entry.py:149:def main() -> int:
+./scripts/cap12_demo02_build_cn_video.py:14:import argparse
+./scripts/cap12_demo02_build_cn_video.py:2228:def main() -> int:
+./scripts/cap12_demo02_build_cn_video.py:2229:    parser = argparse.ArgumentParser()
+./scripts/taichu_planner_bridge.py:25:import argparse
+./scripts/taichu_planner_bridge.py:512:def _parse_args(argv: list[str]) -> argparse.Namespace:
+./scripts/taichu_planner_bridge.py:513:    parser = argparse.ArgumentParser(
+./scripts/taichu_planner_bridge.py:525:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_05_joint_planning.py:16:import argparse
+./scripts/ab02_02_05_joint_planning.py:128:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_05_joint_planning.py:129:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r8_02_occupancy_evidence.py:25:import argparse
+./scripts/cap_sim_loop_13_c1_r8_02_occupancy_evidence.py:63:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r8_02_occupancy_evidence.py:64:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_03_02_alt_route_probe.py:66:def main() -> int:
+./scripts/cap_sim_loop_12_wp3_b_phase2_scene_understanding.py:15:import argparse
+./scripts/cap_sim_loop_12_wp3_b_phase2_scene_understanding.py:196:def main(argv: list[str] | None = None) -> int:
+./scripts/cap_sim_loop_12_wp3_b_phase2_scene_understanding.py:197:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_03_02_capture_views.py:11:import argparse
+./scripts/cap18_03_03_02_capture_views.py:102:def main() -> int:
+./scripts/cap18_03_03_02_capture_views.py:103:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_ab03_02_04_target_grounding.py:20:import argparse
+./scripts/carla_ab03_02_04_target_grounding.py:91:def main() -> int:
+./scripts/carla_ab03_02_04_target_grounding.py:92:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_01_reconciliation_viewpoints.py:22:import argparse
+./scripts/cap18_03_01_reconciliation_viewpoints.py:754:def main(argv=None) -> int:
+./scripts/cap18_03_01_reconciliation_viewpoints.py:755:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_02_05_east11_boundary_route.py:13:import argparse
+./scripts/cap18_02_05_east11_boundary_route.py:710:def main(argv=None) -> int:
+./scripts/cap18_02_05_east11_boundary_route.py:711:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:33:import argparse
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:237:    args: argparse.Namespace,
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:268:def run_preflight_only(args: argparse.Namespace) -> int:
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:389:def run_execute(args: argparse.Namespace) -> int:
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:1044:def run_analyze_only(args: argparse.Namespace) -> int:
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:1110:def _build_parser() -> argparse.ArgumentParser:
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:1111:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_11_wp1_reverse_calibration.py:1149:def main(argv: Optional[list[str]] = None) -> int:
+./scripts/learn03_build_occupancy_sft.py:6:import argparse
+./scripts/learn03_build_occupancy_sft.py:22:def main(argv: list[str] | None = None) -> int:
+./scripts/learn03_build_occupancy_sft.py:23:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r8_02_occupancy_compare.py:18:import argparse
+./scripts/cap_sim_loop_13_c1_r8_02_occupancy_compare.py:74:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r8_02_occupancy_compare.py:75:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap17_02_01_scene_adaptive.py:25:import argparse
+./scripts/cap17_02_01_scene_adaptive.py:832:def main(argv: list[str] | None = None) -> int:
+./scripts/cap17_02_01_scene_adaptive.py:833:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_12_wp3_a_scene_geometry_capture.py:21:import argparse
+./scripts/cap_sim_loop_12_wp3_a_scene_geometry_capture.py:638:def main(
+./scripts/cap_sim_loop_12_wp3_a_scene_geometry_capture.py:644:    parser = argparse.ArgumentParser(description=__doc__)
+./tests/vln/test_cap18_03_08_15_joint_terminal_fine.py:6:connector; the live parking orchestrator defined the ``_run_approach``
+./tests/vln/test_cap_sim_loop_13_wp4a6c1_r1_operator_abort.py:279:def test_orchestrator_wires_persistent_fifo_and_fails_closed_at_startup() -> None:
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:9:The orchestrator-level behavior is verified through source-structure
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:78:def test_orchestrator_routes_alignment_failure_through_continuation_boundary():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:284:def test_orchestrator_keeps_runtimeerror_path_for_hard_stops():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:489:def test_orchestrator_deferred_status_cannot_mark_parking_completed():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:505:def test_orchestrator_has_dedicated_deferred_exception_branch():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:518:def test_orchestrator_resume_block_runs_after_controller_and_run_state():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:584:# Production functions are actually invoked; the orchestrator wiring is
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:926:def test_r1_orchestrator_wires_stage_payloads_at_every_boundary():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1002:def test_r1_orchestrator_rejection_is_explicit_terminal_before_task_init():
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1037:        "if args.resume_from and prior_task_state is not None:" in source
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1104:    resume_at = source.index("if args.resume_from:")
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1182:    assert 'parser.add_argument(\n        "--resume-from",' in source
+./tests/vln/test_cap_sim_loop_13_c1_r10_task_continuation.py:1184:        source.index('"--resume-from"'): source.index('"--resume-from"') + 200
+./tests/vln/test_nav_execution.py:113:    """A factory that fails loudly if the orchestrator ever constructs a host."""
+./tests/vln/test_cap18_03_08_20_wp2_production_integration.py:6:that the orchestrator routes through that function and has no nominal-only
+./tests/vln/test_cap18_03_08_20_wp2_production_integration.py:430:# 8. Source guard: the orchestrator routes through the joint gate
+./tests/vln/test_cap18_03_08_20_wp2_production_integration.py:432:def test_align_orchestrator_uses_joint_gate_and_has_no_nominal_only_path():
+./tests/vln/test_experience_context.py:170:def test_orchestrator_retrieves_then_injects() -> None:
+./tests/vln/test_cap13_01_02_kernel_dispatch.py:890:    def main_skill(inputs):
+./tests/vln/test_carla_parking_dock_script.py:102:def test_motion_arg_names_match_the_argparse_destination() -> None:
+./tests/vln/test_cap_sim_loop_13_wp4a6c1_persistence_safety.py:224:def test_orchestrator_has_alignment_only_stop_gate() -> None:
+./tests/vln/test_cap15_demo01_live_pipeline.py:58:    is exercised by the orchestrator.
+./artifacts/learning/deps/bitsandbytes/diagnostics/main.py:70:def main():
+./artifacts/cap-sim-loop-13-c1-r5/r5a/reconstruct.py:276:def main():
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:8:live orchestrator script (its top-level ``import carla`` is the only
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:339:    """Import the orchestrator with a stubbed carla module."""
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:357:def _rejection_argv(output_dir: Path, resume_from: Path) -> list[str]:
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl02_r2.py:361:        "--resume-from", str(resume_from),
+./tests/vln/test_refinement_obstacle_input.py:3:The production ``carla_cap08c02_live_parking`` orchestrator calls
+./scripts/cap_sim_loop_13_c1_r4_run01_joint_planning_replay.py:204:def main() -> int:
+./scripts/cap11a01_profile.py:19:import argparse
+./scripts/cap11a01_profile.py:385:def main(argv: list[str] | None = None) -> int:
+./scripts/cap11a01_profile.py:386:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_08_39_d2_replay.py:25:import argparse
+./scripts/cap18_03_08_39_d2_replay.py:285:def main() -> int:
+./scripts/cap18_03_08_39_d2_replay.py:286:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_wp3a_r2_real_scene_replay.py:12:import argparse
+./scripts/cap_sim_loop_13_wp3a_r2_real_scene_replay.py:34:def main() -> int:
+./scripts/cap_sim_loop_13_wp3a_r2_real_scene_replay.py:35:    parser = argparse.ArgumentParser()
+./scripts/ab02_live_ego_joint.py:21:import argparse
+./scripts/ab02_live_ego_joint.py:157:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_live_ego_joint.py:158:    parser = argparse.ArgumentParser(description=__doc__)
+./artifacts/cap-sim-loop-13-c1-r6/world_settings.py:22:def main(action: str) -> int:
+./scripts/carla_cap15_02_04_01_live_scene_planning.py:28:import argparse
+./scripts/carla_cap15_02_04_01_live_scene_planning.py:278:def main() -> int:
+./scripts/carla_cap15_02_04_01_live_scene_planning.py:279:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap16_01_03_03b_replay.py:393:def main() -> int:
+./scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py:11:import argparse
+./scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py:389:def main() -> int:
+./scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py:390:    parser = argparse.ArgumentParser()
+./scripts/cap12030703303b_w6_connector_search.py:11:import argparse
+./scripts/cap12030703303b_w6_connector_search.py:52:def main() -> int:
+./scripts/cap12030703303b_w6_connector_search.py:53:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303c01_required_region_inventory.py:11:import argparse
+./scripts/cap12030703303c01_required_region_inventory.py:158:def main() -> int:
+./scripts/cap12030703303c01_required_region_inventory.py:159:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_01_acquisition.py:20:import argparse
+./scripts/cap18_01_acquisition.py:60:def _cmd_inventory(args: argparse.Namespace) -> int:
+./scripts/cap18_01_acquisition.py:97:def _cmd_plan(args: argparse.Namespace) -> int:
+./scripts/cap18_01_acquisition.py:145:def _cmd_ingest(args: argparse.Namespace) -> int:
+./scripts/cap18_01_acquisition.py:186:def build_parser() -> argparse.ArgumentParser:
+./scripts/cap18_01_acquisition.py:187:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_01_acquisition.py:231:def main(argv: list[str] | None = None) -> int:
+./scripts/cap18_03_03_01_bidirectional.py:14:import argparse
+./scripts/cap18_03_03_01_bidirectional.py:67:def main() -> int:
+./scripts/cap18_03_03_01_bidirectional.py:68:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/learn02_eval_taichu_lora.py:11:import argparse
+./scripts/learn02_eval_taichu_lora.py:223:def main(argv: list[str] | None = None) -> int:
+./scripts/learn02_eval_taichu_lora.py:224:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_01_regeneration.py:12:import argparse
+./scripts/cap18_03_01_regeneration.py:144:def main(argv=None) -> int:
+./scripts/cap18_03_01_regeneration.py:145:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/build_parking_compilation.py:17:import argparse
+./scripts/build_parking_compilation.py:71:def main(argv: list[str] | None = None) -> int:
+./scripts/build_parking_compilation.py:72:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/learn02_train_taichu_lora.py:11:import argparse
+./scripts/learn02_train_taichu_lora.py:158:def main(argv: list[str] | None = None) -> int:
+./scripts/learn02_train_taichu_lora.py:159:    parser = argparse.ArgumentParser(description=__doc__)
+./docs/evidence/carla-demo-07b/probe_bay11_geometry.py:12:import argparse
+./docs/evidence/carla-demo-07b/probe_bay11_geometry.py:117:def main() -> int:
+./docs/evidence/carla-demo-07b/probe_bay11_geometry.py:118:    parser = argparse.ArgumentParser()
+./docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r2_btlc_offline/replay_btlc_r2.py:64:def main() -> None:
+./docs/evidence/cap-15-05-02/carla/grounding_probe.py:23:import argparse
+./docs/evidence/cap-15-05-02/carla/grounding_probe.py:140:def main(argv: list[str] | None = None) -> int:
+./docs/evidence/cap-15-05-02/carla/grounding_probe.py:141:    parser = argparse.ArgumentParser(description=__doc__)
+./docs/evidence/cap-15-04-03/carla/run-01/phase1-screening/probe_script.py:101:def main():
+./docs/evidence/vln-avp-cap-11a-post-01a/tools/probe_stream_cache.py:129:def main() -> int:
+./docs/evidence/vln-avp-cap-11a-post-01a/tools/probe_stream_long.py:32:def main():
+./docs/evidence/vln-avp-cap-11a-post-01a/tools/cpu_multimodal_probe.py:15:def main():
+./docs/evidence/vln-avp-cap-11a-post-01a/tools/cpu_cache_probe.py:32:def main() -> int:
+./docs/evidence/vln-avp-cap-11a/post-03-02/tools/run_approach_validation.py:13:import argparse
+./docs/evidence/vln-avp-cap-11a/post-03-02/tools/run_approach_validation.py:165:def run(args: argparse.Namespace) -> int:
+./docs/evidence/vln-avp-cap-11a/post-03-02/tools/run_approach_validation.py:523:def main(argv: list[str] | None = None) -> int:
+./docs/evidence/vln-avp-cap-11a/post-03-02/tools/run_approach_validation.py:524:    parser = argparse.ArgumentParser(description=__doc__)
+./docs/evidence/vln-avp-cap-11a/post-03-02/tools/run_approach_validation.py:537:        action=argparse.BooleanOptionalAction,
+./docs/evidence/vln-avp-cap-11a/post-03-03/tools/run_mid_obstacle_validation.py:12:import argparse
+./docs/evidence/vln-avp-cap-11a/post-03-03/tools/run_mid_obstacle_validation.py:164:def run(args: argparse.Namespace) -> int:
+./docs/evidence/vln-avp-cap-11a/post-03-03/tools/run_mid_obstacle_validation.py:535:def main(argv: list[str] | None = None) -> int:
+./docs/evidence/vln-avp-cap-11a/post-03-03/tools/run_mid_obstacle_validation.py:536:    parser = argparse.ArgumentParser(description=__doc__)
+./docs/evidence/vln-avp-cap-11a/post-03-03/tools/run_mid_obstacle_validation.py:546:        action=argparse.BooleanOptionalAction,
+./docs/evidence/vln-avp-cap-11a/tools/build_trajectory.py:301:def main() -> int:
+./docs/evidence/vln-avp-cap-11a/tools/cap11a_head_shim.py:383:def main() -> int:
+./docs/evidence/vln-avp-cap-10b-02/tools/probe_live_binding.py:11:import argparse
+./docs/evidence/vln-avp-cap-10b-02/tools/probe_live_binding.py:35:def main(argv: list[str] | None = None) -> int:
+./docs/evidence/vln-avp-cap-10b-02/tools/probe_live_binding.py:36:    parser = argparse.ArgumentParser(description=__doc__)
+./docs/evidence/vln-avp-cap-10b-02/tools/probe_live_binding_s4.py:39:def main() -> int:
+./docs/evidence/vln-avp-cap-10b-02/tools/probe_two_views.py:36:def main() -> int:
+./docs/evidence/vln-avp-cap-10b-02/tools/ground_truth_probe.py:10:import argparse
+./docs/evidence/vln-avp-cap-10b-02/tools/ground_truth_probe.py:29:def main(argv: list[str] | None = None) -> int:
+./docs/evidence/vln-avp-cap-10b-02/tools/ground_truth_probe.py:30:    parser = argparse.ArgumentParser(description=__doc__)
+./docs/evidence/cap-16-03-06-02-real-ego/run-20261204T094703Z/tools/run_capture.py:51:def main() -> int:
+./docs/evidence/vln-avp-cap-11a-03/tools/analyze_campaign.py:210:def main() -> int:
+./docs/evidence/vln-avp-cap-11a-03/tools/run_campaign.py:153:def main() -> int:
+./docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/03d_analysis.py:192:def main() -> int:
+./docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/03e_analysis.py:12:import argparse
+./docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/03e_analysis.py:75:def main(argv: list[str] | None = None) -> int:
+./docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/03e_analysis.py:76:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/make_demo_replay_stills.py:12:import argparse
+./scripts/make_demo_replay_stills.py:24:def main() -> int:
+./scripts/make_demo_replay_stills.py:25:    parser = argparse.ArgumentParser()
+./scripts/cap18_03_02_04_route_breadth.py:19:import argparse
+./scripts/cap18_03_02_04_route_breadth.py:76:def main() -> int:
+./scripts/cap18_03_02_04_route_breadth.py:77:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_vln_observe.py:22:import argparse
+./scripts/carla_vln_observe.py:314:def main() -> int:
+./scripts/carla_vln_observe.py:315:    parser = argparse.ArgumentParser()
+./scripts/ab02_02_03_capture_start_footprint.py:22:import argparse
+./scripts/ab02_02_03_capture_start_footprint.py:95:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_03_capture_start_footprint.py:96:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_08_29_run01_replay.py:17:import argparse
+./scripts/cap18_03_08_29_run01_replay.py:245:def main() -> int:
+./scripts/cap18_03_08_29_run01_replay.py:246:    parser = argparse.ArgumentParser()
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:5:The tests drive the REAL production functions of the orchestrator
+./tests/vln/test_cap_sim_loop_13_c1_r10_impl03_entry_payload.py:12:The live orchestrator is imported with a stubbed ``carla`` module (its
+./scripts/make_demo_video.py:13:import argparse
+./scripts/make_demo_video.py:159:def main() -> int:
+./scripts/make_demo_video.py:160:    parser = argparse.ArgumentParser()
+./scripts/cap12030703303i0302_capture.py:17:import argparse
+./scripts/cap12030703303i0302_capture.py:294:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303i0302_capture.py:295:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap07b05_refine.py:19:import argparse
+./scripts/carla_cap07b05_refine.py:1140:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap07b05_refine.py:1141:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_ab03_02_02_runtime_association.py:23:import argparse
+./scripts/carla_ab03_02_02_runtime_association.py:118:def main() -> int:
+./scripts/carla_ab03_02_02_runtime_association.py:119:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_05_target_boundary_audit.py:18:import argparse
+./scripts/cap18_03_05_target_boundary_audit.py:63:def main(argv=None) -> int:
+./scripts/cap18_03_05_target_boundary_audit.py:64:    parser = argparse.ArgumentParser()
+./scripts/cap12030703303c02_required_region_capture.py:17:import argparse
+./scripts/cap12030703303c02_required_region_capture.py:479:def main() -> int:
+./scripts/cap12030703303c02_required_region_capture.py:480:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_ab03_02_01_scene_constraints.py:13:import argparse
+./scripts/carla_ab03_02_01_scene_constraints.py:87:def main() -> int:
+./scripts/carla_ab03_02_01_scene_constraints.py:88:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_04_boundary_evidence.py:10:import argparse
+./scripts/cap18_03_04_boundary_evidence.py:131:def main() -> int:
+./scripts/cap18_03_04_boundary_evidence.py:132:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_06_taichu_integration.py:15:import argparse
+./scripts/cap18_03_06_taichu_integration.py:122:def main() -> int:
+./scripts/cap18_03_06_taichu_integration.py:123:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap130102_graph_parking.py:36:import argparse
+./scripts/cap130102_graph_parking.py:2128:def main(argv: list[str] | None = None) -> int:
+./scripts/cap130102_graph_parking.py:2129:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap130102_graph_parking.py:2365:        action=argparse.BooleanOptionalAction,
+./scripts/cap130102_graph_parking.py:2409:        action=argparse.BooleanOptionalAction,
+./scripts/cap130102_graph_parking.py:2421:        action=argparse.BooleanOptionalAction,
+./scripts/cap130102_graph_parking.py:2433:        action=argparse.BooleanOptionalAction,
+./scripts/cap130102_graph_parking.py:6756:            result["resume_from"] = str(Path(args.resume).resolve())
+./scripts/carla_cap07b06_final_verify.py:26:import argparse
+./scripts/carla_cap07b06_final_verify.py:1074:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap07b06_final_verify.py:1075:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/make_demo02_video.py:12:import argparse
+./scripts/make_demo02_video.py:121:def main() -> int:
+./scripts/make_demo02_video.py:122:    parser = argparse.ArgumentParser()
+./scripts/cap18_02_04_east11_evidence.py:14:import argparse
+./scripts/cap18_02_04_east11_evidence.py:821:def main(argv=None) -> int:
+./scripts/cap18_02_04_east11_evidence.py:822:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_demo_encoder.py:18:import argparse
+./scripts/carla_demo_encoder.py:294:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_demo_encoder.py:295:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303a_w6_corridor_geometry.py:12:import argparse
+./scripts/cap12030703303a_w6_corridor_geometry.py:482:def main() -> int:
+./scripts/cap12030703303a_w6_corridor_geometry.py:483:    parser = argparse.ArgumentParser()
+./scripts/cap18_03_08_20_joint_staging_replay.py:19:import argparse
+./scripts/cap18_03_08_20_joint_staging_replay.py:81:def main() -> int:
+./scripts/cap18_03_08_20_joint_staging_replay.py:82:    parser = argparse.ArgumentParser()
+./scripts/ab02_joint_planning.py:19:import argparse
+./scripts/ab02_joint_planning.py:283:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_joint_planning.py:284:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r9_02_ego_views.py:13:import argparse
+./scripts/cap_sim_loop_13_c1_r9_02_ego_views.py:45:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r9_02_ego_views.py:46:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/ab02_02_02a_capture_videos.py:18:import argparse
+./scripts/ab02_02_02a_capture_videos.py:214:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_02a_capture_videos.py:215:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/setup_town10_multipoint_targets.py:14:import argparse
+./scripts/setup_town10_multipoint_targets.py:84:def main() -> int:
+./scripts/setup_town10_multipoint_targets.py:85:    parser = argparse.ArgumentParser()
+./scripts/cap12030703303i01_scene_approach.py:10:import argparse
+./scripts/cap12030703303i01_scene_approach.py:232:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303i01_scene_approach.py:233:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_wp3a_r2_analysis.py:13:import argparse
+./scripts/cap_sim_loop_13_wp3a_r2_analysis.py:1148:def main() -> int:
+./scripts/cap_sim_loop_13_wp3a_r2_analysis.py:1149:    parser = argparse.ArgumentParser()
+./scripts/carla_post0401_geo01_observability_scan.py:22:import argparse
+./scripts/carla_post0401_geo01_observability_scan.py:1379:def main(argv: Optional[list[str]] = None) -> int:
+./scripts/carla_post0401_geo01_observability_scan.py:1380:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap10a01_benchmark.py:16:import argparse
+./scripts/cap10a01_benchmark.py:611:def main(argv: list[str] | None = None) -> int:
+./scripts/cap10a01_benchmark.py:612:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_04_reverse_preflight.py:69:def main() -> int:
+./scripts/cap16_01_04_candidate_comparison.py:201:def main() -> int:
+./artifacts/cap-18-03-08-33/run_supplementary_static_block.py:104:def main():
+./scripts/benchmarks/benchmark_memory_cap11a.py:15:import argparse
+./scripts/benchmarks/benchmark_memory_cap11a.py:86:def main(argv: list[str] | None = None) -> int:
+./scripts/benchmarks/benchmark_memory_cap11a.py:87:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/benchmarks/benchmark_taichu_thinking.py:18:import argparse
+./scripts/benchmarks/benchmark_taichu_thinking.py:574:def main() -> int:
+./scripts/benchmarks/benchmark_taichu_thinking.py:575:    parser = argparse.ArgumentParser()
+./scripts/benchmarks/bench_taichu_backend.py:12:import argparse
+./scripts/benchmarks/bench_taichu_backend.py:144:def main(argv=None):
+./scripts/benchmarks/bench_taichu_backend.py:145:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/benchmarks/sample_gpu.py:16:import argparse
+./scripts/benchmarks/sample_gpu.py:210:def main(argv: list[str] | None = None) -> int:
+./scripts/benchmarks/sample_gpu.py:211:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/benchmarks/benchmark_taichu_latency.py:28:import argparse
+./scripts/benchmarks/benchmark_taichu_latency.py:687:def main() -> int:
+./scripts/benchmarks/benchmark_taichu_latency.py:688:    parser = argparse.ArgumentParser()
+./scripts/benchmarks/summarize_cap11a.py:13:import argparse
+./scripts/benchmarks/summarize_cap11a.py:868:def main(argv: list[str] | None = None) -> int:
+./scripts/benchmarks/summarize_cap11a.py:869:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303i03_kinodynamic_search.py:10:import argparse
+./scripts/cap12030703303i03_kinodynamic_search.py:146:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303i03_kinodynamic_search.py:147:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap17_02_03_02b_reobserve.py:20:import argparse
+./scripts/cap17_02_03_02b_reobserve.py:684:def main(argv: list[str] | None = None) -> int:
+./scripts/cap17_02_03_02b_reobserve.py:685:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_02_02_merged_evidence.py:14:import argparse
+./scripts/cap18_03_02_02_merged_evidence.py:31:def main() -> int:
+./scripts/cap18_03_02_02_merged_evidence.py:32:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap16_02_03_02a03a_steering_response.py:29:import argparse
+./scripts/cap16_02_03_02a03a_steering_response.py:51:def _config_from_args(args: argparse.Namespace) -> analysis.AnalysisConfig:
+./scripts/cap16_02_03_02a03a_steering_response.py:99:def _cmd_analyze(args: argparse.Namespace) -> int:
+./scripts/cap16_02_03_02a03a_steering_response.py:115:def _cmd_prepare_experiment(args: argparse.Namespace) -> int:
+./scripts/cap16_02_03_02a03a_steering_response.py:165:def _cmd_readiness(args: argparse.Namespace) -> int:
+./scripts/cap16_02_03_02a03a_steering_response.py:178:def _build_parser() -> argparse.ArgumentParser:
+./scripts/cap16_02_03_02a03a_steering_response.py:179:    parser = argparse.ArgumentParser(
+./scripts/cap16_02_03_02a03a_steering_response.py:245:def main(argv: list[str] | None = None) -> int:
+./scripts/cap18_03_01_fix_01_recompute.py:14:import argparse
+./scripts/cap18_03_01_fix_01_recompute.py:639:def main(argv=None) -> int:
+./scripts/cap18_03_01_fix_01_recompute.py:640:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/ab02_capture_joint_corridor.py:18:import argparse
+./scripts/ab02_capture_joint_corridor.py:91:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_capture_joint_corridor.py:92:    parser = argparse.ArgumentParser(description=__doc__)
+./artifacts/cap-18-03-08-33/run_real_observation.py:10:import argparse
+./artifacts/cap-18-03-08-33/run_real_observation.py:238:def main():
+./artifacts/cap-18-03-08-33/run_real_observation.py:239:    parser = argparse.ArgumentParser()
+./scripts/cap16_01_03_03b_live_report.py:12:import argparse
+./scripts/cap16_01_03_03b_live_report.py:149:def main(argv: list[str] | None = None) -> int:
+./scripts/cap16_01_03_03b_live_report.py:150:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap16_01_03_01_entry_maneuvers.py:128:def main() -> int:
+./scripts/carla_ab03_02_05_planner_adapter.py:15:import argparse
+./scripts/carla_ab03_02_05_planner_adapter.py:67:def main() -> int:
+./scripts/carla_ab03_02_05_planner_adapter.py:68:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_03_02_taichu_eval.py:13:import argparse
+./scripts/cap18_03_03_02_taichu_eval.py:437:def main() -> int:
+./scripts/cap18_03_03_02_taichu_eval.py:438:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_parking_dock.py:16:import argparse
+./scripts/carla_parking_dock.py:1217:def main() -> int:
+./scripts/carla_parking_dock.py:1218:    parser = argparse.ArgumentParser()
+./scripts/make_demo_replay.py:13:import argparse
+./scripts/make_demo_replay.py:68:def main() -> int:
+./scripts/make_demo_replay.py:69:    parser = argparse.ArgumentParser()
+./scripts/cap_sim_loop_12_wp3_a_r1_scene_recovery.py:26:import argparse
+./scripts/cap_sim_loop_12_wp3_a_r1_scene_recovery.py:557:def main(argv: list[str] | None = None) -> int:
+./scripts/cap_sim_loop_12_wp3_a_r1_scene_recovery.py:558:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303h_eastward_sweep.py:12:import argparse
+./scripts/cap12030703303h_eastward_sweep.py:950:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303h_eastward_sweep.py:951:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303e_alternative_connector.py:12:import argparse
+./scripts/cap12030703303e_alternative_connector.py:75:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303e_alternative_connector.py:76:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303i02_scene_entry.py:10:import argparse
+./scripts/cap12030703303i02_scene_entry.py:179:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303i02_scene_entry.py:180:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/ab02_02_06_preflight.py:13:import argparse
+./scripts/ab02_02_06_preflight.py:492:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_06_preflight.py:493:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_02_05_reconcile.py:17:import argparse
+./scripts/cap18_03_02_05_reconcile.py:154:def main() -> int:
+./scripts/cap18_03_02_05_reconcile.py:155:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12_demo02_validate_video.py:11:import argparse
+./scripts/cap12_demo02_validate_video.py:35:def main() -> int:
+./scripts/cap12_demo02_validate_video.py:36:    parser = argparse.ArgumentParser()
+./scripts/cap_sim_loop_13_wp3a_real_scene_replay.py:19:import argparse
+./scripts/cap_sim_loop_13_wp3a_real_scene_replay.py:598:def main() -> int:
+./scripts/cap_sim_loop_13_wp3a_real_scene_replay.py:599:    parser = argparse.ArgumentParser()
+./scripts/cap18_03_02_03_scene_expansion.py:11:import argparse
+./scripts/cap18_03_02_03_scene_expansion.py:54:def main() -> int:
+./scripts/cap18_03_02_03_scene_expansion.py:55:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303f_merge_reevaluate.py:11:import argparse
+./scripts/cap12030703303f_merge_reevaluate.py:77:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303f_merge_reevaluate.py:78:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12_demo01_validate_video.py:10:import argparse
+./scripts/cap12_demo01_validate_video.py:25:def main() -> int:
+./scripts/cap12_demo01_validate_video.py:26:    parser = argparse.ArgumentParser()
+./scripts/carla_cap08a01_persistent_session.py:17:import argparse
+./scripts/carla_cap08a01_persistent_session.py:374:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap08a01_persistent_session.py:375:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_ab03_02_03_task_understanding.py:17:import argparse
+./scripts/carla_ab03_02_03_task_understanding.py:75:def main() -> int:
+./scripts/carla_ab03_02_03_task_understanding.py:76:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/probe_carpark_geometry.py:12:import argparse
+./scripts/probe_carpark_geometry.py:246:def main() -> int:
+./scripts/probe_carpark_geometry.py:247:    parser = argparse.ArgumentParser()
+./scripts/ab03_06_experiment.py:24:import argparse
+./scripts/ab03_06_experiment.py:50:def main(argv: list[str] | None = None) -> int:
+./scripts/ab03_06_experiment.py:51:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/ab03_06_experiment.py:145:def _run(args: argparse.Namespace) -> int:
+./scripts/ab03_06_experiment.py:200:def _run_campaign(args: argparse.Namespace) -> int:
+./scripts/cap12030703301_north_corridor_inventory.py:12:import argparse
+./scripts/cap12030703301_north_corridor_inventory.py:402:def main() -> int:
+./scripts/cap12030703301_north_corridor_inventory.py:403:    parser = argparse.ArgumentParser()
+./scripts/cap_sim_loop_12_wp3_a_geometry_adapter.py:11:import argparse
+./scripts/cap_sim_loop_12_wp3_a_geometry_adapter.py:26:def main(argv: list[str] | None = None) -> int:
+./scripts/cap_sim_loop_12_wp3_a_geometry_adapter.py:27:    parser = argparse.ArgumentParser(
+./scripts/cap_sim_loop_13_c1_r9_03_boundary_fresh.py:12:import argparse
+./scripts/cap_sim_loop_13_c1_r9_03_boundary_fresh.py:40:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r9_03_boundary_fresh.py:41:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/setup_town10_recovery_targets.py:21:import argparse
+./scripts/setup_town10_recovery_targets.py:200:def main() -> int:
+./scripts/setup_town10_recovery_targets.py:201:    parser = argparse.ArgumentParser()
+./scripts/cap18_02_07_coverage_evaluation.py:11:import argparse
+./scripts/cap18_02_07_coverage_evaluation.py:427:def main(argv=None) -> int:
+./scripts/cap18_02_07_coverage_evaluation.py:428:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap1203050401_ground_plane_regression.py:6:import argparse
+./scripts/cap1203050401_ground_plane_regression.py:45:def main(argv: list[str] | None = None) -> int:
+./scripts/cap1203050401_ground_plane_regression.py:46:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/learn02_make_report.py:88:def main() -> int:
+./scripts/learn02_build_r1_manifest.py:6:import argparse
+./scripts/learn02_build_r1_manifest.py:17:def main(argv: list[str] | None = None) -> int:
+./scripts/learn02_build_r1_manifest.py:18:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303i0302_reevaluate.py:12:import argparse
+./scripts/cap12030703303i0302_reevaluate.py:128:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303i0302_reevaluate.py:129:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_12_wp2_r2_offline_replay.py:6:import argparse
+./scripts/cap_sim_loop_12_wp2_r2_offline_replay.py:30:def main(argv: list[str] | None = None) -> int:
+./scripts/cap_sim_loop_12_wp2_r2_offline_replay.py:31:    parser = argparse.ArgumentParser(
+./scripts/cap_sim_loop_13_c1_r8_02_region_evidence.py:12:import argparse
+./scripts/cap_sim_loop_13_c1_r8_02_region_evidence.py:41:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r8_02_region_evidence.py:42:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12_demo01_w7_record.py:21:import argparse
+./scripts/cap12_demo01_w7_record.py:364:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12_demo01_w7_record.py:365:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r9_02_probe_sweep.py:14:import argparse
+./scripts/cap_sim_loop_13_c1_r9_02_probe_sweep.py:40:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r9_02_probe_sweep.py:41:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r4_run04_offline_replay.py:13:import argparse
+./scripts/cap_sim_loop_13_c1_r4_run04_offline_replay.py:363:def main(argv=None) -> int:
+./scripts/cap_sim_loop_13_c1_r4_run04_offline_replay.py:364:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_post0401_real02_binding.py:19:import argparse
+./scripts/carla_post0401_real02_binding.py:304:def main(argv: Optional[list[str]] = None) -> int:
+./scripts/carla_post0401_real02_binding.py:305:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap08c02_live_parking.py:21:import argparse
+./scripts/carla_cap08c02_live_parking.py:3690:def main(argv: list[str] | None = None, demo=None) -> int:
+./scripts/carla_cap08c02_live_parking.py:3691:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap08c02_live_parking.py:3747:        "--resume-from",
+./scripts/carla_cap08c02_live_parking.py:4024:    if args.resume_from:
+./scripts/carla_cap08c02_live_parking.py:4027:            prior_task_state = load_task_run_state(Path(args.resume_from))
+./scripts/carla_cap08c02_live_parking.py:4064:                f"for --resume-from {args.resume_from}; "
+./scripts/carla_cap08c02_live_parking.py:4076:                        "resume_from": str(args.resume_from),
+./scripts/carla_cap08c02_live_parking.py:4311:    if args.resume_from and prior_task_state is not None:
+./scripts/carla_cap08c02_live_parking.py:4316:        run_state["resumed_from"] = str(args.resume_from)
+./scripts/carla_cap08c02_live_parking.py:4319:            "from": str(args.resume_from),
+./scripts/carla_cap08c02_live_parking.py:6744:        # Entry keeps a caller-owned ego for restaging; the orchestrator must
+./scripts/ab02_02_03_joint_planning.py:17:import argparse
+./scripts/ab02_02_03_joint_planning.py:163:def main(argv: list[str] | None = None) -> int:
+./scripts/ab02_02_03_joint_planning.py:164:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_01_reevaluate.py:12:import argparse
+./scripts/cap18_03_01_reevaluate.py:495:def main(argv=None) -> int:
+./scripts/cap18_03_01_reevaluate.py:496:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r3_offline_replay.py:237:def main() -> int:
+./scripts/carla_ab03_01_01_scene_snapshot.py:18:import argparse
+./scripts/carla_ab03_01_01_scene_snapshot.py:79:def main() -> int:
+./scripts/carla_ab03_01_01_scene_snapshot.py:80:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_02_04_acceptance_stats.py:88:def main() -> int:
+./scripts/carla_cap07b03_align.py:32:import argparse
+./scripts/carla_cap07b03_align.py:10362:def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
+./scripts/carla_cap07b03_align.py:10363:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap16_03_06_02_real_preflight_minimal_spawn.py:109:def main() -> int:
+./scripts/cap17_02_03_02c_fuse.py:16:import argparse
+./scripts/cap17_02_03_02c_fuse.py:317:def main(argv: list[str] | None = None) -> int:
+./scripts/cap17_02_03_02c_fuse.py:318:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap07a_experiments.py:29:import argparse
+./scripts/carla_cap07a_experiments.py:244:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap07a_experiments.py:245:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap07a_experiments.py:254:        action=argparse.BooleanOptionalAction,
+./scripts/make_demo_video_v1.py:18:import argparse
+./scripts/make_demo_video_v1.py:180:def main() -> int:
+./scripts/make_demo_video_v1.py:181:    parser = argparse.ArgumentParser()
+./tests/integration/test_vln_nav_09.py:366:    """Structural backstop for the spy above: no client, no orchestrator.
+./tests/integration/test_vln_nav_09.py:368:    The nav modules must not name the host client, the orchestrator, the IPC
+./scripts/carla_cap08b01_planner_navigation.py:22:import argparse
+./scripts/carla_cap08b01_planner_navigation.py:672:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap08b01_planner_navigation.py:673:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r9_02_deferred_evidence.py:23:import argparse
+./scripts/cap_sim_loop_13_c1_r9_02_deferred_evidence.py:81:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r9_02_deferred_evidence.py:82:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r4_runtime_preparation.py:12:import argparse
+./scripts/cap_sim_loop_13_c1_r4_runtime_preparation.py:471:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r4_runtime_preparation.py:472:    parser = argparse.ArgumentParser()
+./scripts/carla_cap08c01_session_parking.py:22:import argparse
+./scripts/carla_cap08c01_session_parking.py:1814:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap08c01_session_parking.py:1815:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_06_scene_expansion.py:20:import argparse
+./scripts/cap18_03_06_scene_expansion.py:587:def main() -> int:
+./scripts/cap18_03_06_scene_expansion.py:588:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap16_03_06_02_real_preflight.py:207:def main() -> int:
+./scripts/cap_sim_loop_13_wp1_b_real_validation.py:70:def main() -> int:
+./scripts/carla_cap15_05_04_entry_clearance_validation.py:26:import argparse
+./scripts/carla_cap15_05_04_entry_clearance_validation.py:138:def main() -> int:
+./scripts/carla_cap15_05_04_entry_clearance_validation.py:139:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap07b02_verify_target.py:19:import argparse
+./scripts/carla_cap07b02_verify_target.py:227:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_cap07b02_verify_target.py:228:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_cap07b02_verify_target.py:254:        action=argparse.BooleanOptionalAction,
+./scripts/carla_ab03_01_02_scene_geometry.py:14:import argparse
+./scripts/carla_ab03_01_02_scene_geometry.py:89:def main() -> int:
+./scripts/carla_ab03_01_02_scene_geometry.py:90:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_12_wp2_r1_offline_replay.py:6:import argparse
+./scripts/cap_sim_loop_12_wp2_r1_offline_replay.py:28:def main(argv: list[str] | None = None) -> int:
+./scripts/cap_sim_loop_12_wp2_r1_offline_replay.py:29:    parser = argparse.ArgumentParser(
+./scripts/learn03_validate_occupancy_sft.py:6:import argparse
+./scripts/learn03_validate_occupancy_sft.py:17:def main(argv: list[str] | None = None) -> int:
+./scripts/learn03_validate_occupancy_sft.py:18:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_08_20_wp2_feasibility.py:17:import argparse
+./scripts/cap18_03_08_20_wp2_feasibility.py:102:def main() -> int:
+./scripts/cap18_03_08_20_wp2_feasibility.py:103:    parser = argparse.ArgumentParser()
+./scripts/cap15_auto_skill_demo01a_scene_bootstrap.py:36:import argparse
+./scripts/cap15_auto_skill_demo01a_scene_bootstrap.py:428:def main() -> int:
+./scripts/cap15_auto_skill_demo01a_scene_bootstrap.py:429:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap17_02_03_02f_evidence_task.py:20:import argparse
+./scripts/cap17_02_03_02f_evidence_task.py:419:    # argparse parses ``-1.2e-05`` as an option, not a negative number, so a
+./scripts/cap17_02_03_02f_evidence_task.py:548:def main(argv=None) -> int:
+./scripts/cap17_02_03_02f_evidence_task.py:549:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_sim_parking_loop.py:25:import argparse
+./scripts/carla_sim_parking_loop.py:2475:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_sim_parking_loop.py:2476:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r9_02_boundary_fresh.py:12:import argparse
+./scripts/cap_sim_loop_13_c1_r9_02_boundary_fresh.py:40:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r9_02_boundary_fresh.py:41:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_02_02_route_discovery.py:14:import argparse
+./scripts/cap18_03_02_02_route_discovery.py:339:def main() -> int:
+./scripts/cap18_03_02_02_route_discovery.py:340:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_02_05_rerun.py:19:import argparse
+./scripts/cap18_03_02_05_rerun.py:76:def main() -> int:
+./scripts/cap18_03_02_05_rerun.py:77:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_01b_derive_campaign.py:16:import argparse
+./scripts/cap18_01b_derive_campaign.py:62:def main(argv: list[str] | None = None) -> int:
+./scripts/cap18_01b_derive_campaign.py:63:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r9_03_probe_evidence.py:16:import argparse
+./scripts/cap_sim_loop_13_c1_r9_03_probe_evidence.py:102:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r9_03_probe_evidence.py:103:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap12030703303c03_required_region_merge.py:15:import argparse
+./scripts/cap12030703303c03_required_region_merge.py:76:def main(argv: list[str] | None = None) -> int:
+./scripts/cap12030703303c03_required_region_merge.py:77:    parser = argparse.ArgumentParser(
+./scripts/cap17_01_01_scene_understanding.py:27:import argparse
+./scripts/cap17_01_01_scene_understanding.py:233:    args: argparse.Namespace,
+./scripts/cap17_01_01_scene_understanding.py:293:def main(argv: list[str] | None = None) -> int:
+./scripts/cap17_01_01_scene_understanding.py:294:    parser = argparse.ArgumentParser(description=__doc__)
+./artifacts/demos/CAP-15-AUTO-SKILL-DEMO-VIDEO-01/validate_video.py:142:def main() -> int:
+./scripts/carla_cap07b04_entry.py:27:import argparse
+./scripts/carla_cap07b04_entry.py:2068:def main(
+./scripts/carla_cap07b04_entry.py:2075:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_vln_bind_target.py:18:experiment orchestrator, which keeps one CARLA session open for multi-round
+./scripts/carla_vln_bind_target.py:27:import argparse
+./scripts/carla_vln_bind_target.py:1668:        raise argparse.ArgumentTypeError("camera offset must be x,y,z")
+./scripts/carla_vln_bind_target.py:1672:        raise argparse.ArgumentTypeError(str(error)) from error
+./scripts/carla_vln_bind_target.py:1675:def main(argv: list[str] | None = None) -> int:
+./scripts/carla_vln_bind_target.py:1676:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/carla_vln_bind_target.py:1701:        action=argparse.BooleanOptionalAction,
+./artifacts/demos/CAP-15-AUTO-SKILL-DEMO-VIDEO-01/build_manifest.py:22:def main() -> int:
+./artifacts/demos/CAP-15-AUTO-SKILL-DEMO-VIDEO-01/make_video.py:25:import argparse
+./artifacts/demos/CAP-15-AUTO-SKILL-DEMO-VIDEO-01/make_video.py:1373:def main() -> int:
+./artifacts/demos/CAP-15-AUTO-SKILL-DEMO-VIDEO-01/make_video.py:1374:    parser = argparse.ArgumentParser()
+./scripts/cap15_02_03_scene_derived_planner_validation.py:18:import argparse
+./scripts/cap15_02_03_scene_derived_planner_validation.py:272:def main() -> int:
+./scripts/cap15_02_03_scene_derived_planner_validation.py:273:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap_sim_loop_13_c1_r8_02_route_search_reuse.py:17:import argparse
+./scripts/cap_sim_loop_13_c1_r8_02_route_search_reuse.py:79:def main() -> int:
+./scripts/cap_sim_loop_13_c1_r8_02_route_search_reuse.py:80:    parser = argparse.ArgumentParser(description=__doc__)
+./scripts/cap18_03_05_town10hd_enclosure_scan.py:16:import argparse
+./scripts/cap18_03_05_town10hd_enclosure_scan.py:337:def main(argv=None) -> int:
+./scripts/cap18_03_05_town10hd_enclosure_scan.py:338:    parser = argparse.ArgumentParser()
+./scripts/setup_town10_fork_targets.py:14:import argparse
+./scripts/setup_town10_fork_targets.py:79:def main() -> int:
+./scripts/setup_town10_fork_targets.py:80:    parser = argparse.ArgumentParser()
+./scripts/carla_vln_navigate.py:33:import argparse
+./scripts/carla_vln_navigate.py:9127:def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
+./scripts/carla_vln_navigate.py:9128:    parser = argparse.ArgumentParser()
+./scripts/carla_vln_navigate.py:9555:        action=argparse.BooleanOptionalAction,
+===== R10 / R11 EVIDENCE LOCATIONS =====
+artifacts/cap-sim-loop-13-c1-r4-run-05
+docs/evidence/vln-carla-cap-07b-04-attempt2-arc-residual
+docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context
+docs/evidence/vln-carla-cap-07b-05-attempt2-phase-floor
+docs/evidence/cap-08b-01-attempt2-stopped-before-model
+docs/evidence/vln-carla-cap-07b-02-attempt2-preexisting-actors
+docs/evidence/cap-08c-01-attempt2-session-mismatch-run.log
+docs/evidence/cap-08c-01-attempt2-session-mismatch
+docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context-run.log
+artifacts/cap-18-03-08-08/run-05-stderr.log
+artifacts/cap-18-03-08-08/run-05
+artifacts/cap-18-03-08-08/run-05-stdout.log
+artifacts/cap-18-02-04/east11-live-attempt2
+artifacts/cap-18-03-08-12/run-05-stderr.log
+artifacts/cap-18-03-08-12/run-05
+artifacts/cap-18-03-08-12/run-05-stdout.log
+artifacts/cap-18-03-08-06-02/run-16-live-pipeline
+artifacts/cap-18-03-08-06-02/run-16-stderr.log
+artifacts/cap-18-03-08-06-02/run-16-stdout.log
+artifacts/cap-18-03-08-11/run-05-stderr.log
+artifacts/cap-18-03-08-11/run-05
+artifacts/cap-18-03-08-11/run-05-stdout.log
+artifacts/cap-18-03-08-07/run-05-live-pipeline
+artifacts/cap-18-03-08-07/run-05-stderr.log
+artifacts/cap-18-03-08-07/run-05-stdout.log
+artifacts/cap-18-03-08-05/run-05-live-pipeline
+artifacts/cap-18-03-08-05/run-05-stderr.log
+artifacts/cap-18-03-08-05/run-05-stdout.log
+docs/evidence/cap07a/D_attempt2_setup_failure
+docs/evidence/vln-carla-cap-07b-06/task_state.json
+docs/evidence/ab-03-03-04/run-05-live-planning
+docs/evidence/cap-17-01-01/run-05
+docs/evidence/vln-carla-cap-07b-06-attempt1-runner-nameerror/task_state.json
+artifacts/cap-18-03-08-15/runs/run-05-stderr.log
+artifacts/cap-18-03-08-15/runs/run-05
+artifacts/cap-18-03-08-15/runs/run-05.command.txt
+artifacts/cap-18-03-08-15/runs/run-05-stdout.log
+artifacts/cap-18-03-08-17/runs/run-16-stderr.log
+artifacts/cap-18-03-08-17/runs/run-16-stdout.log
+artifacts/cap-18-03-08-17/runs/run-16
+artifacts/cap-18-03-08-17/runs/run-16.command.txt
+docs/evidence/cap-16-01-03-02/carla/run-05-live-pipeline
+docs/evidence/cap-16-01-03-02/carla/run-05-live-pipeline.stdout.log
+docs/evidence/cap-08c-01/final/task_state.json
+docs/evidence/vln-carla-cap-08c-01/final/task_state.json
+artifacts/learning/learn04/episodes/docs_evidence_cap-08c-01-attempt2-session-mismatch-fe8a1e96-no-trajectory.json
+artifacts/learning/learn04/episodes/docs_evidence_vln-carla-cap-08c-01-attempt2-oversize-context-43019fa4.json
+docs/evidence/vln-avp-cap-12-03-05-04-02/real-01/final/task_state.json
+docs/evidence/vln-avp-cap-09a-03/baseline/final/task_state.json
+docs/evidence/cap-16-01-03-02/carla/run-05-live-pipeline/RUN-05-NOTES.md
+docs/evidence/vln-avp-cap-12-03-04-02-03/mh_w7_090_full_parking_r1/final/task_state.json
+docs/evidence/vln-avp-cap-08c-02-demo/run/final/task_state.json
+docs/evidence/vln-avp-cap-12-03-03-02/ms-long-040-r1/final/task_state.json
+docs/evidence/vln-avp-cap-12-02-02/S4_w7_refinement_r1/final/task_state.json
+docs/evidence/vln-avp-cap-12-03-05-01/start03_heading_r1/final/task_state.json
+docs/evidence/vln-avp-cap-12-03-05-02/yaw90_repro_r1/final/task_state.json
+docs/evidence/vln-avp-cap-12-02-03/S4_w7_unforced_r1/final/task_state.json
+docs/evidence/vln-avp-cap-09a-03/memory_assisted/final/task_state.json
+docs/evidence/vln-avp-cap-12-03-02-02/w7_full_parking_r1/final/task_state.json
+docs/evidence/vln-avp-cap-08c-02/final/task_state.json
+docs/evidence/vln-avp-cap-12-03-01/start01_candidate_C_r1/final/task_state.json

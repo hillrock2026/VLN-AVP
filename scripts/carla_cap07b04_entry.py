@@ -73,9 +73,12 @@ from vln.carla.parking_control import (  # noqa: E402
 )
 from vln.carla.entry_reachability import (  # noqa: E402
     DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+    EVIDENCE_MODE_LIVE,
     SteeringEvidenceExpectation,
     closed_loop_evidence_from_analysis,
+    evaluate_steering_evidence_validity,
 )
+from vln.carla import steering_calibration as steering_cal  # noqa: E402
 from vln.carla.entry_maneuvers import (  # noqa: E402
     find_executable_entry_staging_pose,
 )
@@ -85,6 +88,11 @@ from vln.carla.entry_scene import (  # noqa: E402
     ENTRY_ROUTE_SELECTORS,
     select_profile_entry_route,
 )
+from vln.skills.entry_candidate_binding import (  # noqa: E402
+    build_entry_candidate_binding,
+    load_entry_candidate_binding,
+)
+
 from vln.carla.bay_boundary import (  # noqa: E402
     entry_bay_boundary_for_route,
     evaluate_entry_boundary_guard,
@@ -104,8 +112,9 @@ from vln.carla.entry_terminal import (  # noqa: E402
 from vln.carla.target_profiles import require_target_profile  # noqa: E402
 from vln.carla.kernel_bridge import CarlaExecutionBridge  # noqa: E402
 from vln.carla.authorization import (  # noqa: E402
-    load_authorization_config_from_env,
-    optional_authorization_config_from_env,
+    AuthorizationConfigError,
+    authorization_config_environment,
+    resolve_local_authorization_config,
 )
 from vln.carla.parking_geometry import (  # noqa: E402
     footprint_clearance,
@@ -122,6 +131,7 @@ from vln.carla.route_control import (  # noqa: E402
     cumulative_lengths,
     point_at_s,
     project_to_path,
+    wrap_angle,
 )
 from vln.carla.experiment_driver import (  # noqa: E402
     DriverExperiment,
@@ -133,6 +143,11 @@ from vln.carla.experiment_driver import (  # noqa: E402
 )
 from vln.carla.session import cleanup_session, leftover_actors  # noqa: E402
 from vln.client import HostClient, build_request  # noqa: E402
+from vln.simulation_motion import (  # noqa: E402
+    SIMULATION_MOTION_CAPABILITY,
+    build_stage_motion_request,
+    is_simulation_motion_client,
+)
 from vln.intent import AgentIntent, Target  # noqa: E402
 from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
 from vln.observability.trace import span  # noqa: E402
@@ -190,7 +205,7 @@ ENTRY_CONTROLLER_PARAMETERS = {
     "source": "vln.carla.entry_control / vln.carla.parking_control constants",
 }
 DEFAULT_KERNEL_HOST = (
-    "/home/gaosong/workspace/Agentic_Program/m1-vln-carla-02-build/kernel_host"
+    "/home/gaosong/workspace/Agentic_Program/cap18-03-08-43-r3a-build/kernel_host"
 )
 PROJECTION_WINDOW_M = 30.0
 FLOOR_PROBE_Z = 7.0
@@ -366,6 +381,25 @@ def _state(session, ego) -> dict:
         "frame": int(session.world.get_snapshot().frame),
         "sim_time": round(session.sim_time(), 4),
     }
+
+
+def _validate_entry_feedback(state: dict) -> list[str]:
+    """Fail-closed validation of one real CARLA state read."""
+
+    reasons: list[str] = []
+    if not isinstance(state, dict):
+        return ["feedback_state_missing"]
+    for name in ("x", "y", "yaw_rad", "speed", "sim_time"):
+        value = state.get(name)
+        if type(value) not in (int, float) or not math.isfinite(float(value)):
+            reasons.append(f"feedback_{name}_invalid")
+    speed = state.get("speed")
+    if type(speed) in (int, float) and float(speed) < 0.0:
+        reasons.append("feedback_speed_negative")
+    frame = state.get("frame")
+    if type(frame) is not int or frame < 0:
+        reasons.append("feedback_frame_invalid")
+    return reasons
 
 
 def _hold_and_sample(session, ego, ticks: int = 5) -> tuple[list[dict], dict]:
@@ -634,6 +668,8 @@ def _drive_entry_segment(
     collision_events: list[dict],
     experiment=None,
     association_context: dict | None = None,
+    abort_check=None,
+    command_fn=None,
 ) -> dict:
     pre = _state(session, ego)
     if experiment is not None and not experiment.executable:
@@ -717,6 +753,8 @@ def _drive_entry_segment(
             }
     records: list[dict] = []
     last_s = start_s
+    furthest_s: float | None = None
+    saturation_steps = 0
     travelled = 0.0
     telemetry_failure = None
     last_telemetry_frame = None
@@ -734,9 +772,72 @@ def _drive_entry_segment(
     try:
         for step in range(max_steps):
             state = _state(session, ego)
+            feedback_reasons = _validate_entry_feedback(state)
+            if feedback_reasons:
+                records.append(
+                    {
+                        "record_kind": "safety_stop_no_command",
+                        "step": step,
+                        "t": state.get("sim_time") if isinstance(state, dict) else None,
+                        "feedback_invalid": list(feedback_reasons),
+                        "travelled_m": round(travelled, 4),
+                    }
+                )
+                stop_reason = "feedback_invalid"
+                safety_stop = True
+                break
+            if abort_check is not None:
+                try:
+                    abort_reason = abort_check()
+                except Exception as error:  # noqa: BLE001 - fail closed
+                    abort_reason = (
+                        "operator_abort_check_error:"
+                        f"{type(error).__name__}:{error}"
+                    )
+                if abort_reason:
+                    records.append(
+                        {
+                            "record_kind": "safety_stop_no_command",
+                            "step": step,
+                            "t": state.get("sim_time"),
+                            "abort_reason": str(abort_reason),
+                            "travelled_m": round(travelled, 4),
+                        }
+                    )
+                    stop_reason = "operator_abort"
+                    safety_stop = True
+                    break
             s, _px, _py, cross = _project(
                 route, state["x"], state["y"], last_s
             )
+            if (
+                furthest_s is not None
+                and furthest_s - s
+                > float(route.tolerances.progress_tolerance_m)
+                + 1e-9
+            ):
+                records.append(
+                    {
+                        "record_kind": "safety_stop_no_command",
+                        "step": step,
+                        "t": state["sim_time"],
+                        "x": state["x"],
+                        "y": state["y"],
+                        "yaw_deg": state["yaw_deg"],
+                        "speed": state["speed"],
+                        "previous_route_s": round(furthest_s, 4),
+                        "route_s": round(s, 4),
+                        "progress_regression_m": round(furthest_s - s, 4),
+                        "progress_tolerance_m": float(
+                            route.tolerances.progress_tolerance_m
+                        ),
+                        "travelled_m": round(travelled, 4),
+                    }
+                )
+                stop_reason = "route_progress_regression"
+                safety_stop = True
+                break
+            furthest_s = s if furthest_s is None else max(furthest_s, s)
             last_s = s
             measurement = measure_entry(
                 route,
@@ -874,7 +975,10 @@ def _drive_entry_segment(
                 effective_cap = effective_speed_cap(
                     production_speed_cap, step_speed_cap
                 )
-            command = entry_segment_command(
+            command_source = (
+                entry_segment_command if command_fn is None else command_fn
+            )
+            command = command_source(
                 route,
                 segment,
                 x=state["x"],
@@ -948,6 +1052,79 @@ def _drive_entry_segment(
                 else round(safety_min, 4),
                 "command": command_metadata,
                 "travelled_m": round(travelled, 4),
+            }
+            dt_tick = float(nxt["sim_time"]) - float(state["sim_time"])
+            delta_yaw = wrap_angle(
+                float(nxt["yaw_rad"]) - float(state["yaw_rad"])
+            )
+            actual_yaw_rate = (
+                delta_yaw / dt_tick if dt_tick > 1e-9 else None
+            )
+            speed_for_curvature = max(
+                0.0, 0.5 * (float(state["speed"]) + float(nxt["speed"]))
+            )
+            actual_curvature = (
+                actual_yaw_rate / speed_for_curvature
+                if actual_yaw_rate is not None
+                and speed_for_curvature >= 0.10
+                else None
+            )
+            heading_error_deg = float(
+                getattr(
+                    command,
+                    "heading_error_deg",
+                    math.degrees(
+                        wrap_angle(
+                            route.tangent_at_s(s) - state["yaw_rad"]
+                        )
+                    ),
+                )
+            )
+            steer_saturated = bool(
+                getattr(
+                    command,
+                    "steer_saturated",
+                    abs(float(applied_steer)) >= STEER_COMMAND_LIMIT - 1e-9,
+                )
+            )
+            if steer_saturated:
+                saturation_steps += 1
+            record["tracking"] = {
+                "route_s": round(s, 4),
+                "progress_m": round(max(0.0, s - start_s), 4),
+                "lateral_error_m": round(cross, 4),
+                "signed_lateral_error_m": round(
+                    float(getattr(command, "signed_lateral_m", 0.0)), 4
+                ),
+                "heading_error_deg": round(heading_error_deg, 4),
+                "path_curvature_1pm": round(
+                    float(getattr(command, "path_curvature_1pm", 0.0)), 6
+                ),
+                "curvature_steer": round(
+                    float(getattr(command, "curvature_steer", 0.0)), 6
+                ),
+                "steer_command": round(applied_steer, 4),
+                "steer_saturated": steer_saturated,
+                "steer_saturation_steps": int(saturation_steps),
+                "steer_saturation_limit": round(STEER_COMMAND_LIMIT, 4),
+                "speed_cap_mps": round(float(effective_cap), 4),
+                "speed_pre_mps": round(float(state["speed"]), 4),
+                "speed_post_mps": round(float(nxt["speed"]), 4),
+                "speed_delta_mps": round(
+                    float(nxt["speed"]) - float(state["speed"]), 4
+                ),
+                "actual_yaw_rate_rad_s": (
+                    None
+                    if actual_yaw_rate is None
+                    else round(actual_yaw_rate, 6)
+                ),
+                "actual_curvature_1pm": (
+                    None
+                    if actual_curvature is None
+                    else round(actual_curvature, 6)
+                ),
+                "feedback_source": "carla_ego_transform_and_velocity",
+                "feedback_valid": True,
             }
             record.update(
                 steering_telemetry.safe_step_telemetry(
@@ -1134,6 +1311,7 @@ def _drive_terminal_phase(
     collision_events: list[dict],
     min_boundary_clearance: float | None = None,
     max_bay_penetration_m: float | None = None,
+    abort_check=None,
 ) -> dict:
     pre = _state(session, ego)
     records: list[dict] = []
@@ -1151,6 +1329,27 @@ def _drive_terminal_phase(
     try:
         for step in range(max_steps):
             state = _state(session, ego)
+            if abort_check is not None:
+                try:
+                    abort_reason = abort_check()
+                except Exception as error:  # noqa: BLE001 - fail closed
+                    abort_reason = (
+                        "operator_abort_check_error:"
+                        f"{type(error).__name__}:{error}"
+                    )
+                if abort_reason:
+                    records.append(
+                        {
+                            "record_kind": "safety_stop_no_command",
+                            "step": step,
+                            "t": state.get("sim_time"),
+                            "abort_reason": str(abort_reason),
+                            "travelled_m": round(travelled, 4),
+                        }
+                    )
+                    stop_reason = "operator_abort"
+                    safety_stop = True
+                    break
             s, _px, _py, cross = _project(
                 route, state["x"], state["y"], last_s
             )
@@ -1492,8 +1691,9 @@ def _run_terminal_phase_via_kernel(
         ),
     )
     request_id = f"{TASK_ID}-t{round_index:02d}-req-{pre['frame']}"
-    request = build_request(
+    request = build_stage_motion_request(
         intent,
+        host_client=host_client,
         request_id=request_id,
         session_id=SESSION_ID,
         expected_context_revision=CONTEXT_REVISION,
@@ -1524,6 +1724,7 @@ def _run_terminal_phase_via_kernel(
             "max_bay_penetration_m": ENTRY_BAY_PENETRATION_LIMIT_M,
         },
     )
+    simulation_stage = is_simulation_motion_client(host_client)
     kernel_record = {
         "called": True,
         "capability_id": request.capability_id,
@@ -1532,11 +1733,18 @@ def _run_terminal_phase_via_kernel(
         "intent_payload": intent.to_payload(),
         "target": intent.target.to_object(),
         "authorization": (
-            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
-            "Runtime::Run -> registered parking.move invoker"
+            "simulation_development explicit motion boundary "
+            "(SimulationMotionDelegate; no Kernel authorization, no permit, "
+            "no HMAC)"
+            if simulation_stage
+            else (
+                "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
+                "Runtime::Run -> registered parking.move invoker"
+            )
         ),
         "terminal_phase": plan.phase,
-        "single_use_permit": True,
+        "single_use_permit": not simulation_stage,
+        "simulation_development": simulation_stage,
     }
     started = time.monotonic()
     try:
@@ -1653,8 +1861,9 @@ def _run_segment_via_kernel(
             "context_revision": materials.expectation.context_revision,
         }
     else:
-        request = build_request(
+        request = build_stage_motion_request(
             intent,
+            host_client=host_client,
             request_id=request_id,
             session_id=SESSION_ID,
             expected_context_revision=CONTEXT_REVISION,
@@ -1676,8 +1885,14 @@ def _run_segment_via_kernel(
             context=base_context,
         )
         authorization_path = (
-            "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
-            "Runtime::Run -> registered parking.move invoker"
+            "simulation_development explicit motion boundary "
+            "(SimulationMotionDelegate; no Kernel authorization, no permit, "
+            "no HMAC)"
+            if is_simulation_motion_client(host_client)
+            else (
+                "IssueRuntimeExecutionAuthority -> Port().Submit/Observe -> "
+                "Runtime::Run -> registered parking.move invoker"
+            )
         )
     kernel_record = {
         "called": True,
@@ -1690,7 +1905,8 @@ def _run_segment_via_kernel(
         "experimental_authorization": experimental_authorization,
         "segment_index": segment.index,
         "segment_phase": segment.phase,
-        "single_use_permit": True,
+        "single_use_permit": not is_simulation_motion_client(host_client),
+        "simulation_development": is_simulation_motion_client(host_client),
     }
     started = time.monotonic()
     try:
@@ -1790,6 +2006,65 @@ def _refusal(
     return exit_code
 
 
+def _calibration_requirement_from_alignment_result(
+    alignment_result_record,
+) -> tuple[bool, str | None]:
+    if not isinstance(alignment_result_record, dict):
+        return False, None
+    calibration_record = alignment_result_record.get("steering_calibration")
+    if not isinstance(calibration_record, dict) or not calibration_record:
+        return False, None
+    experiment_id = calibration_record.get("experiment_id")
+    required = bool(
+        calibration_record.get("calibration_executed") is True
+        or alignment_result_record.get("calibration_executed") is True
+        or (
+            isinstance(calibration_record.get("execution"), dict)
+            and calibration_record["execution"].get("ok") is True
+        )
+        or experiment_id
+    )
+    return required, experiment_id
+
+
+def _strict_calibration_entry_evidence(
+    *,
+    evidence_inputs,
+    calibration_experiment_id,
+    ego,
+    session,
+    out_dir: Path,
+    session_id,
+    now_utc=None,
+):
+    loaded = steering_response_analysis.load_transactions(evidence_inputs)
+    evidence, meta = steering_cal.evidence_from_transactions(
+        loaded["transactions"],
+        vehicle_id=ego.type_id,
+        map_name=session.world.get_map().name,
+        source_episode_id=str(Path(out_dir).parent.name),
+        source_telemetry_ref=str(Path(out_dir).parent),
+        session_id=session_id,
+        calibration_experiment_ids=[calibration_experiment_id],
+        calibration_only=True,
+        now_utc=(
+            datetime.now(timezone.utc) if now_utc is None else now_utc
+        ),
+        source_files=loaded["files"],
+    )
+    validity = None
+    if evidence is not None:
+        validity = evaluate_steering_evidence_validity(
+            evidence,
+            mode=EVIDENCE_MODE_LIVE,
+            expectation=SteeringEvidenceExpectation(
+                vehicle_id=ego.type_id,
+                map_name=session.world.get_map().name,
+            ),
+        )
+    return evidence, meta, validity
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -1849,6 +2124,15 @@ def main(
         default=None,
         help="experiment identity override (default: the spec's spec_id)",
     )
+    parser.add_argument(
+        "--entry-candidate-binding",
+        default=None,
+        help=(
+            "optional path to a vln.skills.entry_candidate_binding.v1 JSON "
+            "record; when supplied it must match the freshly selected Entry "
+            "route, restored pose and execution readiness"
+        ),
+    )
     parser.add_argument("--ttl-s", type=float, default=600.0)
     parser.add_argument(
         "--keep-vehicle",
@@ -1865,6 +2149,11 @@ def main(
     provided_ego = runtime.get("ego")
     provided_host = runtime.get("host_client")
     provided_bridge = runtime.get("bridge")
+    simulation_motion = is_simulation_motion_client(provided_host)
+    if simulation_motion and args.experiment_spec is not None:
+        raise SystemExit(
+            "simulation_development does not support experimental authorization"
+        )
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1889,6 +2178,7 @@ def main(
     alignment_evidence = None
     route = None
     route_audit = None
+    entry_candidate_binding = None
     ego = None
     experiment = None
     budget = None
@@ -1921,15 +2211,12 @@ def main(
                 },
             }
             if provided_host is None or provided_bridge is None:
-                authorization_key, authorization_key_id = (
-                    load_authorization_config_from_env()
-                )
-                if authorization_key is None or authorization_key_id is None:
+                try:
+                    resolve_local_authorization_config()
+                except AuthorizationConfigError as error:
                     raise ExperimentDriverError(
-                        "experiment mode requires "
-                        "VLN_KERNEL_AUTHORIZATION_KEY and "
-                        "VLN_KERNEL_AUTHORIZATION_KEY_ID"
-                    )
+                        f"experiment authorization configuration invalid: {error}"
+                    ) from error
         # Route planning and experiment execution are separate stages. The
         # complete route is planned with the route budget; only this run's
         # execution is capped by experiment_max_segments.
@@ -2076,6 +2363,18 @@ def main(
                 alignment_authorization_id=completion.alignment_authorization_id,
             )
         steering_evidence = None
+        calibration_requested = False
+        calibration_experiment_id = None
+        calibration_meta = None
+        calibration_validity = None
+        alignment_result_record = (
+            (base.get("alignment_evidence") or {}).get("result") or {}
+        )
+        calibration_requested, calibration_experiment_id = (
+            _calibration_requirement_from_alignment_result(
+                alignment_result_record
+            )
+        )
         try:
             run_root = Path(out_dir).parent
             alignment_tx = (
@@ -2090,41 +2389,138 @@ def main(
                 evidence_inputs = [approach_tx]
             else:
                 evidence_inputs = [run_root]
-            analysis_report = steering_response_analysis.analyze_paths(
-                evidence_inputs
-            )
-            steering_evidence = closed_loop_evidence_from_analysis(
-                analysis_report,
-                vehicle_id=ego.type_id,
-                map_name=session.world.get_map().name,
-                source_episode_id=str(Path(out_dir).parent.name),
-                source_telemetry_ref=str(Path(out_dir).parent),
-                require_forward_phases=True,
-                max_phase_age_s=(
-                    DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
-                ),
-                now_utc=datetime.now(timezone.utc),
-            )
-            base["steering_evidence"] = {
-                "source": "fresh_live_transactions",
-                "captured_at": steering_evidence.captured_at,
-                "sample_count": steering_evidence.sample_count,
-                "high_command_sample_count": (
-                    steering_evidence.high_command_sample_count
-                ),
-                "max_observed_command": (
-                    steering_evidence.max_observed_command
-                ),
-                "support_envelope_deg": (
-                    steering_evidence.support_envelope_deg
-                ),
-                "response_ratio_low": (
-                    steering_evidence.response_ratio_low
-                ),
-                "phase_qualification": (
-                    steering_evidence.phase_qualification
-                ),
-            }
+            if calibration_requested:
+                if (
+                    not isinstance(calibration_experiment_id, str)
+                    or not calibration_experiment_id.strip()
+                ):
+                    base["steering_evidence"] = {
+                        "source": "unavailable",
+                        "error": "calibration_experiment_id_missing",
+                    }
+                    return _refusal(
+                        route=None,
+                        decision=EntryStage.SAFE_STOP,
+                        reason="calibration_evidence_insufficient:calibration_experiment_id_missing",
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=3,
+                        completion_id=completion.completion_id,
+                        alignment_authorization_id=(
+                            completion.alignment_authorization_id
+                        ),
+                    )
+                steering_evidence, calibration_meta, calibration_validity = (
+                    _strict_calibration_entry_evidence(
+                        evidence_inputs=evidence_inputs,
+                        calibration_experiment_id=calibration_experiment_id,
+                        ego=ego,
+                        session=session,
+                        out_dir=out_dir,
+                        session_id=SESSION_ID,
+                        now_utc=datetime.now(timezone.utc),
+                    )
+                )
+                base["steering_evidence"] = {
+                    "source": (
+                        "fresh_live_transactions"
+                        if steering_evidence is not None
+                        else "unavailable"
+                    ),
+                    "population_scope": calibration_meta.get(
+                        "population_scope"
+                    ),
+                    "error": calibration_meta.get("error"),
+                    "sample_accounting": calibration_meta.get(
+                        "sample_accounting"
+                    ),
+                    "provenance_audit": calibration_meta.get(
+                        "provenance_audit"
+                    ),
+                    "calibration_population_audit": calibration_meta.get(
+                        "calibration_population_audit"
+                    ),
+                    "transaction_verification_audit": calibration_meta.get(
+                        "transaction_verification_audit"
+                    ),
+                }
+                if steering_evidence is not None:
+                    base["steering_evidence"].update(
+                        {
+                            "captured_at": steering_evidence.captured_at,
+                            "sample_count": steering_evidence.sample_count,
+                            "high_command_sample_count": (
+                                steering_evidence.high_command_sample_count
+                            ),
+                            "max_observed_command": (
+                                steering_evidence.max_observed_command
+                            ),
+                            "support_envelope_deg": (
+                                steering_evidence.support_envelope_deg
+                            ),
+                            "response_ratio_low": (
+                                steering_evidence.response_ratio_low
+                            ),
+                            "phase_qualification": (
+                                steering_evidence.phase_qualification
+                            ),
+                        }
+                    )
+                if steering_evidence is None:
+                    return _refusal(
+                        route=None,
+                        decision=EntryStage.SAFE_STOP,
+                        reason=(
+                            "calibration_evidence_insufficient:"
+                            + str(
+                                calibration_meta.get("error")
+                                or "unavailable"
+                            )
+                        ),
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=3,
+                        completion_id=completion.completion_id,
+                        alignment_authorization_id=(
+                            completion.alignment_authorization_id
+                        ),
+                    )
+            else:
+                analysis_report = steering_response_analysis.analyze_paths(
+                    evidence_inputs
+                )
+                steering_evidence = closed_loop_evidence_from_analysis(
+                    analysis_report,
+                    vehicle_id=ego.type_id,
+                    map_name=session.world.get_map().name,
+                    source_episode_id=str(Path(out_dir).parent.name),
+                    source_telemetry_ref=str(Path(out_dir).parent),
+                    require_forward_phases=True,
+                    max_phase_age_s=(
+                        DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY.max_age_s
+                    ),
+                    now_utc=datetime.now(timezone.utc),
+                )
+                base["steering_evidence"] = {
+                    "source": "fresh_live_transactions",
+                    "captured_at": steering_evidence.captured_at,
+                    "sample_count": steering_evidence.sample_count,
+                    "high_command_sample_count": (
+                        steering_evidence.high_command_sample_count
+                    ),
+                    "max_observed_command": (
+                        steering_evidence.max_observed_command
+                    ),
+                    "support_envelope_deg": (
+                        steering_evidence.support_envelope_deg
+                    ),
+                    "response_ratio_low": (
+                        steering_evidence.response_ratio_low
+                    ),
+                    "phase_qualification": (
+                        steering_evidence.phase_qualification
+                    ),
+                }
         except Exception as error:  # noqa: BLE001 - fail closed to static record
             base["steering_evidence"] = {
                 "source": "unavailable",
@@ -2157,7 +2553,199 @@ def main(
             )
         base["route"] = route.to_metadata()
         base["route_geometry_audit"] = route_audit
+        if calibration_requested and steering_evidence is not None:
+            reachability = route_audit.get("reachability")
+            reachability = (
+                reachability if isinstance(reachability, dict) else {}
+            )
+            turn = route_audit.get("turn")
+            turn = turn if isinstance(turn, dict) else {}
+            required_steer = (
+                route_audit.get("required_steer_deg")
+                or reachability.get("required_steer_deg")
+                or turn.get("max_required_steer_deg")
+            )
+            required_command = route_audit.get("required_command") or (
+                reachability.get("required_command")
+            )
+            calibration_qualification = (
+                steering_cal.evaluate_calibration_evidence_qualification(
+                    steering_evidence,
+                    meta=calibration_meta,
+                    policy=DEFAULT_STEERING_EVIDENCE_VALIDITY_POLICY,
+                    now_utc=datetime.now(timezone.utc),
+                    expectation=SteeringEvidenceExpectation(
+                        vehicle_id=ego.type_id,
+                        map_name=session.world.get_map().name,
+                    ),
+                    required_steer_deg=required_steer,
+                    required_command=required_command,
+                    validity=calibration_validity,
+                )
+            )
+            base["calibration_evidence_qualification"] = (
+                calibration_qualification
+            )
+            base["steering_evidence_validity"] = (
+                None
+                if calibration_validity is None
+                else calibration_validity.to_metadata()
+            )
+            if not calibration_qualification.get("ok"):
+                return _refusal(
+                    route=route,
+                    decision=EntryStage.SAFE_STOP,
+                    reason=(
+                        "calibration_evidence_qualification_failed:"
+                        + ", ".join(
+                            calibration_qualification.get("reasons") or ()
+                        )
+                    ),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=3,
+                    completion_id=completion.completion_id,
+                    alignment_authorization_id=(
+                        completion.alignment_authorization_id
+                    ),
+                )
         _write_json(out_dir / "entry_route.json", route.to_metadata())
+        try:
+            fresh_binding = build_entry_candidate_binding(
+                route,
+                route_audit,
+                task_id=TASK_ID,
+                observation_revision=(
+                    CONTEXT_REVISION
+                    if type(CONTEXT_REVISION) is int
+                    else None
+                ),
+                pose_state=actual,
+                pose_source="carla_ego_restored_transform",
+                captured_at_utc=_utc_now(),
+                budget=budget,
+            )
+            binding_runtime = fresh_binding.validate_runtime(
+                current_pose=(actual["x"], actual["y"], actual["yaw_rad"]),
+                current_route=route,
+                current_tolerances=route.tolerances.to_metadata(),
+                current_target_pose=route.target_pose,
+                current_target_heading_rad=route.target_heading_rad,
+                require_execution_ready=bool(
+                    route_audit.get("ok") is True
+                    and route_audit.get("execution_ready") is True
+                ),
+            )
+            base["entry_candidate_binding"] = fresh_binding.to_metadata()
+            base["entry_candidate_binding_runtime"] = binding_runtime
+            _write_json(
+                out_dir / "entry_candidate_binding.json",
+                {
+                    "binding": fresh_binding.to_metadata(),
+                    "runtime_validation": binding_runtime,
+                },
+            )
+            provided_binding_ref = runtime.get(
+                "entry_candidate_binding"
+            ) or args.entry_candidate_binding
+            if provided_binding_ref is not None:
+                supplied_binding = load_entry_candidate_binding(
+                    provided_binding_ref
+                )
+                supplied_check = supplied_binding.validate_runtime(
+                    current_pose=(
+                        actual["x"],
+                        actual["y"],
+                        actual["yaw_rad"],
+                    ),
+                    observation_revision=(
+                        CONTEXT_REVISION
+                        if type(CONTEXT_REVISION) is int
+                        else None
+                    ),
+                    current_route=route,
+                    current_tolerances=route.tolerances.to_metadata(),
+                    current_target_pose=route.target_pose,
+                    current_target_heading_rad=route.target_heading_rad,
+                    require_execution_ready=True,
+                )
+                base["supplied_entry_candidate_binding"] = {
+                    "binding": supplied_binding.to_metadata(),
+                    "runtime_validation": supplied_check,
+                }
+                if (
+                    not supplied_check["ok"]
+                    or supplied_binding.binding_id
+                    != fresh_binding.binding_id
+                ):
+                    reasons = list(supplied_check.get("reasons") or ())
+                    if supplied_binding.binding_id != fresh_binding.binding_id:
+                        reasons.append("entry_candidate_binding_mismatch")
+                    return _refusal(
+                        route=route,
+                        decision=EntryStage.REJECTED,
+                        reason="entry candidate binding rejected: "
+                        + "; ".join(dict.fromkeys(reasons)),
+                        out_dir=out_dir,
+                        base=base,
+                        exit_code=2,
+                        completion_id=completion.completion_id,
+                        alignment_authorization_id=(
+                            completion.alignment_authorization_id
+                        ),
+                    )
+                entry_candidate_binding = supplied_binding
+            else:
+                entry_candidate_binding = fresh_binding
+            fresh_geometry_issues = fresh_binding.geometry_issues()
+            if (
+                fresh_geometry_issues
+                and route_audit.get("ok") is True
+            ) or (
+                route_audit.get("ok") is True
+                and route_audit.get("execution_ready") is True
+                and not binding_runtime["ok"]
+            ):
+                reasons = list(fresh_geometry_issues)
+                reasons.extend(binding_runtime.get("reasons") or ())
+                return _refusal(
+                    route=route,
+                    decision=EntryStage.REJECTED,
+                    reason="entry candidate binding rejected: "
+                    + "; ".join(dict.fromkeys(reasons)),
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=2,
+                    completion_id=completion.completion_id,
+                    alignment_authorization_id=(
+                        completion.alignment_authorization_id
+                    ),
+                )
+        except Exception as error:
+            base["entry_candidate_binding_error"] = (
+                f"{type(error).__name__}: {error}"
+            )
+            if (
+                runtime.get("entry_candidate_binding") is not None
+                or args.entry_candidate_binding is not None
+                or (
+                    route_audit.get("ok") is True
+                    and route_audit.get("execution_ready") is True
+                )
+            ):
+                return _refusal(
+                    route=route,
+                    decision=EntryStage.REJECTED,
+                    reason="entry candidate binding invalid: "
+                    f"{type(error).__name__}: {error}",
+                    out_dir=out_dir,
+                    base=base,
+                    exit_code=2,
+                    completion_id=completion.completion_id,
+                    alignment_authorization_id=(
+                        completion.alignment_authorization_id
+                    ),
+                )
         staging_suggestion = None
         if (
             route_audit.get("execution_ready") is not True
@@ -2504,15 +3092,21 @@ def main(
                 ),
             )
 
+        host_auth_env: dict[str, str] = {}
         if provided_bridge is not None:
             bridge = provided_bridge
             bridge.set_handler(_handle_kernel_execution)
         else:
-            # Normal production Entry must not depend on the experimental
-            # signer configuration.  The standard Permit/HMAC path remains
-            # unchanged; experiment mode above still uses the strict loader.
+            if simulation_motion:
+                raise SystemExit(
+                    "simulation_development motion requires the provided "
+                    "simulation bridge"
+                )
+            # Normal production Entry must not depend on operator environment
+            # variables; the process-local signer configuration is shared
+            # with the Kernel Host this runner starts.
             authorization_key, authorization_key_id = (
-                optional_authorization_config_from_env()
+                resolve_local_authorization_config()
             )
             bridge = CarlaExecutionBridge(
                 _handle_kernel_execution,
@@ -2521,11 +3115,22 @@ def main(
                 authorization_key_id=authorization_key_id,
             )
             bridge.start()
+            host_auth_env = authorization_config_environment(
+                authorization_key, authorization_key_id
+            )
         if provided_host is not None:
             host_client = provided_host
         else:
+            if not host_auth_env:
+                authorization_key, authorization_key_id = (
+                    resolve_local_authorization_config()
+                )
+                host_auth_env = authorization_config_environment(
+                    authorization_key, authorization_key_id
+                )
             host_env = {
                 **os.environ.copy(),
+                **host_auth_env,
                 "VLN_CARLA_EXEC_BRIDGE": bridge.endpoint,
                 "VLN_CARLA_EXEC_TOKEN": bridge.token,
                 "VLN_CARLA_EXEC_TIMEOUT_MS": str(
@@ -2542,6 +3147,22 @@ def main(
             "token_recorded": False,
             "execution_timeout_ms": args.kernel_exec_timeout_ms,
         }
+        if simulation_motion:
+            base["agent_kernel"].update(
+                {
+                    "host_exe": None,
+                    "capability_id": SIMULATION_MOTION_CAPABILITY,
+                    "capability_provider": "vln.simulation_motion",
+                    "single_use_permits": False,
+                    "runtime_mode": "simulation_development",
+                    "simulation_motion": True,
+                    "production_evidence_allowed": False,
+                    "authorization_path": (
+                        "explicit simulation_development motion boundary "
+                        "(no Kernel session/permit/HMAC)"
+                    ),
+                }
+            )
 
         # Session hook: a caller may perform a real, non-motion verification
         # before the first Entry movement. A refusal here preserves the
@@ -3097,6 +3718,7 @@ def main(
                     bridge=bridge,
                     host_client=host_client,
                     binding=binding,
+                    entry_candidate_binding=entry_candidate_binding,
                 )
                 base["after_entry"] = {"called": True, "ok": True}
             except Exception as error:

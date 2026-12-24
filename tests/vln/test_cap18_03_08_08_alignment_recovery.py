@@ -22,6 +22,7 @@ from vln.carla.reposition_maneuvers import (
     RepositionManeuver,
     build_reposition_phases,
 )
+from vln.parking.alignment import alignment_authorization_from_metadata
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "scripts"
@@ -50,10 +51,57 @@ def _load_align(name: str):
     )
 
 
+def _valid_authorization(
+    target,
+    *,
+    task_id: str = "cap07b-03",
+    expires_at: str = "2099-01-01T00:00:00+00:00",
+    revoked: bool = False,
+):
+    identity = {
+        "task_id": task_id,
+        "target_id": getattr(target, "target_id", "bay03"),
+        "bay_id": target.bay_id,
+        "slot_node_id": target.slot_node_id,
+        "approach_node_id": getattr(target, "approach_node_id", "park_entry"),
+    }
+    metadata = {
+        "schema": "vln.parking.alignment_authorization.v1",
+        "authorization_id": "a" * 64,
+        "entry_authorization_id": "b" * 64,
+        "entry_observation_image_hashes": ["hash-a", "hash-b"],
+        "decision": "ALIGNMENT_AUTHORIZED",
+        "reason": "cap18-03-08 fixture",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "expires_at": expires_at,
+        "consumed_at": "2026-01-01T00:00:01+00:00",
+        "revoked": revoked,
+        "stage_scope": "ALIGNMENT",
+        "permits_alignment": True,
+        "permits_entry": False,
+        "permits_parking_arc": False,
+        "executes_motion": False,
+        "single_use": True,
+        "budget": {
+            "max_rounds": 4,
+            "max_phase_distance_m": 1.3,
+            "max_total_distance_m": 6.0,
+            "max_phase_sim_seconds": 25.0,
+            "reverse_speed_cap_mps": 0.15,
+            "forward_speed_cap_mps": 0.12,
+        },
+        "target_definition": dict(identity),
+        **identity,
+    }
+    return alignment_authorization_from_metadata(metadata)
+
+
 def _target():
     return SimpleNamespace(
+        target_id="bay03",
         bay_id="bay03",
         slot_node_id="park_slot",
+        approach_node_id="park_entry",
         footprint=PARKING_FOOTPRINT,
         obstacle_points=FAR_OBSTACLES,
         bay_polygon=FAR_BAY,
@@ -131,8 +179,10 @@ class _RelocatableTarget:
     """Minimal dataclass accepted by ``_relocated_alignment_target``."""
 
     task_id: str = "cap18-08-08"
+    target_id: str = "bay03"
     bay_id: str = "bay03"
     slot_node_id: str = "park_slot"
+    approach_node_id: str = "park_entry"
     footprint: object = PARKING_FOOTPRINT
     obstacle_points: tuple = FAR_OBSTACLES
     bay_polygon: tuple = FAR_BAY
@@ -779,7 +829,7 @@ def test_alignment_wide_recovery_uses_the_shared_executor(monkeypatch, tmp_path)
             ego=ego,
             target=target,
             binding=None,
-            authorization=None,
+            authorization=_valid_authorization(target),
             out_dir=tmp_path,
             measurement=measurement,
             state=state,
@@ -807,9 +857,9 @@ def test_alignment_wide_recovery_uses_the_shared_executor(monkeypatch, tmp_path)
     assert call["phase_label"] == "reposition"
     assert call["request_prefix"].endswith("-rep")
     assert call["target"].reference_xy[0] == pytest.approx(1.0)
-    # The initial staging search must return every Entry-executable row: the
-    # nearest row's reposition may be infeasible (CAP-18.03-08-09 run-01).
-    assert staging_kwargs["stop_on_first"] is False
+    # Live recovery stops on the first fully Entry-qualified executable row;
+    # broad-phase READY / geometry SELECTED never triggers the stop.
+    assert staging_kwargs["stop_on_first"] is True
     assert staging_kwargs["max_scene_maneuvers"] == 0
     assert staging_kwargs["max_selector_invocations"] == 20
     assert staging_kwargs["max_reachable_maneuvers"] == 0
@@ -1034,7 +1084,7 @@ def test_recovery_replans_to_an_alternative_staging_pose(monkeypatch, tmp_path):
             ego=ego,
             target=target,
             binding=None,
-            authorization=None,
+            authorization=_valid_authorization(target),
             out_dir=tmp_path,
             measurement=measurement,
             state=state,

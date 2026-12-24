@@ -27,6 +27,7 @@ from vln.carla.entry_maneuvers import (
     STAGING_DISPOSITION_NOT_GENERATED,
     STAGING_DISPOSITION_ORDERED_AFTER_BUDGET,
     STAGING_DISPOSITION_SELECTED,
+    STAGING_DISPOSITION_UNASSESSED,
     find_executable_entry_staging_pose,
 )
 from vln.carla.parking_verdict import BAY03_POLYGON, PARKING_FOOTPRINT
@@ -740,7 +741,7 @@ def test_case_c_joint_selector_fair_subset_across_heading(monkeypatch):
     assert sum(
         1
         for item in dispositions
-        if item["disposition"] == STAGING_DISPOSITION_ORDERED_AFTER_BUDGET
+        if item["disposition"] == STAGING_DISPOSITION_UNASSESSED
     ) == 6
 
 

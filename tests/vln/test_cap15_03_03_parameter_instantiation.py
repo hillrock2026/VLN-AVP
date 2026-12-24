@@ -257,6 +257,7 @@ def _context(
         )
 
     context = {
+        "runtime_mode": "production_execution",
         "run": {"session_context": session({"session_id": "s-01"})},
         "task": {
             "task_id": CANDIDATE_ID,

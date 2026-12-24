@@ -50,6 +50,7 @@ from vln.carla.joint_parking import (
 from vln.carla.live_bay_geometry import (
     LiveBayGeometryResult,
     build_live_bay_geometry,
+    promote_directional_region,
 )
 from vln.carla.measured_entry_geometry import derive_measured_entry_faces
 from vln.carla.parking_target_discovery import (
@@ -544,14 +545,7 @@ def _generic_search_inputs(
 def _promote_region(region: Any) -> Any:
     """Promote one measured region only when every production input is met."""
 
-    ready = bool(
-        region.status == "FEASIBLE_CANDIDATE"
-        and not region.selected_region_unknown
-        and not region.selected_region_outside
-        and not region.unverified_constraint_ids
-        and not region.blockers
-    )
-    return replace(region, production_ready=ready)
+    return promote_directional_region(region)
 
 
 def bind_discovered_target(

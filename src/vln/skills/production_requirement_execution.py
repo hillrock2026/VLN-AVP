@@ -34,6 +34,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Mapping, Optional
 
 from vln.carla.scene_derived_planning import SceneDerivedParkingPlan
+from vln.runtime_mode import RunMode
 
 from .incremental_execution import (
     IncrementalExecutionResult,
@@ -423,17 +424,34 @@ def build_requirement_context(
     observation_revision: int,
     upstream: Mapping[str, Mapping[str, Any]],
     reobserve_request: Optional[Mapping[str, Any]] = None,
+    runtime_mode: str = RunMode.PRODUCTION_EXECUTION,
 ) -> dict[str, Any]:
     """Assemble the evidence-wrapped context the requirement graph consumes.
 
     ``upstream`` holds the already executed production stages' real artifacts
     (``plan_approach`` and ``bind_target``). Identity-bearing evidence declares
     the trusted plan identity/digest; session/query evidence carries the live
-    revision, which the incremental executor refreshes per stage.
+    revision, which the incremental executor refreshes per stage. The explicit
+    ``runtime_mode`` lets the production dispatch gate fail closed; a context
+    carrying simulation provenance is never stamped as production.
     """
 
     if type(observation_revision) is not int:
         raise ValueError("observation_revision must be an int")
+    if runtime_mode not in RunMode.ALL:
+        raise ValueError(f"unknown runtime_mode {runtime_mode!r}")
+    if (
+        isinstance(session_context, Mapping)
+        and (
+            session_context.get("simulation_motion") is not None
+            or getattr(
+                session_context.get("host_client"),
+                "is_simulation_motion_client",
+                False,
+            )
+        )
+    ):
+        runtime_mode = RunMode.SIMULATION_DEVELOPMENT
     scene: dict[str, Any] = {
         "scenario": _evidence(
             scenario,
@@ -482,6 +500,7 @@ def build_requirement_context(
         if bucket:
             resolved_upstream[alias] = bucket
     return {
+        "runtime_mode": runtime_mode,
         "run": {
             "session_context": _evidence(
                 dict(session_context),
@@ -662,6 +681,55 @@ def execute_production_requirement_graph(
                 ProductionRequirementStatus.BLOCKED,
                 reasons=(f"{type(error).__name__}:{error}",),
             )
+        # The live Alignment stage consumes verification evidence produced
+        # *after* Approach. The hook must run BEFORE the Alignment frontier is
+        # dispatched, not after the previous round: a resumed execution (this
+        # process or a supplied prior_state) starts with Approach already
+        # completed, so its first dispatched frontier is Alignment itself.
+        # ``records`` holds the completed nodes of this pass and of the adopted
+        # prior state, which is exactly the "Approach is done, Alignment is
+        # still pending" boundary the hook guards.
+        if not verification_done:
+            done_ids = set(records)
+            if "align_vehicle" in graph.node_ids and (
+                "align_vehicle" not in done_ids
+                and "execute_approach" in done_ids
+            ):
+                if after_approach is None:
+                    return _finalize(
+                        ProductionRequirementStatus.BLOCKED,
+                        reasons=("VERIFICATION_EVIDENCE_HOOK_MISSING",),
+                    )
+                try:
+                    extra = after_approach(last_result)
+                except ProductionStageStop as stop:
+                    return _finalize(
+                        stop.status,
+                        reasons=stop.reasons,
+                        verification_value={**verification, **stop.details},
+                    )
+                if not isinstance(extra, Mapping) or not extra:
+                    return _finalize(
+                        ProductionRequirementStatus.BLOCKED,
+                        reasons=("VERIFICATION_EVIDENCE_MISSING",),
+                    )
+                try:
+                    current_context = _merge_context(current_context, extra)
+                except ValueError as error:
+                    return _finalize(
+                        ProductionRequirementStatus.BLOCKED,
+                        reasons=(f"EVIDENCE_CONFLICT:{error}",),
+                    )
+                verification = {
+                    **verification,
+                    **_evidence_values(
+                        (extra.get("upstream") or {}).get(
+                            "verify_target_occupancy"
+                        )
+                        or {}
+                    ),
+                }
+                verification_done = True
         result = execute_incremental_graph(
             extraction,
             composition,
@@ -691,46 +759,6 @@ def execute_production_requirement_graph(
                 result.status, ProductionRequirementStatus.UNKNOWN
             )
             return _finalize(status, reasons=result.reasons)
-
-        pending = set(result.pending_nodes)
-        if (
-            not verification_done
-            and "align_vehicle" in pending
-            and "execute_approach" not in pending
-        ):
-            if after_approach is None:
-                return _finalize(
-                    ProductionRequirementStatus.BLOCKED,
-                    reasons=("VERIFICATION_EVIDENCE_HOOK_MISSING",),
-                )
-            try:
-                extra = after_approach(result)
-            except ProductionStageStop as stop:
-                return _finalize(
-                    stop.status,
-                    reasons=stop.reasons,
-                    verification_value={**verification, **stop.details},
-                )
-            if not isinstance(extra, Mapping) or not extra:
-                return _finalize(
-                    ProductionRequirementStatus.BLOCKED,
-                    reasons=("VERIFICATION_EVIDENCE_MISSING",),
-                )
-            try:
-                current_context = _merge_context(current_context, extra)
-            except ValueError as error:
-                return _finalize(
-                    ProductionRequirementStatus.BLOCKED,
-                    reasons=(f"EVIDENCE_CONFLICT:{error}",),
-                )
-            verification = {
-                **verification,
-                **_evidence_values(
-                    (extra.get("upstream") or {}).get("verify_target_occupancy")
-                    or {}
-                ),
-            }
-            verification_done = True
 
         current_prior = _parent_state(
             records, graph=graph, link=link, revision=revision

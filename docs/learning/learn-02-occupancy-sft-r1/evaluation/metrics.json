@@ -1,0 +1,1169 @@
+{
+  "schema": "vln.learn02.evaluation_metrics.v1",
+  "base_model": {
+    "path": "/home/gaosong/workspace/models/ZDTaichu5.0-9B",
+    "config_sha256": "02c340502872ebe9a456cdd2974d17a815cfa4c40293d248b32de35861a879d9",
+    "generation": {
+      "do_sample": false,
+      "max_new_tokens": 48
+    }
+  },
+  "adapter": {
+    "path": "artifacts/learning/models/taichu-occupancy-lora-r1/qlora-gpu/adapter",
+    "adapter_model_sha256": "30c1fe92c96142e0da205a363302b757843288922659388f223482d94c7329d4",
+    "adapter_config": {
+      "alora_invocation_tokens": null,
+      "alpha_pattern": {},
+      "arrow_config": null,
+      "auto_mapping": null,
+      "base_model_name_or_path": "/home/gaosong/workspace/models/ZDTaichu5.0-9B",
+      "bias": "none",
+      "corda_config": null,
+      "ensure_weight_tying": false,
+      "eva_config": null,
+      "exclude_modules": null,
+      "fan_in_fan_out": false,
+      "inference_mode": true,
+      "init_lora_weights": true,
+      "kasa_config": null,
+      "layer_replication": null,
+      "layers_pattern": null,
+      "layers_to_transform": null,
+      "loftq_config": {},
+      "lora_alpha": 16,
+      "lora_bias": false,
+      "lora_dropout": 0.05,
+      "lora_ga_config": null,
+      "megatron_config": null,
+      "megatron_core": "megatron.core",
+      "modules_to_save": null,
+      "monteclora_config": null,
+      "peft_type": "LORA",
+      "peft_version": "0.21.3",
+      "qalora_group_size": 16,
+      "r": 8,
+      "rank_pattern": {},
+      "revision": null,
+      "target_modules": [
+        "v_proj",
+        "gate_proj",
+        "up_proj",
+        "o_proj",
+        "down_proj",
+        "k_proj",
+        "q_proj"
+      ],
+      "target_parameters": null,
+      "task_type": "CAUSAL_LM",
+      "trainable_token_indices": null,
+      "use_bdlora": null,
+      "use_dora": false,
+      "use_qalora": false,
+      "use_rslora": false,
+      "velora_config": null
+    }
+  },
+  "device": "cuda:0",
+  "quantization": {
+    "load_in_4bit": true,
+    "bnb_4bit_quant_type": "nf4",
+    "bnb_4bit_compute_dtype": "bfloat16",
+    "bnb_4bit_use_double_quant": true
+  },
+  "peak_gpu_allocated_gb": 9.591,
+  "dataset": {
+    "dir": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/learning/learn-01-occupancy-v1",
+    "r1_manifest_sha256": "fa554ab81f88a4c650b94dbcdbaa04d9eb0a0564b5b00fcd7f0ba6ec2786b5b2",
+    "occupancy_samples_sha256": "f95fc5f60336eb348909f61b04a9e691d5c47d83bfe01fbdfc4bf29bb567acb0",
+    "sample_hashes": {
+      "learn01-e234cc6e01a16a32": "e6fdcbde043921905544f5efe646069e6bd3c5b07a7eddb9114594a96f025eb9",
+      "learn01-351072c16a3efbc9": "3a1e114eb2117183bf823263d31b66d8a8a71d0324ae5df0f2208da26d24ff5f",
+      "learn01-03285af05ecb16b3": "1dd26fb9aeefec18770b1bc62f4f4c6b2d1b491a820d9cdfacc44d36f5858f00",
+      "learn01-97d4af21c78dbe76": "d646347e718dcb2eae901180600270e4d26ecf31b0e71edd1b8e6c4842b90613",
+      "learn01-38b2f835f7489a2c": "3655d85bea7cf253824e42b6ff461fa04ebc01bff2f1ef5945580a00599d8a5d",
+      "learn01-f3c666e90f51063a": "eeb5e7eafd71e4a1ae0e6e00c219538a96911592fe6ee3ce64dfcd36d76a8a36",
+      "learn01-936a39d48d2ca427": "6240366d23ec1601a3c378a456122482fd8ac899b974e26467c96f48e57a97b3",
+      "learn01-0e82ebf37aa5c74b": "aefc76988a7ca9e58f3c87d0aca5383021aa9629129e45788f59f735edb2a8c3",
+      "learn01-937d48c3e9ddbf98": "396d344220bc99345d72e22bf6dd413e468f6b7b9247e59fdd78f14ce9f0b020",
+      "learn01-b083ba5173f5da1e": "f34b9789084d371e9ec93d75cd54498c0835dfbb04ee3e047f36d97355798f00",
+      "learn01-95268327cdf2841f": "44a05f445db1db2b657f6194e6eb19ef847f260d50df03f9615538f2f7aeb3fd",
+      "learn01-9858dcbed013e523": "4e10ab23b2d1218285314d5eb07e9b64825aa24c9924c115087f32c939743bfe",
+      "learn01-00826b0b055ce72a": "d6ecb06371425cc2377e52ce74af87b6fad39a0cbe4608defdbca01030f01681",
+      "learn01-dc7a430a998d8e86": "f0acf121841ae80660a1c7b908cbe73044cbc13ee2f534afe8dff6d91b098f45",
+      "learn01-6c31cd03603c6c13": "d333b67fd19b735ce708a0c160724f3fb3fb569fdd86bd40cf67ee795b4c1bce",
+      "learn01-6599dfe2d71b7587": "585326f5386d26c868109e7646978a7707f622992bfcba22ab09e81d395703cf",
+      "learn01-e7484464e7ff53b1": "8bc9f94d7fba4cec8cdc08df8d0fe782935ae9f8d9780fba216f6e39a43bec81",
+      "learn01-69ddacf7f03059af": "85d1a1f9864cc61accec653d2e4ef68ec4ab6cd1e146335d4fc26ff5ef5e7a8f",
+      "learn01-21a81e6f7e6caf4e": "3315daae86f801bb74457727a3942d3edbfbd855fb25e922566091505b5f5ff6",
+      "learn01-61d07eccdf50b4f8": "bbfcab1dfc2a38d8ed7a0a37b47693d5f79a31fa1d3621b032bbff5734809482",
+      "learn01-d503334e200f5005": "b11c565be2a41ffa910ded8c3723b0e722dba8183bccce461ea5bb8baef795d5",
+      "learn01-27b03a7c73be4ddf": "85ce3054622e95764f1674804dfaad3377789b756f5f91f596d08c3f03aa1b4e",
+      "learn01-c33a9aa228690584": "09694f74d00acb9b4635714b610400c22304ab6f4cd6ee156d6f2f56284b8e06",
+      "learn01-8b729c35d46f62db": "477dfdb2a3cef5694d3f7a17606edeafdf3c6ef5233085be4ca863bea5f52237",
+      "learn01-894960230ceae09b": "4043a35f7a27a96fe579510c2a1585928963fbe810b57756915f72e318a3fe75",
+      "learn01-e981b92317cc175d": "daf0bc3f7b953b8c4a7023183066a48a7fda3b293658924332a9500c08dfff24",
+      "learn01-c5cb63a7e7bf78fe": "4c5bfd312c1f9f267567827e28d1bf2297080ba6d6ffbde0fcb22c62fd8862dd",
+      "learn01-0cb390a4bb399eec": "4b109e2fc860050a438e5e10b0e856fdf7f4c864a92195784a089aed18a7b2e4",
+      "learn01-3286c08f98abbed1": "b8124f3460617a2fceb68c3a480afe9dc0c0934047cc7e8853780d6515081222",
+      "learn01-b0e2bf8e8ea48a15": "c701ddadbbbc34915f2884cb09de84da8b6131bfdc9afdb0c70f552cea5f886a",
+      "learn01-e035d1519859dc91": "a646f3f9252f0a03c0d424ced85900eff066b767d5ef4958f985540decbd4d04",
+      "learn01-9bfba41022202c56": "c35907dc44d638ac191389ca933f0d3875117d9e096d34f87cf41f10ba579a1a",
+      "learn01-87e582a6a13d31fa": "2f3e992049ff1764a24e2d604c80491baa8bf387be4287bd679f712fe802f9ee",
+      "learn01-50524d80979f2016": "e40e674450b522929a08bf24fc87baeb1fee9b98ac822422d2e16da4815cbfee"
+    }
+  },
+  "git": {
+    "head": "5e6bee4d4ca0fde5c9a6b3e7c8a926a049ac211e",
+    "dirty": true
+  },
+  "arms": {
+    "base": {
+      "samples": 31,
+      "target_occupancy_accuracy": 0.5806451612903226,
+      "target_accuracy_support": 31,
+      "target_false_occupied_rate": 0.41935483870967744,
+      "target_false_occupied_support": 31,
+      "target_unknown_rate_on_known": 0.0,
+      "target_identity_accuracy": 0.7741935483870968,
+      "target_identity_support": 31,
+      "adjacent_occupancy_accuracy": 0.7857142857142857,
+      "adjacent_support": 14,
+      "output_schema_validity": 1.0,
+      "target_confusion": {
+        "gt=VACANT|pred=OCCUPIED": 13,
+        "gt=VACANT|pred=VACANT": 18
+      },
+      "unknown_precision": null,
+      "unknown_recall": null,
+      "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+      "evidence_sufficiency_accuracy": null,
+      "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+    },
+    "lora": {
+      "samples": 31,
+      "target_occupancy_accuracy": 0.8387096774193549,
+      "target_accuracy_support": 31,
+      "target_false_occupied_rate": 0.16129032258064516,
+      "target_false_occupied_support": 31,
+      "target_unknown_rate_on_known": 0.0,
+      "target_identity_accuracy": 0.8387096774193549,
+      "target_identity_support": 31,
+      "adjacent_occupancy_accuracy": 0.7857142857142857,
+      "adjacent_support": 14,
+      "output_schema_validity": 1.0,
+      "target_confusion": {
+        "gt=VACANT|pred=OCCUPIED": 5,
+        "gt=VACANT|pred=VACANT": 26
+      },
+      "unknown_precision": null,
+      "unknown_recall": null,
+      "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+      "evidence_sufficiency_accuracy": null,
+      "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+    }
+  },
+  "by_role": {
+    "base": {
+      "cross_scene_test": {
+        "samples": 12,
+        "target_occupancy_accuracy": 0.5833333333333334,
+        "target_accuracy_support": 12,
+        "target_false_occupied_rate": 0.4166666666666667,
+        "target_false_occupied_support": 12,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.5833333333333334,
+        "target_identity_support": 12,
+        "adjacent_occupancy_accuracy": 0.625,
+        "adjacent_support": 8,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 5,
+          "gt=VACANT|pred=VACANT": 7
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "same_scene_test": {
+        "samples": 10,
+        "target_occupancy_accuracy": 0.3,
+        "target_accuracy_support": 10,
+        "target_false_occupied_rate": 0.7,
+        "target_false_occupied_support": 10,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.8,
+        "target_identity_support": 10,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 5,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 7,
+          "gt=VACANT|pred=VACANT": 3
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "validation": {
+        "samples": 9,
+        "target_occupancy_accuracy": 0.8888888888888888,
+        "target_accuracy_support": 9,
+        "target_false_occupied_rate": 0.1111111111111111,
+        "target_false_occupied_support": 9,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 1.0,
+        "target_identity_support": 9,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 1,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 1,
+          "gt=VACANT|pred=VACANT": 8
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      }
+    },
+    "lora": {
+      "cross_scene_test": {
+        "samples": 12,
+        "target_occupancy_accuracy": 0.5833333333333334,
+        "target_accuracy_support": 12,
+        "target_false_occupied_rate": 0.4166666666666667,
+        "target_false_occupied_support": 12,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.5833333333333334,
+        "target_identity_support": 12,
+        "adjacent_occupancy_accuracy": 0.625,
+        "adjacent_support": 8,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 5,
+          "gt=VACANT|pred=VACANT": 7
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "same_scene_test": {
+        "samples": 10,
+        "target_occupancy_accuracy": 1.0,
+        "target_accuracy_support": 10,
+        "target_false_occupied_rate": 0.0,
+        "target_false_occupied_support": 10,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 1.0,
+        "target_identity_support": 10,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 5,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=VACANT": 10
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "validation": {
+        "samples": 9,
+        "target_occupancy_accuracy": 1.0,
+        "target_accuracy_support": 9,
+        "target_false_occupied_rate": 0.0,
+        "target_false_occupied_support": 9,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 1.0,
+        "target_identity_support": 9,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 1,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=VACANT": 9
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      }
+    }
+  },
+  "by_scene": {
+    "base": {
+      "w5_no_static_actor": {
+        "samples": 6,
+        "target_occupancy_accuracy": 0.6666666666666666,
+        "target_accuracy_support": 6,
+        "target_false_occupied_rate": 0.3333333333333333,
+        "target_false_occupied_support": 6,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.6666666666666666,
+        "target_identity_support": 6,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 2,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 2,
+          "gt=VACANT|pred=VACANT": 4
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "w6_bay03_charger_static": {
+        "samples": 6,
+        "target_occupancy_accuracy": 0.5,
+        "target_accuracy_support": 6,
+        "target_false_occupied_rate": 0.5,
+        "target_false_occupied_support": 6,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.5,
+        "target_identity_support": 6,
+        "adjacent_occupancy_accuracy": 0.5,
+        "adjacent_support": 6,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 3,
+          "gt=VACANT|pred=VACANT": 3
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "w7_bay11_charger_static": {
+        "samples": 19,
+        "target_occupancy_accuracy": 0.5789473684210527,
+        "target_accuracy_support": 19,
+        "target_false_occupied_rate": 0.42105263157894735,
+        "target_false_occupied_support": 19,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.8947368421052632,
+        "target_identity_support": 19,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 6,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 8,
+          "gt=VACANT|pred=VACANT": 11
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      }
+    },
+    "lora": {
+      "w5_no_static_actor": {
+        "samples": 6,
+        "target_occupancy_accuracy": 0.6666666666666666,
+        "target_accuracy_support": 6,
+        "target_false_occupied_rate": 0.3333333333333333,
+        "target_false_occupied_support": 6,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.6666666666666666,
+        "target_identity_support": 6,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 2,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 2,
+          "gt=VACANT|pred=VACANT": 4
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "w6_bay03_charger_static": {
+        "samples": 6,
+        "target_occupancy_accuracy": 0.5,
+        "target_accuracy_support": 6,
+        "target_false_occupied_rate": 0.5,
+        "target_false_occupied_support": 6,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 0.5,
+        "target_identity_support": 6,
+        "adjacent_occupancy_accuracy": 0.5,
+        "adjacent_support": 6,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=OCCUPIED": 3,
+          "gt=VACANT|pred=VACANT": 3
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      },
+      "w7_bay11_charger_static": {
+        "samples": 19,
+        "target_occupancy_accuracy": 1.0,
+        "target_accuracy_support": 19,
+        "target_false_occupied_rate": 0.0,
+        "target_false_occupied_support": 19,
+        "target_unknown_rate_on_known": 0.0,
+        "target_identity_accuracy": 1.0,
+        "target_identity_support": 19,
+        "adjacent_occupancy_accuracy": 1.0,
+        "adjacent_support": 6,
+        "output_schema_validity": 1.0,
+        "target_confusion": {
+          "gt=VACANT|pred=VACANT": 19
+        },
+        "unknown_precision": null,
+        "unknown_recall": null,
+        "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+        "evidence_sufficiency_accuracy": null,
+        "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+      }
+    }
+  },
+  "real03": {
+    "base": {
+      "samples": 3,
+      "target_occupancy_accuracy": 0.0,
+      "target_accuracy_support": 3,
+      "target_false_occupied_rate": 0.6666666666666666,
+      "target_false_occupied_support": 3,
+      "target_unknown_rate_on_known": 0.3333333333333333,
+      "target_identity_accuracy": 0.0,
+      "target_identity_support": 3,
+      "adjacent_occupancy_accuracy": null,
+      "adjacent_support": 0,
+      "output_schema_validity": 1.0,
+      "target_confusion": {
+        "gt=VACANT|pred=OCCUPIED": 2,
+        "gt=VACANT|pred=UNKNOWN": 1
+      },
+      "unknown_precision": null,
+      "unknown_recall": null,
+      "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+      "evidence_sufficiency_accuracy": null,
+      "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+    },
+    "lora": {
+      "samples": 3,
+      "target_occupancy_accuracy": 0.6666666666666666,
+      "target_accuracy_support": 3,
+      "target_false_occupied_rate": 0.3333333333333333,
+      "target_false_occupied_support": 3,
+      "target_unknown_rate_on_known": 0.0,
+      "target_identity_accuracy": 0.3333333333333333,
+      "target_identity_support": 3,
+      "adjacent_occupancy_accuracy": null,
+      "adjacent_support": 0,
+      "output_schema_validity": 1.0,
+      "target_confusion": {
+        "gt=VACANT|pred=OCCUPIED": 1,
+        "gt=VACANT|pred=VACANT": 2
+      },
+      "unknown_precision": null,
+      "unknown_recall": null,
+      "unknown_note": "R1 target GT has no UNKNOWN rows, so precision/recall are undefined",
+      "evidence_sufficiency_accuracy": null,
+      "evidence_sufficiency_note": "R1 binding/single prompts do not ask for an evidence-sufficiency field; REAL-03 is reported diagnostically"
+    }
+  },
+  "wall_seconds": 97.4,
+  "reload_check": {
+    "adapter_path": "artifacts/learning/models/taichu-occupancy-lora-r1/qlora-gpu/adapter",
+    "adapter_model_sha256": "30c1fe92c96142e0da205a363302b757843288922659388f223482d94c7329d4",
+    "adapter_config": {
+      "alora_invocation_tokens": null,
+      "alpha_pattern": {},
+      "arrow_config": null,
+      "auto_mapping": null,
+      "base_model_name_or_path": "/home/gaosong/workspace/models/ZDTaichu5.0-9B",
+      "bias": "none",
+      "corda_config": null,
+      "ensure_weight_tying": false,
+      "eva_config": null,
+      "exclude_modules": null,
+      "fan_in_fan_out": false,
+      "inference_mode": true,
+      "init_lora_weights": true,
+      "kasa_config": null,
+      "layer_replication": null,
+      "layers_pattern": null,
+      "layers_to_transform": null,
+      "loftq_config": {},
+      "lora_alpha": 16,
+      "lora_bias": false,
+      "lora_dropout": 0.05,
+      "lora_ga_config": null,
+      "megatron_config": null,
+      "megatron_core": "megatron.core",
+      "modules_to_save": null,
+      "monteclora_config": null,
+      "peft_type": "LORA",
+      "peft_version": "0.21.3",
+      "qalora_group_size": 16,
+      "r": 8,
+      "rank_pattern": {},
+      "revision": null,
+      "target_modules": [
+        "v_proj",
+        "gate_proj",
+        "up_proj",
+        "o_proj",
+        "down_proj",
+        "k_proj",
+        "q_proj"
+      ],
+      "target_parameters": null,
+      "task_type": "CAUSAL_LM",
+      "trainable_token_indices": null,
+      "use_bdlora": null,
+      "use_dora": false,
+      "use_qalora": false,
+      "use_rslora": false,
+      "velora_config": null
+    },
+    "loaded": true,
+    "peft_model_class": "PeftModelForCausalLM"
+  },
+  "comparison": {
+    "improved": 8,
+    "regressed": 0,
+    "unchanged": 23,
+    "per_sample": [
+      {
+        "sample_id": "learn01-e234cc6e01a16a32",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-351072c16a3efbc9",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-03285af05ecb16b3",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-97d4af21c78dbe76",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-38b2f835f7489a2c",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-f3c666e90f51063a",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-936a39d48d2ca427",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-0e82ebf37aa5c74b",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-937d48c3e9ddbf98",
+        "role": "validation",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-b083ba5173f5da1e",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-95268327cdf2841f",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-9858dcbed013e523",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-00826b0b055ce72a",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-dc7a430a998d8e86",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-6c31cd03603c6c13",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-6599dfe2d71b7587",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-e7484464e7ff53b1",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-69ddacf7f03059af",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 1
+        }
+      },
+      {
+        "sample_id": "learn01-21a81e6f7e6caf4e",
+        "role": "same_scene_test",
+        "scene_group": "w7_bay11_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-61d07eccdf50b4f8",
+        "role": "cross_scene_test",
+        "scene_group": "w5_no_static_actor",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-d503334e200f5005",
+        "role": "cross_scene_test",
+        "scene_group": "w5_no_static_actor",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-27b03a7c73be4ddf",
+        "role": "cross_scene_test",
+        "scene_group": "w5_no_static_actor",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-c33a9aa228690584",
+        "role": "cross_scene_test",
+        "scene_group": "w5_no_static_actor",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-8b729c35d46f62db",
+        "role": "cross_scene_test",
+        "scene_group": "w5_no_static_actor",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-894960230ceae09b",
+        "role": "cross_scene_test",
+        "scene_group": "w5_no_static_actor",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-e981b92317cc175d",
+        "role": "cross_scene_test",
+        "scene_group": "w6_bay03_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-c5cb63a7e7bf78fe",
+        "role": "cross_scene_test",
+        "scene_group": "w6_bay03_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-0cb390a4bb399eec",
+        "role": "cross_scene_test",
+        "scene_group": "w6_bay03_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-3286c08f98abbed1",
+        "role": "cross_scene_test",
+        "scene_group": "w6_bay03_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-b0e2bf8e8ea48a15",
+        "role": "cross_scene_test",
+        "scene_group": "w6_bay03_charger_static",
+        "base": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "VACANT",
+          "target_correct": true,
+          "identity_correct": true,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      },
+      {
+        "sample_id": "learn01-e035d1519859dc91",
+        "role": "cross_scene_test",
+        "scene_group": "w6_bay03_charger_static",
+        "base": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "lora": {
+          "target_pred": "OCCUPIED",
+          "target_correct": false,
+          "identity_correct": false,
+          "schema_valid": true
+        },
+        "delta": {
+          "target_correct": 0
+        }
+      }
+    ]
+  }
+}

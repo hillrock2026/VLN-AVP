@@ -837,6 +837,29 @@ def build_live_bay_geometry(
     return bay, converted, tuple(dict.fromkeys(unresolved))
 
 
+def promote_directional_region(region: DirectionalUsableRegion) -> DirectionalUsableRegion:
+    """Caller-side production promotion from the region's own measured evidence.
+
+    The directional-usability module deliberately never promotes; it reports a
+    computable region with ``production_ready=False``. The caller may promote
+    only when every measured gate already passed: a feasible candidate status,
+    no blockers, no unverified constraint, no unknown/outside selected region
+    and a measured occupancy check. No tolerance is changed here.
+    """
+
+    ready = bool(
+        region.status == "FEASIBLE_CANDIDATE"
+        and not region.blockers
+        and not region.unverified_constraint_ids
+        and not region.selected_region_unknown
+        and not region.selected_region_outside
+        and region.occupancy_checked
+        and region.center_region
+        and region.staging_poses
+    )
+    return replace(region, production_ready=ready)
+
+
 def derive_live_bay_geometry(
     model: SceneGeometryModel,
     candidate: ParkingCandidate,
@@ -916,11 +939,13 @@ def derive_live_bay_geometry(
             )
             unresolved = tuple(unresolved) + (orientation.reason,)
         for direction in directions:
-            regions[direction.direction_id] = assess_directional_usable_region(
-                bay,
-                direction,
-                inputs=inputs,
-                footprint=footprint,
+            regions[direction.direction_id] = promote_directional_region(
+                assess_directional_usable_region(
+                    bay,
+                    direction,
+                    inputs=inputs,
+                    footprint=footprint,
+                )
             )
     slot: Optional[DerivedSlot] = None
     if bay is not None:

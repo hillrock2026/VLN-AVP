@@ -1,0 +1,636 @@
+========== 1. MAIN REPOSITORY ==========
+cap-learn-04-trajectory-to-skill
+62864eb7efc9ca3eb457d41a0916817017bab1f5
+# branch.oid 62864eb7efc9ca3eb457d41a0916817017bab1f5
+# branch.head cap-learn-04-trajectory-to-skill
+# branch.upstream origin/cap-learn-04-trajectory-to-skill
+# branch.ab +0 -0
+1 .M N... 100644 100644 100644 923a0b569770b6ac353d32908ec9ecc0eabd2baf 923a0b569770b6ac353d32908ec9ecc0eabd2baf Agent-Kernel/include/agent_kernel/agent/runtime/runtime_invocation_request.hpp
+1 .M N... 100644 100644 100644 0d702069fdc3838e73c8e96a1f0caec596793f9f 0d702069fdc3838e73c8e96a1f0caec596793f9f Agent-Kernel/include/agent_kernel/agent/runtime/runtime_submission_result.hpp
+1 .M N... 100644 100644 100644 26a21a33c559788a1b2f124d1074d58245fe49e7 26a21a33c559788a1b2f124d1074d58245fe49e7 Agent-Kernel/include/agent_kernel/runtime_integration/runtime_execution_authority.hpp
+1 .M N... 100644 100644 100644 9313b0aff2e7bfa90cbe1ed967e67d0bffd3dd9c 9313b0aff2e7bfa90cbe1ed967e67d0bffd3dd9c Agent-Kernel/include/agent_kernel/runtime_integration/runtime_public_api_adapter.hpp
+1 .M N... 100644 100644 100644 388794fd7c473c27e85294db8cf1fc2bfc7fc339 388794fd7c473c27e85294db8cf1fc2bfc7fc339 Agent-Kernel/src/CMakeLists.txt
+1 .M N... 100644 100644 100644 def3fff4008364909052cca3cf9d395d40b56e40 def3fff4008364909052cca3cf9d395d40b56e40 Agent-Kernel/src/runtime_integration/CMakeLists.txt
+1 .M N... 100644 100644 100644 ed5536e8d917641c5285541d6187b33316c1498a ed5536e8d917641c5285541d6187b33316c1498a Agent-Kernel/src/runtime_integration/runtime_public_api_adapter.cpp
+1 .M N... 100644 100644 100644 bd19f553c1f606db5f1d468a72093add53ff3b6b bd19f553c1f606db5f1d468a72093add53ff3b6b Agent-Kernel/tests/CMakeLists.txt
+1 .M N... 100644 100644 100644 57c6d82e7c9f1ccb9912cb9e6135ff3eccf97336 57c6d82e7c9f1ccb9912cb9e6135ff3eccf97336 runtime_host/CMakeLists.txt
+1 .M N... 100644 100644 100644 135a2dd94e673e2e3e1bfab2da2d0d82a85893c4 135a2dd94e673e2e3e1bfab2da2d0d82a85893c4 runtime_host/README.md
+1 .M N... 100644 100644 100644 f0a234fea3efe249ad2e0b9457d631f45e40bc7b f0a234fea3efe249ad2e0b9457d631f45e40bc7b runtime_host/kernel_host.cpp
+1 .M N... 100644 100644 100644 5bbb4186ecdb4aa9d50f5a6082f778ed61c5303c 5bbb4186ecdb4aa9d50f5a6082f778ed61c5303c scripts/cap130102_graph_parking.py
+1 .M N... 100644 100644 100644 b256a722d92facc521462c0354e75e30e5ef79c9 b256a722d92facc521462c0354e75e30e5ef79c9 scripts/carla_cap07b03_align.py
+1 .M N... 100644 100644 100644 b3808258c03e701896b9149a2ab72806a9b69b1b b3808258c03e701896b9149a2ab72806a9b69b1b scripts/carla_cap07b04_entry.py
+1 .M N... 100644 100644 100644 a98f2af794e547b51ccf0e9b824266066f2adf04 a98f2af794e547b51ccf0e9b824266066f2adf04 scripts/carla_cap07b05_refine.py
+1 .M N... 100644 100644 100644 da35c7d9af7edb6fad268da9245eba994864de20 da35c7d9af7edb6fad268da9245eba994864de20 scripts/carla_cap07b06_final_verify.py
+1 .M N... 100644 100644 100644 deeb9570d674c90ec5061fb27e489deebd491b15 deeb9570d674c90ec5061fb27e489deebd491b15 scripts/carla_cap08c01_session_parking.py
+1 .M N... 100644 100644 100644 e914ecdbe92028ab111db2259502c47b63889707 e914ecdbe92028ab111db2259502c47b63889707 scripts/carla_cap08c02_live_parking.py
+1 .M N... 100644 100644 100644 8edd3c016ae2294f5c309d27119f53975033d63f 8edd3c016ae2294f5c309d27119f53975033d63f scripts/carla_vln_navigate.py
+1 .M N... 100644 100644 100644 7879c2c08eb788acb1829aff5355c4992194f62f 7879c2c08eb788acb1829aff5355c4992194f62f src/vln/carla/alignment_control.py
+1 .M N... 100644 100644 100644 2ad26dd974782ea76b921ed64025ad033c766f0a 2ad26dd974782ea76b921ed64025ad033c766f0a src/vln/carla/alignment_lateral.py
+1 .M N... 100644 100644 100644 6efcbea58208e0bf3b1279aa824800211f9217a2 6efcbea58208e0bf3b1279aa824800211f9217a2 src/vln/carla/alignment_route.py
+1 .M N... 100644 100644 100644 bfe4f0d307c635d5a922494357cd23ec564134b9 bfe4f0d307c635d5a922494357cd23ec564134b9 src/vln/carla/entry_control.py
+1 .M N... 100644 100644 100644 25b5888c31ebd0708a8c24c2812e97ab5db235d0 25b5888c31ebd0708a8c24c2812e97ab5db235d0 src/vln/carla/entry_maneuvers.py
+1 .M N... 100644 100644 100644 b3af3e149090d920bebb38ea6e85ffc562ee4d77 b3af3e149090d920bebb38ea6e85ffc562ee4d77 src/vln/carla/entry_reachability.py
+1 .M N... 100644 100644 100644 641782ff24e03a76affed8b425cee6dad5e795c7 641782ff24e03a76affed8b425cee6dad5e795c7 src/vln/carla/entry_route.py
+1 .M N... 100644 100644 100644 a3bfb5fb7d96ac0d35e32bbe1e4cdc5e2b450046 a3bfb5fb7d96ac0d35e32bbe1e4cdc5e2b450046 src/vln/carla/entry_scene.py
+1 .M N... 100644 100644 100644 ccea7ba41e38e309bdaf73a18aa73f913e610345 ccea7ba41e38e309bdaf73a18aa73f913e610345 src/vln/carla/joint_staging_feasibility.py
+1 .M N... 100644 100644 100644 fd04416849aa1c5d006aa5f19369c016b0342805 fd04416849aa1c5d006aa5f19369c016b0342805 src/vln/carla/reposition_maneuvers.py
+1 .M N... 100644 100644 100644 58b5b5d3014711070b9f59a6056293432f36a210 58b5b5d3014711070b9f59a6056293432f36a210 src/vln/carla/scene_adaptive_planning.py
+1 .M N... 100644 100644 100644 70ede86ab29a64a884c96ea407217b9774df17e3 70ede86ab29a64a884c96ea407217b9774df17e3 src/vln/carla/scene_entry_maneuvers.py
+1 .M N... 100644 100644 100644 a13fca2e2d4bd2865b9ec405ee67b074eccde0e1 a13fca2e2d4bd2865b9ec405ee67b074eccde0e1 src/vln/ipc/envelope.py
+1 .M N... 100644 100644 100644 fe6f10560fda5f56d1bd3bcf04ee1686700be1a0 fe6f10560fda5f56d1bd3bcf04ee1686700be1a0 src/vln/parking/alignment.py
+1 .M N... 100644 100644 100644 8399c67dc5bab4ccb158222a4ed1547d2a4d0ee6 8399c67dc5bab4ccb158222a4ed1547d2a4d0ee6 src/vln/parking/entry_recovery.py
+1 .M N... 100644 100644 100644 c064062808292d6f2d5e436d9e4c99128014367e c064062808292d6f2d5e436d9e4c99128014367e src/vln/parking/entry_restaging.py
+1 .M N... 100644 100644 100644 89ae847b2d334d4628885d7eb995744cc411462e 89ae847b2d334d4628885d7eb995744cc411462e src/vln/parking/restage_lifecycle.py
+1 .M N... 100644 100644 100644 3ebfb49719e2312435be63d79cc7ea66f280cc9b 3ebfb49719e2312435be63d79cc7ea66f280cc9b src/vln/skills/__init__.py
+1 .M N... 100644 100644 100644 aca0ac00593145d5db2245519c9d002a848585dc aca0ac00593145d5db2245519c9d002a848585dc src/vln/skills/composer.py
+1 .M N... 100644 100644 100644 49f5b1cf5841be2c08744025c932345a90a9b2dd 49f5b1cf5841be2c08744025c932345a90a9b2dd src/vln/skills/contract.py
+1 .M N... 100644 100644 100644 851d57412322b6beaf52efafaa21d4ef5541039e 851d57412322b6beaf52efafaa21d4ef5541039e src/vln/skills/lifecycle_evidence.py
+1 .M N... 100644 100644 100644 e7e0c1f52b2c0c961182137638d14d2eddf4f5ac e7e0c1f52b2c0c961182137638d14d2eddf4f5ac src/vln/skills/planner_graph_adapter.py
+1 .M N... 100644 100644 100644 2ad94c6a857c29519d9a7bb0aa0345ea8c2ae1de 2ad94c6a857c29519d9a7bb0aa0345ea8c2ae1de src/vln/skills/planning.py
+1 .M N... 100644 100644 100644 286a92742e3188b29575768be07859b0a738ec66 286a92742e3188b29575768be07859b0a738ec66 src/vln/skills/production_dispatch.py
+1 .M N... 100644 100644 100644 39d46ed078ecf2b9b25b9259b449d7f53c295802 39d46ed078ecf2b9b25b9259b449d7f53c295802 src/vln/skills/production_requirement_execution.py
+1 .M N... 100644 100644 100644 53c12ee5c239f46446831109e178b6f9bab9f7a6 53c12ee5c239f46446831109e178b6f9bab9f7a6 src/vln/skills/production_stages.py
+1 .M N... 100644 100644 100644 37e11e0bc24ab09e6d2ab6e55d3338193ea04755 37e11e0bc24ab09e6d2ab6e55d3338193ea04755 src/vln/skills/session_runtime.py
+1 .M N... 100644 100644 100644 e196890f37269ca54135a8a64ce82b759d115d6e e196890f37269ca54135a8a64ce82b759d115d6e src/vln/skills/validator.py
+1 .M N... 100644 100644 100644 75eb4c80729b258f7f761f22ec14b3097a209292 75eb4c80729b258f7f761f22ec14b3097a209292 tests/integration/test_kernel_host.py
+1 .M N... 100644 100644 100644 96bd548f8194991a7b4b40a321fc4652e68e88d0 96bd548f8194991a7b4b40a321fc4652e68e88d0 tests/vln/test_ab02_02_05_alignment_reachability.py
+1 .M N... 100644 100644 100644 b69a9346a1711656a943868197f2980cef1b421d b69a9346a1711656a943868197f2980cef1b421d tests/vln/test_alignment_route_control.py
+1 .M N... 100644 100644 100644 4f21754d2241f33525899bd2b7a20dce4cd0b74a 4f21754d2241f33525899bd2b7a20dce4cd0b74a tests/vln/test_approach_feasibility.py
+1 .M N... 100644 100644 100644 a3a894be65ea6ed31f0e275702e465b1f1f474a4 a3a894be65ea6ed31f0e275702e465b1f1f474a4 tests/vln/test_cap15_03_03_parameter_instantiation.py
+1 .M N... 100644 100644 100644 1362a9600d0a5e1de3a865329bcd2fac7dcc0b96 1362a9600d0a5e1de3a865329bcd2fac7dcc0b96 tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py
+1 .M N... 100644 100644 100644 60ad90c30383b5ee1afbcaf7c1582ca0afa7b237 60ad90c30383b5ee1afbcaf7c1582ca0afa7b237 tests/vln/test_cap16_02_03_02a02_steering_telemetry.py
+1 .M N... 100644 100644 100644 ffd2d5b0666b45f451c5bc7d70d8db56a3c64b55 ffd2d5b0666b45f451c5bc7d70d8db56a3c64b55 tests/vln/test_cap16_02_03_02a03b_steering_experiment_integration.py
+1 .M N... 100644 100644 100644 634d4ff3e8cb269eaa7188aa5a9f9c23c11483d5 634d4ff3e8cb269eaa7188aa5a9f9c23c11483d5 tests/vln/test_cap16_03_06_01_telemetry_fail_closed.py
+1 .M N... 100644 100644 100644 65f3b2f3050fb7ee3cb9765b8e88544cb7f3a515 65f3b2f3050fb7ee3cb9765b8e88544cb7f3a515 tests/vln/test_cap18_01c04_01_entry_recovery.py
+1 .M N... 100644 100644 100644 5de4d39b21722808282afa93775007c30f268080 5de4d39b21722808282afa93775007c30f268080 tests/vln/test_cap18_01c04_02a_evidence_freshness.py
+1 .M N... 100644 100644 100644 6eaa3cf31c60496269b7bee22e933123dcc2858a 6eaa3cf31c60496269b7bee22e933123dcc2858a tests/vln/test_cap18_01c_02_approach_reference.py
+1 .M N... 100644 100644 100644 1d898efd40330b0d0902691805b2c544e3230430 1d898efd40330b0d0902691805b2c544e3230430 tests/vln/test_cap18_02_03_descriptor_and_endpoint.py
+1 .M N... 100644 100644 100644 df1d7e3440d786d32c61849051bc6d99a540ebaa df1d7e3440d786d32c61849051bc6d99a540ebaa tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py
+1 .M N... 100644 100644 100644 b1c19bfec843eff04a5c3bebf5cb3869b40a7488 b1c19bfec843eff04a5c3bebf5cb3869b40a7488 tests/vln/test_cap18_03_08_06_02_alignment_lateral.py
+1 .M N... 100644 100644 100644 7a1be2a8ca34d3a4434537f12091dae57d161d80 7a1be2a8ca34d3a4434537f12091dae57d161d80 tests/vln/test_cap18_03_08_08_alignment_recovery.py
+1 .M N... 100644 100644 100644 3f36258dd845ea79ad09a0e6254f6183450a7d56 3f36258dd845ea79ad09a0e6254f6183450a7d56 tests/vln/test_cap18_03_08_20_wp2_production_integration.py
+1 .M N... 100644 100644 100644 89ea5b6e0fe433e4335a3638f3737441bd261f65 89ea5b6e0fe433e4335a3638f3737441bd261f65 tests/vln/test_cap18_03_08_22_entry_aware_staging.py
+? -files --others --exclude-standard
+? Agent-Kernel/include/agent_kernel/authorization/
+? Agent-Kernel/src/authorization/
+? Agent-Kernel/tests/authorization/
+? CAP-18.03-08-31_GLM_Independent_Review.md
+? CAP-18.03-08-32_GLM_Independent_Review.md
+? CAP-18.03-08-34_GLM_PreExecution_Review.md
+? CAP-18.03-08-36_GLM_Handoff_Readiness_Review.md
+? CAP-18.03-08-38_GLM_Independent_Review.md
+? CAP-18.03-08-39-D2_GLM_Independent_Audit.md
+? CAP-18.03-08-40A_GLM_Independent_Audit.md
+? CAP-18.03-08-42_IMPLEMENTATION_REPORT.md
+? artifacts/
+? cap15_03_03_fix_git_state.txt
+? cap15_03_04_02_01_git_state.txt
+? cap15_03_04_03_live_graph_execution_status.txt
+? cap15_06_03_01_carla_python_runtime_check.txt
+? cap15_06_03_01_carla_runtime_resolution_check.txt
+? cap15_06_03_02_stage_a_r2_result_summary.txt
+? cap15_06_03_02_stage_a_r2_stdout.txt
+? cap15_carla_live_state_check.txt
+? cap15_execution_chain_snapshot.txt
+? cap16_02_03_02a02_audit.txt
+? cap18_03_08_17_source_snapshot.txt
+? cap18_03_08_17_state_check.txt
+? cap18_03_08_26_alignment_terminal_diff.txt
+? cap18_03_08_38_git_diff.txt
+? cap25_alignment_restaging_sources.txt
+? cap25_run01_real_evidence_batch1.txt
+? cap25_run01_real_evidence_batch1.zip
+? cap_learn_02_05_runtime_state_snapshot.txt
+? cap_sim_loop_10_wp1_r1_state_check.txt
+? configs/ab03_07_baseline_run04.json
+? configs/ab03_07_baseline_run04_r2.json
+? configs/ab03_07_w4_bay11.json
+? configs/ab03_08_03a_start03_heading_r1.json
+? configs/ab03_08_03a_w7_ahead_nominal.json
+? configs/ab03_08_03a_w7_ahead_nominal_r1.json
+? configs/cap16_02_03_02a03a_steering_experiment.json
+? configs/cap16_03_06_03_02a_three_step_steering_experiment.json
+? configs/cap180307_entry_steering_experiment.json
+? configs/cap180307_steering_experiment.json
+? configs/cap18_03_08_07_w7_bay03_yaw120.json
+? configs/cap_learn_02_02_acquisition.json
+? configs/cap_learn_02_02_acquisition_declared.json
+? configs/cap_learn_02_02_acquisition_declared_start2.json
+? configs/cap_learn_02_02_smoke.json
+? configs/cap_learn_02_02_w7_bay03_yaw100.json
+? docs/CAP-15-AUTO-SKILL-DEMO-01A-UNSEEN-SCENE-BOOTSTRAP.md
+? docs/M1-VLN-AVP-CAP-13-01-02-REVIEW.md
+? docs/evidence/CAP-SIM-LOOP-07-GLM-READONLY-ROOT-CAUSE-REPORT.md
+? docs/evidence/CAP-SIM-LOOP-08-RCA-GLM-REPORT.md
+? docs/evidence/CAP-SIM-LOOP-09-RCA-GLM-REPORT.md
+? docs/evidence/ab-01/
+? docs/evidence/ab-02-02-02a/
+? docs/evidence/ab-02-02-03/
+? docs/evidence/ab-02-02-04/
+? docs/evidence/ab-02-02-05/
+? docs/evidence/ab-02-02-06/
+? docs/evidence/ab-02-02-08/
+? docs/evidence/ab-02-02-09/
+? docs/evidence/ab-02-02-10-02/
+? docs/evidence/ab-02-02-10-03/
+? docs/evidence/ab-02/
+? docs/evidence/ab-03-01-01/
+? docs/evidence/ab-03-01-02/
+? docs/evidence/ab-03-02-01/
+? docs/evidence/ab-03-02-02/
+? docs/evidence/ab-03-02-03/
+? docs/evidence/ab-03-02-04/
+? docs/evidence/ab-03-02-05/
+? docs/evidence/ab-03-03-02/
+? docs/evidence/ab-03-03-03-01/
+? docs/evidence/ab-03-03-04/
+? docs/evidence/ab-03-03-05/
+? docs/evidence/c2-01/
+? docs/evidence/cap-08a-01/
+? docs/evidence/cap-08b-01-attempt1-arg-validation/
+? docs/evidence/cap-08b-01-attempt2-stopped-before-model/
+? docs/evidence/cap-08b-01-attempt3-stale-floor/
+? docs/evidence/cap-08b-01-attempt4-real-model-arbitration-bug/
+? docs/evidence/cap-08b-01/
+? docs/evidence/cap-08b-02/
+? docs/evidence/cap-08c-01-attempt1-keyerror/
+? docs/evidence/cap-08c-01-attempt2-session-mismatch/
+? docs/evidence/cap-08c-01-preflight/
+? docs/evidence/cap-08c-01/
+? docs/evidence/cap-12-03-07-02/
+? docs/evidence/cap-12-03-07-03-03-01/
+? docs/evidence/cap-12-03-07-03-03-02/
+? docs/evidence/cap-12-03-07-03-03-03a/
+? docs/evidence/cap-12-03-07-03-03-03b/
+? docs/evidence/cap-12-03-07-03-03-03c/03b-merged-run-01/
+? docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/
+? docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/
+? docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/
+? docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/
+? docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/
+? docs/evidence/cap-12-03-07-03-03-03c/required_region_capture_r1/
+? docs/evidence/cap-12-03-07-03-03-03c/required_region_inventory/
+? docs/evidence/cap-12-03-07-03-03-03c/required_region_merged_r1/
+? docs/evidence/cap-12-demo-01/
+? docs/evidence/cap-12-demo-02/
+? docs/evidence/cap-13-01-01/
+? docs/evidence/cap-13-01-02/
+? docs/evidence/cap-14-01/
+? docs/evidence/cap-15-02-01/
+? docs/evidence/cap-15-02-02/
+? docs/evidence/cap-15-02-03/
+? docs/evidence/cap-15-02-04-01/
+? docs/evidence/cap-15-02-04-02b/
+? docs/evidence/cap-15-03-04-03/
+? docs/evidence/cap-15-03-04-04/
+? docs/evidence/cap-15-04-02/
+? docs/evidence/cap-15-04-03/
+? docs/evidence/cap-15-05-02/
+? docs/evidence/cap-15-05-03/
+? docs/evidence/cap-15-05-05-02/
+? docs/evidence/cap-15-05-06-01b/
+? docs/evidence/cap-15-06-03-02/
+? docs/evidence/cap-15-06-03-04/
+? docs/evidence/cap-15-06-03-05/
+? docs/evidence/cap-15-06-03-06/
+? docs/evidence/cap-15-06-03-07/
+? docs/evidence/cap-15-07-01/
+? docs/evidence/cap-15-07-02a/
+? docs/evidence/cap-15-07-02b/
+? docs/evidence/cap-15-07-03-01/
+? docs/evidence/cap-15-auto-skill-demo-01a/
+? docs/evidence/cap-15-auto-skill-demo-01b/
+? docs/evidence/cap-15-demo-01-03/
+? docs/evidence/cap-16-01-01/
+? docs/evidence/cap-16-01-02a/
+? docs/evidence/cap-16-01-03-01/
+? docs/evidence/cap-16-01-03-02/
+? docs/evidence/cap-16-01-03-03a/
+? docs/evidence/cap-16-01-03-03b/
+? docs/evidence/cap-16-01-04/
+? docs/evidence/cap-16-01-05/
+? docs/evidence/cap-16-02-01/
+? docs/evidence/cap-16-02-03-01/
+? docs/evidence/cap-16-03-06-02-real-ego/
+? docs/evidence/cap-16-03-06-02-real/
+? docs/evidence/cap-17-01-01/
+? docs/evidence/cap-17-02-01/
+? docs/evidence/cap-17-02-02/
+? docs/evidence/cap-17-02-03-01/
+? docs/evidence/cap-17-02-03-02a/
+? docs/evidence/cap-17-02-03-02b/
+? docs/evidence/cap-17-02-03-02c/
+? docs/evidence/cap-17-02-03-02e/
+? docs/evidence/cap-17-02-03-02f/
+? docs/evidence/cap-17-02-03-03a/
+? docs/evidence/cap-18-03-08-01/
+? docs/evidence/cap-18-03-08-02/
+? docs/evidence/cap-18-03-08-03/
+? docs/evidence/cap-18-03-08-04/
+? docs/evidence/cap-sim-closed-loop-08-20261217-152454/
+? docs/evidence/cap-sim-closed-loop-08b-20261217-160903/
+? docs/evidence/cap-sim-closed-loop-09-20261218-013417/
+? docs/evidence/cap-sim-closed-loop-20261217-202042/
+? docs/evidence/cap-sim-closed-loop-20261217-202856/
+? docs/evidence/cap-sim-closed-loop-20261217-203805/
+? docs/evidence/cap-sim-closed-loop-20261217-204746/
+? docs/evidence/cap-sim-closed-loop-20261217-210355/
+? docs/evidence/cap-sim-closed-loop-20261217-211943/
+? docs/evidence/cap-sim-debug-approach-20261217-210206/
+? docs/evidence/cap-sim-debug-approach-20261217-210311/
+? docs/evidence/cap-sim-debug-approach-20261217-210336/
+? docs/evidence/cap07a/
+? docs/evidence/cap07b-01-w4-4096/
+? docs/evidence/cap07b-01-w6/
+? docs/evidence/cap07b-01/
+? docs/evidence/carla-01a/
+? docs/evidence/carla-01b/
+? docs/evidence/carla-01c/
+? docs/evidence/carla-01d/
+? docs/evidence/carla-01e/
+? docs/evidence/carla-02-regression-01b-nominal/
+? docs/evidence/carla-02-regression-01b-obstacle/
+? docs/evidence/carla-02-run2/
+? docs/evidence/carla-02-run3/
+? docs/evidence/carla-02-run4/
+? docs/evidence/carla-02-run5/
+? docs/evidence/carla-02-run6/
+? docs/evidence/carla-02-safety-auth-fail/
+? docs/evidence/carla-02-safety-intent-reject/
+? docs/evidence/carla-02/
+? docs/evidence/carla-03a-regression-01b-nominal/
+? docs/evidence/carla-03a-regression-01b-obstacle/
+? docs/evidence/carla-03a-run2/
+? docs/evidence/carla-03a-run3/
+? docs/evidence/carla-03a/
+? docs/evidence/carla-03b-regression-01b-nominal/
+? docs/evidence/carla-03b-regression-01b-obstacle/
+? docs/evidence/carla-03b-routeA-w4-goal/
+? docs/evidence/carla-03b-routeB-w6-w9-run2/
+? docs/evidence/carla-03b-routeB-w6-w9/
+? docs/evidence/carla-03b-routeC-w4-w9/
+? docs/evidence/carla-03b-routeC-w8-goal-run2/
+? docs/evidence/carla-03b-routeC-w8-goal-run3/
+? docs/evidence/carla-03b-routeC-w8-goal-run4/
+? docs/evidence/carla-03b-routeC-w8-goal-run5/
+? docs/evidence/carla-03b-routeC-w8-goal/
+? docs/evidence/carla-03b/
+? docs/evidence/carla-04a02-direct/
+? docs/evidence/carla-04a02-goalA-final/
+? docs/evidence/carla-04a02-goalA-final2/
+? docs/evidence/carla-04a02-goalA-negative-red/
+? docs/evidence/carla-04a02-goalA-negative2/
+? docs/evidence/carla-04a02-goalA-run2/
+? docs/evidence/carla-04a02-goalA-run3/
+? docs/evidence/carla-04a02-goalA-run4/
+? docs/evidence/carla-04a02-goalA/
+? docs/evidence/carla-04a02-goalB-final/
+? docs/evidence/carla-04a02-goalB-final2/
+? docs/evidence/carla-04a02-goalB-run1/
+? docs/evidence/carla-04b-goalA-far-final/
+? docs/evidence/carla-04b-goalA-far-final2/
+? docs/evidence/carla-04b-goalA-far-final3/
+? docs/evidence/carla-04b-goalA-far-run1/
+? docs/evidence/carla-04b-goalA-far-run2/
+? docs/evidence/carla-04b-goalA-far-run3/
+? docs/evidence/carla-04b-goalA-far-run4/
+? docs/evidence/carla-04b-goalA-far-run5/
+? docs/evidence/carla-04b-goalB-far-final/
+? docs/evidence/carla-04b-goalB-far-final2/
+? docs/evidence/carla-04b-goalB-far-final3/
+? docs/evidence/carla-04b-goalB-far-final4/
+? docs/evidence/carla-04b-goalB-far/
+? docs/evidence/carla-04b-goalB-fork-direct/
+? docs/evidence/carla-04b-goalB-fork-final/
+? docs/evidence/carla-04b-goalB-fork-final2/
+? docs/evidence/carla-04b-goalB-fork/
+? docs/evidence/carla-04b-negative-wrong-target-final/
+? docs/evidence/carla-04b-negative-wrong-target-final2/
+? docs/evidence/carla-04b-negative-wrong-target/
+? docs/evidence/carla-04b-preflight/
+? docs/evidence/carla-04b-verification.json
+? docs/evidence/carla-04c-multipoint-run1/
+? docs/evidence/carla-04c-multipoint-run2/
+? docs/evidence/carla-04c-multipoint-run3/
+? docs/evidence/carla-04c-multipoint-run4/
+? docs/evidence/carla-04c-negative-identity/
+? docs/evidence/carla-04c-negative-j2-conflict/
+? docs/evidence/carla-04c-negative-unreachable-precheck.txt
+? docs/evidence/carla-04c-preflight/
+? docs/evidence/carla-04c-regression-goalB-fork/
+? docs/evidence/carla-04c-verification.json
+? docs/evidence/carla-04d-preflight/
+? docs/evidence/carla-04d-recovery-run1/
+? docs/evidence/carla-04d-recovery-run2/
+? docs/evidence/carla-04d-recovery-run3/
+? docs/evidence/carla-04d-recovery-run4/
+? docs/evidence/carla-04d-recovery-run5/
+? docs/evidence/carla-04d-recovery-run6/
+? docs/evidence/carla-04d-recovery-run7/
+? docs/evidence/carla-04d-recovery-run8/
+? docs/evidence/carla-04d-recovery-run9/
+? docs/evidence/carla-04d-verification.json
+? docs/evidence/carla-05a-preflight/
+? docs/evidence/carla-05a-recovery-east-run1/
+? docs/evidence/carla-05a-recovery-east-upstream-run1/
+? docs/evidence/carla-05a-recovery-north-control-run1/
+? docs/evidence/carla-05a-recovery-upstream-run1/
+? docs/evidence/carla-05a-recovery-upstream-run2/
+? docs/evidence/carla-05b-preflight/
+? docs/evidence/carla-05b-recovery-a-run1/
+? docs/evidence/carla-05b-recovery-a-run2/
+? docs/evidence/carla-05b-recovery-a-upstream-run1/
+? docs/evidence/carla-05b-recovery-a-upstream-run2/
+? docs/evidence/carla-05b-recovery-b-run1/
+? docs/evidence/carla-05b-recovery-c-run1/
+? docs/evidence/carla-05b-recovery-c-run2/
+? docs/evidence/carla-06-preflight/
+? docs/evidence/carla-07b/
+? docs/evidence/carla-07c/
+? docs/evidence/carla-07d/
+? docs/evidence/carla-demo-01-medium-preflight/
+? docs/evidence/carla-demo-01-preflight/
+? docs/evidence/carla-demo-01/
+? docs/evidence/carla-demo-02/
+? docs/evidence/carla-demo-03/
+? docs/evidence/carla-demo-04/
+? docs/evidence/carla-demo-04b/
+? docs/evidence/carla-demo-05a/
+? docs/evidence/carla-demo-05b/
+? docs/evidence/carla-demo-06a/
+? docs/evidence/carla-demo-07a/
+? docs/evidence/carla-demo-07b/
+? docs/evidence/carla-demo-08a/
+? docs/evidence/post-04-01-geo-01/
+? docs/evidence/post-04-01-real-02/
+? docs/evidence/vln-avp-cap-08c-02-demo-attempt1-binding-model-error/
+? docs/evidence/vln-avp-cap-08c-02-demo/
+? docs/evidence/vln-avp-cap-09a-03/
+? docs/evidence/vln-avp-cap-10a-01/
+? docs/evidence/vln-avp-cap-10b-01a/
+? docs/evidence/vln-avp-cap-10b-01b/
+? docs/evidence/vln-avp-cap-10b-01c/
+? docs/evidence/vln-avp-cap-10b-02/
+? docs/evidence/vln-avp-cap-11a-03/
+? docs/evidence/vln-avp-cap-11a-04/
+? docs/evidence/vln-avp-cap-11a-post-01a/
+? docs/evidence/vln-avp-cap-11a-post-02/
+? docs/evidence/vln-avp-cap-11a/
+? docs/evidence/vln-avp-cap-11b-01-real-01/
+? docs/evidence/vln-avp-cap-12-01-02/
+? docs/evidence/vln-avp-cap-12-01-03/
+? docs/evidence/vln-avp-cap-12-01-04b-real-01/
+? docs/evidence/vln-avp-cap-12-02-01/
+? docs/evidence/vln-avp-cap-12-02-02/
+? docs/evidence/vln-avp-cap-12-02-03/
+? docs/evidence/vln-avp-cap-12-03-01/
+? docs/evidence/vln-avp-cap-12-03-02-02/
+? docs/evidence/vln-avp-cap-12-03-02/
+? docs/evidence/vln-avp-cap-12-03-03-02/
+? docs/evidence/vln-avp-cap-12-03-03/
+? docs/evidence/vln-avp-cap-12-03-04-02-02/
+? docs/evidence/vln-avp-cap-12-03-04-02-03/
+? docs/evidence/vln-avp-cap-12-03-05-01/
+? docs/evidence/vln-avp-cap-12-03-05-02/
+? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/
+? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/
+? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/
+? docs/evidence/vln-avp-cap-12-03-05-04-01-real-03/
+? docs/evidence/vln-avp-cap-12-03-05-04-02/
+? docs/evidence/vln-avp-parking-compilation/
+? docs/evidence/vln-avp-post-04-01-real-01/
+? docs/evidence/vln-carla-cap-01/
+? docs/evidence/vln-carla-cap-02a/
+? docs/evidence/vln-carla-cap-02b/
+? docs/evidence/vln-carla-cap-02c/
+? docs/evidence/vln-carla-cap-03/
+? docs/evidence/vln-carla-cap-04/
+? docs/evidence/vln-carla-cap-05/
+? docs/evidence/vln-carla-cap-06/
+? docs/evidence/vln-carla-cap-07b-02-attempt1-missing-raw/
+? docs/evidence/vln-carla-cap-07b-02-attempt2-preexisting-actors/
+? docs/evidence/vln-carla-cap-07b-02/
+? docs/evidence/vln-carla-cap-07b-03-attempt1-understeer/
+? docs/evidence/vln-carla-cap-07b-03/
+? docs/evidence/vln-carla-cap-07b-04-attempt1-corridor/
+? docs/evidence/vln-carla-cap-07b-04-attempt2-arc-residual/
+? docs/evidence/vln-carla-cap-07b-04-attempt3-terminal-reverse/
+? docs/evidence/vln-carla-cap-07b-04-attempt4-terminal-verifier/
+? docs/evidence/vln-carla-cap-07b-04/
+? docs/evidence/vln-carla-cap-07b-05-attempt1-handoff-leftover/
+? docs/evidence/vln-carla-cap-07b-05-attempt2-phase-floor/
+? docs/evidence/vln-carla-cap-07b-05/
+? docs/evidence/vln-carla-cap-07b-06-attempt1-runner-nameerror/
+? docs/evidence/vln-carla-cap-07b-06/
+? docs/evidence/vln-carla-cap-08c-01-attempt1-missing-decision/
+? docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context/
+? docs/evidence/vln-carla-cap-08c-01/
+? docs/evidence/vln-carla-demo-09a/
+? docs/evidence/vln-carla-demo-10a/
+? docs/evidence/vln-carla-perf-03-r2/
+? docs/evidence/vln-carla-perf-03/
+? docs/evidence/vln-carla-perf-05/
+? docs/evidence/vln-carla-perf-06/
+? docs/evidence/vln-perf-01/
+? docs/evidence/vln-perf-02/
+? docs/learning/
+? group1_wp1_sources.txt
+? group2_reposition_cleanup_sources.txt
+? group3_runtime_host_sources.txt
+? group4_wp2_tests.txt
+? images/
+? runtime_host/agent_intent_version.hpp
+? runtime_host/tests/
+? scripts/cap18_03_08_29_run01_replay.py
+? scripts/cap18_03_08_39_d2_replay.py
+? src/vln/carla/deterministic_cache.py
+? src/vln/carla/evidence_budget.py
+? src/vln/carla/evidence_deadline.py
+? src/vln/carla/forward_staging_discovery.py
+? src/vln/carla/operator_abort.py
+? src/vln/carla/performance_instrumentation.py
+? src/vln/carla/reposition_safety.py
+? src/vln/carla/reverse_calibration.py
+? src/vln/carla/reverse_calibration_protocol.py
+? src/vln/carla/reverse_qualification.py
+? src/vln/carla/reverse_response_analysis.py
+? src/vln/carla/steering_calibration.py
+? src/vln/runtime_mode.py
+? src/vln/simulation_motion.py
+? src/vln/skills/entry_candidate_binding.py
+? tests/integration/test_cap13_01_02_kernel_session.py
+? tests/integration/test_cap15_demo01_02_kernel_motion_real_kernel.py
+? tests/integration/test_cap16_03_03_host_bridge_authorization.py
+? tests/integration/test_cap16_03_04_offline_e2e.py
+? tests/integration/test_cap16_03_05_driver_experiment_integration.py
+? tests/integration/test_cap16_03_06_03_02a_three_step_host.py
+? tests/integration/test_kernel_host_experimental_authorization.py
+? tests/vln/test_cap18_03_08_26_alignment_terminal.py
+? tests/vln/test_cap18_03_08_27_multiphase_restage.py
+? tests/vln/test_cap18_03_08_28_budget_admission.py
+? tests/vln/test_cap18_03_08_29_error_aware_staging.py
+? tests/vln/test_cap18_03_08_30_replanning_budget.py
+? tests/vln/test_cap18_03_08_31_restaging_dynamic_safety.py
+? tests/vln/test_cap18_03_08_32_dynamic_safety_sampling.py
+? tests/vln/test_cap18_03_08_35_restaging_entry_handoff.py
+? tests/vln/test_cap18_03_08_38_cap37_closure.py
+? tests/vln/test_cap18_03_08_39_d2_evidence_budget.py
+? tests/vln/test_cap18_03_08_40a_production_cache.py
+? tests/vln/test_cap18_03_08_40a_r1_authorization_boundary.py
+? tests/vln/test_cap18_03_08_40b_restaging_reobservation_sync.py
+? tests/vln/test_cap18_03_08_40c_execution_coupled_staging.py
+? tests/vln/test_cap18_03_08_40d_failure_semantics_integrity.py
+? tests/vln/test_cap18_03_08_42_steering_calibration.py
+? tests/vln/test_cap18_03_08_44_entry_planning.py
+? tests/vln/test_cap18_03_08_45_entry_tracking_integration.py
+? tests/vln/test_cap_sim_loop_08_recovery_priority.py
+? tests/vln/test_cap_sim_loop_09_forward_staging.py
+? tests/vln/test_cap_sim_loop_10_wp1_reverse_calibration.py
+? tests/vln/test_runtime_mode_decoupling.py
+? tests/vln/test_simulation_motion.py
+ .../agent/runtime/runtime_invocation_request.hpp   |    6 +-
+ .../agent/runtime/runtime_submission_result.hpp    |   22 +-
+ .../runtime_execution_authority.hpp                |   33 +
+ .../runtime_public_api_adapter.hpp                 |   23 +
+ Agent-Kernel/src/CMakeLists.txt                    |    2 +
+ .../src/runtime_integration/CMakeLists.txt         |    1 +
+ .../runtime_public_api_adapter.cpp                 |   99 +-
+ Agent-Kernel/tests/CMakeLists.txt                  |    1 +
+ runtime_host/CMakeLists.txt                        |   51 +
+ runtime_host/README.md                             |   43 +-
+ runtime_host/kernel_host.cpp                       |  405 +-
+ scripts/cap130102_graph_parking.py                 | 1172 ++-
+ scripts/carla_cap07b03_align.py                    | 8785 ++++++++++++++------
+ scripts/carla_cap07b04_entry.py                    |  650 +-
+ scripts/carla_cap07b05_refine.py                   |   37 +-
+ scripts/carla_cap07b06_final_verify.py             |  234 +-
+ scripts/carla_cap08c01_session_parking.py          |   58 +-
+ scripts/carla_cap08c02_live_parking.py             |  676 +-
+ scripts/carla_vln_navigate.py                      |  176 +-
+ src/vln/carla/alignment_control.py                 |    4 +
+ src/vln/carla/alignment_lateral.py                 |   35 +-
+ src/vln/carla/alignment_route.py                   |  978 ++-
+ src/vln/carla/entry_control.py                     |   34 +-
+ src/vln/carla/entry_maneuvers.py                   | 1772 +++-
+ src/vln/carla/entry_reachability.py                |  286 +-
+ src/vln/carla/entry_route.py                       |   95 +-
+ src/vln/carla/entry_scene.py                       |   53 +
+ src/vln/carla/joint_staging_feasibility.py         | 2375 +++++-
+ src/vln/carla/reposition_maneuvers.py              |  269 +-
+ src/vln/carla/scene_adaptive_planning.py           |   16 +
+ src/vln/carla/scene_entry_maneuvers.py             |   55 +-
+ src/vln/ipc/envelope.py                            |    5 +-
+ src/vln/parking/alignment.py                       |  106 +-
+ src/vln/parking/entry_recovery.py                  |  362 +-
+ src/vln/parking/entry_restaging.py                 |    7 +
+ src/vln/parking/restage_lifecycle.py               |  456 +-
+ src/vln/skills/__init__.py                         |    6 +
+ src/vln/skills/composer.py                         |   70 +
+ src/vln/skills/contract.py                         |   34 +-
+ src/vln/skills/lifecycle_evidence.py               |   24 +
+ src/vln/skills/planner_graph_adapter.py            |   24 +-
+ src/vln/skills/planning.py                         |   15 +
+ src/vln/skills/production_dispatch.py              |   15 +
+ src/vln/skills/production_requirement_execution.py |   21 +-
+ src/vln/skills/production_stages.py                |   62 +
+ src/vln/skills/session_runtime.py                  |   23 +-
+ src/vln/skills/validator.py                        |  245 +
+ tests/integration/test_kernel_host.py              |   25 +-
+ .../vln/test_ab02_02_05_alignment_reachability.py  |    4 +-
+ tests/vln/test_alignment_route_control.py          |   97 +-
+ tests/vln/test_approach_feasibility.py             |    4 +-
+ .../test_cap15_03_03_parameter_instantiation.py    |    1 +
+ ...03_04_02_02_production_requirement_execution.py |    1 +
+ .../test_cap16_02_03_02a02_steering_telemetry.py   |   16 +
+ ...02_03_02a03b_steering_experiment_integration.py |    3 +
+ .../test_cap16_03_06_01_telemetry_fail_closed.py   |    2 +
+ tests/vln/test_cap18_01c04_01_entry_recovery.py    |   11 +-
+ .../vln/test_cap18_01c04_02a_evidence_freshness.py |    8 +-
+ tests/vln/test_cap18_01c_02_approach_reference.py  |   33 +-
+ .../test_cap18_02_03_descriptor_and_endpoint.py    |   71 +-
+ .../test_cap18_03_08_06_01_restage_lifecycle.py    |  105 +-
+ .../test_cap18_03_08_06_02_alignment_lateral.py    |   35 +-
+ .../vln/test_cap18_03_08_08_alignment_recovery.py  |   54 +-
+ ...st_cap18_03_08_20_wp2_production_integration.py |   14 +-
+ .../vln/test_cap18_03_08_22_entry_aware_staging.py |    3 +-
+ 65 files changed, 17381 insertions(+), 3027 deletions(-)
+
+========== 2. WP1-R1 FILES ==========
+--- src/vln/carla/reverse_qualification.py
+  文件：src/vln/carla/reverse_qualification.py
+  大小：38925     	块：80         IO 块大小：4096   普通文件
+设备：811h/2065d	Inode：553721333   硬链接：1
+权限：(0664/-rw-rw-r--)  Uid: ( 1000/ gaosong)   Gid: ( 1000/ gaosong)
+访问时间：2026-12-18 13:04:10.361043619 +0800
+修改时间：2026-12-18 13:04:10.362043646 +0800
+变更时间：2026-12-18 13:04:10.390044405 +0800
+创建时间：2026-12-18 13:04:10.361043619 +0800
+--- src/vln/carla/reverse_calibration.py
+  文件：src/vln/carla/reverse_calibration.py
+  大小：53758     	块：112        IO 块大小：4096   普通文件
+设备：811h/2065d	Inode：553721338   硬链接：1
+权限：(0664/-rw-rw-r--)  Uid: ( 1000/ gaosong)   Gid: ( 1000/ gaosong)
+访问时间：2026-12-18 13:03:12.531424727 +0800
+修改时间：2026-12-18 13:03:12.531424727 +0800
+变更时间：2026-12-18 13:03:12.555425421 +0800
+创建时间：2026-12-18 13:03:12.531424727 +0800
+--- src/vln/carla/reverse_response_analysis.py
+  文件：src/vln/carla/reverse_response_analysis.py
+  大小：22842     	块：48         IO 块大小：4096   普通文件
+设备：811h/2065d	Inode：553721341   硬链接：1
+权限：(0664/-rw-rw-r--)  Uid: ( 1000/ gaosong)   Gid: ( 1000/ gaosong)
+访问时间：2026-12-18 13:05:01.973403374 +0800
+修改时间：2026-12-18 13:05:01.974403400 +0800
+变更时间：2026-12-18 13:05:01.990403810 +0800
+创建时间：2026-12-18 13:05:01.973403374 +0800
+--- tests/vln/test_cap_sim_loop_10_wp1_reverse_calibration.py
+  文件：tests/vln/test_cap_sim_loop_10_wp1_reverse_calibration.py
+  大小：52022     	块：104        IO 块大小：4096   普通文件
+设备：811h/2065d	Inode：553721343   硬链接：1
+权限：(0664/-rw-rw-r--)  Uid: ( 1000/ gaosong)   Gid: ( 1000/ gaosong)
+访问时间：2026-12-18 13:04:54.978223478 +0800
+修改时间：2026-12-18 13:04:54.978223478 +0800
+变更时间：2026-12-18 13:04:54.999224020 +0800
+创建时间：2026-12-18 13:04:54.978223478 +0800
+
+========== 3. KERNEL PROTECTION CHECK ==========
+main
+dcd1341d768cacd50af640fb47ab627dbf3e1f5e
+# branch.oid dcd1341d768cacd50af640fb47ab627dbf3e1f5e
+# branch.head main
+# branch.upstream origin/main
+# branch.ab +0 -0
+
+========== 4. SERVICES ==========
+  16636    1504 S     4-21:12:33 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1797149600890-5kzx1i.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-8057-60f111552d60e690.sh 2>/dev/null || true; } && eval 'cd /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux && nohup ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000 > /tmp/carla_cap1608_restart.log 2>&1 & echo "CARLA_PID=$!"' < /dev/null && pwd -P >| /tmp/qoder-08df-cwd
+  16637   16636 S     4-21:12:33 /bin/sh ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+  16644   16637 Rl    4-21:12:33 /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux/CarlaUnreal/Binaries/Linux/CarlaUnreal-Linux-Shipping CarlaUnreal -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+  17259    1504 S     4-21:12:27 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1797149600890-5kzx1i.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-8057-60f111552d60e690.sh 2>/dev/null || true; } && eval 'cd /home/gaosong/workspace/taichu_server && MODEL_PATH=/home/gaosong/workspace/models/ZDTaichu5.0-9B MODEL_NAME=ZDTaichu5.0-9B HOST=0.0.0.0 PORT=8100 DEVICE_MAP=hybrid DTYPE=bfloat16 MAX_NEW_TOKENS=1024 MAX_INPUT_TOKENS=32768 ENABLE_THINKING=1 API_KEY= PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1 nohup /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python server.py >> server.log 2>&1 & echo $! > /home/gaosong/workspace/taichu_server/server.pid; echo "TAICHU_PID=$(cat /home/gaosong/workspace/taichu_server/server.pid)"' < /dev/null && pwd -P >| /tmp/qoder-3913-cwd
+  17261   17259 Sl    4-21:12:27 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python server.py
+
+========== 5. LISTENING PORTS ==========
+LISTEN 0      2048         0.0.0.0:8100       0.0.0.0:*    users:(("python",pid=17261,fd=135))         
+LISTEN 0      4096         0.0.0.0:2000       0.0.0.0:*    users:(("CarlaUnreal-Lin",pid=16644,fd=183))
+LISTEN 0      10           0.0.0.0:20000      0.0.0.0:*                                                
+
+========== 6. WP1 / CAP ARTIFACTS ==========
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/tests/vln/test_cap_sim_loop_10_wp1_reverse_calibration.py
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/tests/vln/__pycache__/test_cap_sim_loop_10_wp1_reverse_calibration.cpython-313-pytest-8.3.4.pyc
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/CAP-SIM-LOOP-09-RCA-GLM-REPORT.md
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/src/vln/carla/reverse_calibration.py
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/src/vln/carla/reverse_qualification.py
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/src/vln/carla/__pycache__/reverse_calibration_protocol.cpython-313.pyc
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/src/vln/carla/__pycache__/reverse_calibration.cpython-313.pyc
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/src/vln/carla/__pycache__/reverse_qualification.cpython-313.pyc
+/home/gaosong/workspace/Agentic_Program/VLN-AVP/src/vln/carla/reverse_calibration_protocol.py
+
+========== 7. KERNEL KEY FILE MTIMES ==========
+2026-10-12 10:46:16.9244883050 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/docs/architecture/AK0014-Session-Specification.md
+2026-10-12 10:46:16.9304884230 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/include/agent_kernel/planner/planner_session.hpp
+2026-10-12 10:46:16.9314884420 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/include/agent_kernel/session.hpp
+2026-10-12 10:46:16.9314884420 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/include/agent_kernel/session/session_builder.hpp
+2026-10-12 10:46:16.9314884420 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/include/agent_kernel/session/session_configuration.hpp
+2026-10-12 10:46:16.9374885590 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/src/planner/planner_session.cpp
+2026-10-12 10:46:16.9384885790 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/src/session_builder.cpp
+2026-10-12 10:46:16.9384885790 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/src/session.cpp
+2026-10-12 10:46:16.9464887350 /home/gaosong/workspace/Agentic_Program/Agent-Kernel/tests/planner/planner_session_test.cpp

@@ -23,6 +23,8 @@ import hmac
 import json
 import math
 import os
+import secrets
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
@@ -40,6 +42,8 @@ __all__ = [
     "verify_experimental_request",
     "load_authorization_config_from_env",
     "optional_authorization_config_from_env",
+    "resolve_local_authorization_config",
+    "authorization_config_environment",
 ]
 
 AUTHORIZATION_ALGORITHM = "HMAC-SHA256"
@@ -504,3 +508,48 @@ def load_authorization_config_from_env(
             "authorization key must be at least 32 bytes"
         )
     return key_bytes, key_id
+
+
+_PROCESS_AUTHORIZATION_LOCK = threading.Lock()
+_PROCESS_AUTHORIZATION_CONFIG: Optional[tuple[bytes, str]] = None
+
+
+def resolve_local_authorization_config(
+    env: Optional[Mapping[str, str]] = None,
+) -> tuple[bytes, str]:
+    """Return the deployment signer configuration without requiring operator env.
+
+    When both environment variables are present the strict loader validates
+    and uses them unchanged.  When neither is set, one random 32-byte key is
+    created for this process and reused by every Host/Bridge created from it;
+    callers pass the same pair to the Kernel Host child environment via
+    :func:`authorization_config_environment`.  Partial or malformed
+    configuration still fails closed.
+    """
+
+    global _PROCESS_AUTHORIZATION_CONFIG
+    key, key_id = load_authorization_config_from_env(env)
+    if key is not None and key_id is not None:
+        return key, key_id
+    with _PROCESS_AUTHORIZATION_LOCK:
+        if _PROCESS_AUTHORIZATION_CONFIG is None:
+            _PROCESS_AUTHORIZATION_CONFIG = (
+                secrets.token_bytes(32),
+                f"vln-local-{secrets.token_hex(12)}",
+            )
+        return _PROCESS_AUTHORIZATION_CONFIG
+
+
+def authorization_config_environment(
+    key: bytes, key_id: str
+) -> dict[str, str]:
+    """Serialize a resolved signer pair for the Kernel Host child environment."""
+
+    if type(key) is not bytes or len(key) < 32:
+        raise AuthorizationConfigError("authorization key must be >= 32 bytes")
+    if not _is_non_blank(key_id) or len(key_id) > 128:
+        raise AuthorizationConfigError("authorization key_id is invalid")
+    return {
+        "VLN_KERNEL_AUTHORIZATION_KEY": "hex:" + key.hex(),
+        "VLN_KERNEL_AUTHORIZATION_KEY_ID": key_id,
+    }

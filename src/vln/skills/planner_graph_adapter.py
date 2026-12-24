@@ -923,7 +923,11 @@ class PlannerGraphResult:
             raise ValueError("unexpected planner graph schema version")
         if self.status not in PlannerGraphStatus.ALL:
             raise ValueError(f"unknown planner graph status {self.status!r}")
-        if self.execution_profile not in ("offline", "production"):
+        if self.execution_profile not in (
+            "offline",
+            "production",
+            "simulation_development",
+        ):
             raise ValueError(
                 f"unknown execution profile {self.execution_profile!r}"
             )
@@ -1419,19 +1423,31 @@ def compose_planner_graph(
     ):
         raise TypeError("validation_registry must be a SkillRegistry or None")
     validation_registry = validation_registry or registry
-    if execution_profile not in ("auto", "offline", "production"):
+    if execution_profile not in (
+        "auto",
+        "offline",
+        "production",
+        "simulation_development",
+    ):
         raise ValueError(
-            "execution_profile must be 'auto', 'offline' or 'production'"
+            "execution_profile must be 'auto', 'offline', 'production' or "
+            "'simulation_development'"
         )
     profile = (
         ("production" if _registry_is_live(registry) else "offline")
         if execution_profile == "auto"
         else execution_profile
     )
-    production = profile == "production"
+    production = profile in ("production", "simulation_development")
+    simulation_development = profile == "simulation_development"
     replay = _is_replay(adapter_result)
     provenance = _base_provenance(adapter_result, registry)
     provenance["execution_profile"] = profile
+    if simulation_development:
+        provenance["runtime_mode"] = "simulation_development"
+        provenance["simulation_development"] = True
+        provenance["simulation_motion"] = True
+        provenance["production_evidence_allowed"] = False
     provenance["planner_source"] = "REPLAY" if replay else "PLANNER_RESULT"
     if replay:
         provenance["replay_source_path"] = (

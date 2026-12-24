@@ -58,7 +58,7 @@ from vln.carla.entry_clearance import (
     ENTRY_CLEARANCE_CLEAR,
     ENTRY_CLEARANCE_STATUSES,
 )
-from vln.carla.parking_entities import bay_entity
+from vln.carla.parking_entities import bay_entity, polygon_intersection_area
 from vln.carla.runtime_scene_state import (
     STATE_CLEAR_AT_TESTED_QUERY,
     STATE_OCCUPIED,
@@ -726,9 +726,24 @@ def _merge_occupancy(
     runtime_status: str,
     runtime_conflict: bool,
     visual_status: Optional[str],
+    dynamic_status: Optional[str] = None,
 ) -> str:
     if runtime_conflict or visual_status == OCCUPANCY_CONFLICT:
         return OCCUPANCY_CONFLICT
+    if dynamic_status == OCCUPANCY_OCCUPIED:
+        if (
+            visual_status == OCCUPANCY_VACANT
+            or runtime_status == STATE_CLEAR_AT_TESTED_QUERY
+        ):
+            return OCCUPANCY_CONFLICT
+        return OCCUPANCY_OCCUPIED
+    if dynamic_status == OCCUPANCY_UNKNOWN:
+        if (
+            visual_status == OCCUPANCY_OCCUPIED
+            or runtime_status == STATE_OCCUPIED
+        ):
+            return OCCUPANCY_OCCUPIED
+        return OCCUPANCY_UNKNOWN
     if visual_status == OCCUPANCY_VACANT and runtime_status == STATE_OCCUPIED:
         return OCCUPANCY_CONFLICT
     if visual_status == OCCUPANCY_OCCUPIED or runtime_status == STATE_OCCUPIED:
@@ -742,6 +757,277 @@ def _merge_occupancy(
     return OCCUPANCY_UNKNOWN
 
 
+def _dynamic_evidence_summary(constraint: Any) -> Optional[dict]:
+    if constraint is None:
+        return None
+    return {
+        "provided": True,
+        "schema": "vln.carla.dynamic_obstacle_constraint.v1",
+        "source": (
+            "scene_input.dynamic_actor_identity+"
+            "dynamic_actor_to_cell_attribution"
+        ),
+        "trusted": bool(getattr(constraint, "trusted", False)),
+        "evidence_status": getattr(constraint, "evidence_status", None),
+        "evidence_digest": getattr(constraint, "evidence_digest", None),
+        "probe_valid": getattr(constraint, "probe_valid", None),
+        "frame_provenance_status": getattr(
+            constraint, "frame_provenance_status", None
+        ),
+        "evidence_frame_before": getattr(
+            constraint, "evidence_frame_before", None
+        ),
+        "evidence_frame_after": getattr(
+            constraint, "evidence_frame_after", None
+        ),
+        "capture_frame_before": getattr(
+            constraint, "capture_frame_before", None
+        ),
+        "capture_frame_after": getattr(constraint, "capture_frame_after", None),
+        "captured_at_utc": getattr(constraint, "captured_at_utc", None),
+        "checked_actor_ids": [
+            actor.actor_id for actor in getattr(constraint, "actors", ())
+        ],
+        "unresolved_actor_ids": list(
+            getattr(constraint, "unresolved_actor_ids", ())
+        ),
+        "evidence_reasons": list(getattr(constraint, "evidence_reasons", ())),
+    }
+
+
+def _aabb_overlaps_polygon(aabb: Mapping[str, Any], polygon) -> bool:
+    x_span = aabb.get("x_span_m")
+    y_span = aabb.get("y_span_m")
+    if not (
+        isinstance(x_span, (list, tuple))
+        and len(x_span) >= 2
+        and isinstance(y_span, (list, tuple))
+        and len(y_span) >= 2
+    ):
+        return False
+    xs = [float(point[0]) for point in polygon]
+    ys = [float(point[1]) for point in polygon]
+    return bool(
+        float(x_span[0]) < max(xs)
+        and float(x_span[1]) > min(xs)
+        and float(y_span[0]) < max(ys)
+        and float(y_span[1]) > min(ys)
+    )
+
+
+def _dynamic_target_view(
+    constraint: Any,
+    *,
+    identity_status: str,
+    bay_id: Optional[str],
+    slot_node_id: Optional[str],
+    candidate_polygon: Sequence[Sequence[float]],
+) -> tuple[Optional[str], dict]:
+    """Assess actor-footprint overlap with the registered target bay polygon."""
+
+    if constraint is None:
+        return None, {
+            "status": "NOT_PROVIDED",
+            "reason": "no dynamic obstacle evidence supplied",
+            "checked_actor_ids": [],
+            "matched_actor_ids": [],
+            "unresolved_actor_ids": [],
+            "aabb_only_overlap_actor_ids": [],
+            "actor_checks": [],
+            "min_clearance_m": None,
+            "evidence_ids": [],
+            "reasons": [],
+            "non_claim": (
+                "dynamic actor footprint geometry only; AABB overlap is "
+                "never an occupancy proof"
+            ),
+        }
+    summary = _dynamic_evidence_summary(constraint) or {}
+    if identity_status != IDENTITY_CONFIRMED_PRODUCTION:
+        return None, {
+            "status": "NOT_EVALUATED",
+            "reason": "production identity is not confirmed",
+            "checked_actor_ids": [],
+            "matched_actor_ids": [],
+            "unresolved_actor_ids": summary.get("unresolved_actor_ids", []),
+            "aabb_only_overlap_actor_ids": [],
+            "actor_checks": [],
+            "min_clearance_m": None,
+            "evidence_ids": [],
+            "reasons": [],
+            "evidence_digest": summary.get("evidence_digest"),
+            "frame_provenance_status": summary.get(
+                "frame_provenance_status"
+            ),
+            "evidence_status": summary.get("evidence_status"),
+            "target_bay_polygon_source": None,
+            "non_claim": (
+                "dynamic actor footprint geometry only; AABB overlap is "
+                "never an occupancy proof"
+            ),
+        }
+
+    base_view = {
+        "source": summary.get("source"),
+        "evidence_status": summary.get("evidence_status"),
+        "evidence_digest": summary.get("evidence_digest"),
+        "probe_valid": summary.get("probe_valid"),
+        "frame_provenance_status": summary.get("frame_provenance_status"),
+        "evidence_frame_before": summary.get("evidence_frame_before"),
+        "evidence_frame_after": summary.get("evidence_frame_after"),
+        "capture_frame_before": summary.get("capture_frame_before"),
+        "capture_frame_after": summary.get("capture_frame_after"),
+        "captured_at_utc": summary.get("captured_at_utc"),
+        "checked_actor_ids": list(summary.get("checked_actor_ids", ())),
+        "unresolved_actor_ids": list(
+            summary.get("unresolved_actor_ids", ())
+        ),
+        "non_claim": (
+            "dynamic actor footprint geometry only; AABB overlap is never "
+            "an occupancy proof"
+        ),
+    }
+    if not summary.get("trusted") or summary.get("unresolved_actor_ids"):
+        reasons = list(summary.get("evidence_reasons") or ())
+        if summary.get("unresolved_actor_ids"):
+            reasons.append("dynamic_actor_geometry_unresolved")
+        if summary.get("trusted") is not True:
+            reasons.append("dynamic_target_evidence_untrusted")
+        return OCCUPANCY_UNKNOWN, {
+            **base_view,
+            "status": OCCUPANCY_UNKNOWN,
+            "reason": "dynamic evidence not verified",
+            "matched_actor_ids": [],
+            "aabb_only_overlap_actor_ids": [],
+            "actor_checks": [],
+            "min_clearance_m": None,
+            "evidence_ids": [],
+            "reasons": list(dict.fromkeys(reasons)),
+            "target_bay_polygon_source": None,
+        }
+
+    polygon: Optional[tuple[tuple[float, float], ...]] = None
+    polygon_source = None
+    if bay_id is not None and slot_node_id is not None:
+        try:
+            entity = bay_entity(bay_id)
+        except KeyError:
+            entity = None
+        if entity is not None and entity.slot_node_id == slot_node_id:
+            polygon = tuple(
+                (float(point[0]), float(point[1]))
+                for point in entity.polygon
+            )
+            polygon_source = f"vln.carla.parking_entities.bay_entity:{bay_id}"
+    if polygon is None and len(candidate_polygon) >= 3:
+        polygon = tuple(
+            (float(point[0]), float(point[1]))
+            for point in candidate_polygon
+        )
+        polygon_source = "candidate_polygon"
+    if polygon is None:
+        return OCCUPANCY_UNKNOWN, {
+            **base_view,
+            "status": OCCUPANCY_UNKNOWN,
+            "reason": "target bay polygon unavailable",
+            "matched_actor_ids": [],
+            "aabb_only_overlap_actor_ids": [],
+            "actor_checks": [],
+            "min_clearance_m": None,
+            "evidence_ids": [],
+            "reasons": ["dynamic_target_bay_geometry_unavailable"],
+            "target_bay_polygon_source": None,
+        }
+
+    from vln.carla.dynamic_obstacle_constraint import polygon_polygon_clearance
+
+    checks: list[dict] = []
+    matched: list[str] = []
+    aabb_only: list[str] = []
+    min_clearance: Optional[float] = None
+    for actor in getattr(constraint, "actors", ()):
+        footprint = tuple(
+            (float(point[0]), float(point[1]))
+            for point in actor.footprint_xy_m
+        )
+        clearance = float(polygon_polygon_clearance(footprint, polygon))
+        overlap_area = float(polygon_intersection_area(footprint, polygon))
+        footprint_overlap = clearance <= 1e-9 or overlap_area > 1e-9
+        aabb_overlap = _aabb_overlaps_polygon(
+            actor.world_aabb_m, polygon
+        )
+        if footprint_overlap:
+            matched.append(actor.actor_id)
+        elif aabb_overlap:
+            aabb_only.append(actor.actor_id)
+        if min_clearance is None or clearance < min_clearance:
+            min_clearance = clearance
+        checks.append(
+            {
+                "actor_id": actor.actor_id,
+                "geometry_ref": actor.geometry_ref,
+                "role_name": actor.role_name,
+                "type_id": actor.type_id,
+                "frame": actor.frame,
+                "footprint_overlap": bool(footprint_overlap),
+                "clearance_m": round(clearance, 6),
+                "intersection_area_m2": round(overlap_area, 6),
+                "aabb_overlap": bool(aabb_overlap),
+                "aabb_only_overlap": bool(aabb_overlap and not footprint_overlap),
+            }
+        )
+    digest = summary.get("evidence_digest")
+    evidence_ids = sorted(
+        {
+            *(f"actor:{actor_id}" for actor_id in base_view["checked_actor_ids"]),
+            *(
+                [f"probe_evidence:{digest}"]
+                if isinstance(digest, str) and digest
+                else []
+            ),
+        }
+    )
+    if matched:
+        reasons = [
+            f"dynamic_actor_footprint_overlaps_target_bay:actor:{actor_id}"
+            for actor_id in matched
+        ]
+        return OCCUPANCY_OCCUPIED, {
+            **base_view,
+            "status": OCCUPANCY_OCCUPIED,
+            "reason": "non-ego actor footprint overlaps the target bay",
+            "matched_actor_ids": matched,
+            "aabb_only_overlap_actor_ids": aabb_only,
+            "actor_checks": checks,
+            "min_clearance_m": (
+                None if min_clearance is None else round(min_clearance, 6)
+            ),
+            "evidence_ids": evidence_ids,
+            "reasons": reasons,
+            "target_bay_polygon_source": polygon_source,
+            "target_bay_polygon": [
+                [round(x, 6), round(y, 6)] for x, y in polygon
+            ],
+        }
+    return None, {
+        **base_view,
+        "status": "CLEAR",
+        "reason": "no non-ego actor footprint overlaps the target bay",
+        "matched_actor_ids": [],
+        "aabb_only_overlap_actor_ids": aabb_only,
+        "actor_checks": checks,
+        "min_clearance_m": (
+            None if min_clearance is None else round(min_clearance, 6)
+        ),
+        "evidence_ids": evidence_ids,
+        "reasons": [],
+        "target_bay_polygon_source": polygon_source,
+        "target_bay_polygon": [
+            [round(x, 6), round(y, 6)] for x, y in polygon
+        ],
+    }
+
+
 def _occupancy_for_candidate(
     candidate: CandidateConstraint,
     runtime: Optional[RuntimeSceneState],
@@ -753,6 +1039,7 @@ def _occupancy_for_candidate(
     identity_observations: Sequence[TargetIdentityObservation],
     current_frame: Optional[int],
     min_views: int,
+    dynamic_obstacle_constraint: Any = None,
 ) -> tuple[str, dict]:
     association = _runtime_association(runtime, candidate.constraint_candidate_key)
     envelope_status = (
@@ -880,13 +1167,24 @@ def _occupancy_for_candidate(
                 "assessment": assessment.to_summary(),
             }
 
-    status = _merge_occupancy(runtime_status, runtime_conflict, visual_status)
+    dynamic_status, dynamic_view = _dynamic_target_view(
+        dynamic_obstacle_constraint,
+        identity_status=identity_status,
+        bay_id=bay_id,
+        slot_node_id=slot_node_id,
+        candidate_polygon=candidate.polygon_xy_m,
+    )
+    status = _merge_occupancy(
+        runtime_status, runtime_conflict, visual_status, dynamic_status
+    )
     return status, {
         "runtime": runtime_view,
         "visual": visual_view,
+        "dynamic": dynamic_view,
         "merge_rule": (
-            "CONFLICT > OCCUPIED > visual VACANT > CLEAR_AT_TESTED_QUERY > "
-            "OUTSIDE > UNKNOWN; CLEAR is never promoted to VACANT"
+            "CONFLICT > dynamic OCCUPIED > OCCUPIED > visual VACANT > "
+            "CLEAR_AT_TESTED_QUERY > OUTSIDE > UNKNOWN; dynamic UNKNOWN "
+            "blocks VACANT; CLEAR is never promoted to VACANT"
         ),
     }
 
@@ -1046,6 +1344,7 @@ def ground_targets(
     identity_observations: Sequence[TargetIdentityObservation] = (),
     current_frame: Optional[int] = None,
     min_views: int = 2,
+    dynamic_obstacle_constraint: Any = None,
     task_path: Optional[str] = None,
     constraints_path: Optional[str] = None,
     runtime_path: Optional[str] = None,
@@ -1060,6 +1359,16 @@ def ground_targets(
         runtime_state, RuntimeSceneState
     ):
         raise TypeError("runtime_state must be a RuntimeSceneState or None")
+    if dynamic_obstacle_constraint is not None:
+        from vln.carla.dynamic_obstacle_constraint import (
+            DynamicObstacleConstraint,
+        )
+
+        if not isinstance(dynamic_obstacle_constraint, DynamicObstacleConstraint):
+            raise TypeError(
+                "dynamic_obstacle_constraint must be a "
+                "DynamicObstacleConstraint or None"
+            )
     if type(min_views) is not int or min_views < 2:
         raise ValueError("min_views must be an int >= 2")
     if current_frame is not None and (
@@ -1101,6 +1410,7 @@ def ground_targets(
                 task_path,
                 constraints_path,
                 runtime_path,
+                dynamic_obstacle_constraint=dynamic_obstacle_constraint,
             ),
             limitations=_limitations(),
             created_at_utc=_utc_now(),
@@ -1133,6 +1443,7 @@ def ground_targets(
             identity_observations=identity_observations,
             current_frame=current_frame,
             min_views=min_views,
+            dynamic_obstacle_constraint=dynamic_obstacle_constraint,
         )
         association = _runtime_association(
             runtime_state, candidate.constraint_candidate_key
@@ -1157,6 +1468,18 @@ def ground_targets(
             blocks.append(f"CONSTRAINT_{qualification}")
         if occupancy_status != OCCUPANCY_VACANT:
             blocks.append(f"OCCUPANCY_{occupancy_status}")
+        dynamic_view = occupancy_view.get("dynamic") or {}
+        if dynamic_view.get("status") == OCCUPANCY_OCCUPIED:
+            matched = ",".join(
+                str(item)
+                for item in dynamic_view.get("matched_actor_ids") or ()
+            )
+            blocks.append(
+                "DYNAMIC_ACTOR_OCCUPIES_TARGET"
+                + (f":{matched}" if matched else "")
+            )
+        elif dynamic_view.get("status") == OCCUPANCY_UNKNOWN:
+            blocks.append("DYNAMIC_TARGET_OCCUPANCY_UNKNOWN")
         target_qualified = not blocks
         records.append(
             GroundedTargetCandidate(
@@ -1371,6 +1694,7 @@ def ground_targets(
             task_path,
             constraints_path,
             runtime_path,
+            dynamic_obstacle_constraint=dynamic_obstacle_constraint,
         ),
         limitations=_limitations(),
         created_at_utc=_utc_now(),
@@ -1405,6 +1729,8 @@ def _provenance(
     task_path: Optional[str],
     constraints_path: Optional[str],
     runtime_path: Optional[str],
+    *,
+    dynamic_obstacle_constraint: Any = None,
 ) -> dict:
     return {
         "grounder": "vln.carla.automatic_target_grounding.ground_targets",
@@ -1423,6 +1749,9 @@ def _provenance(
             [item.to_metadata() for item in mappings]
         ),
         "visual_evidence_count": len(evidence),
+        "dynamic_obstacle_evidence": _dynamic_evidence_summary(
+            dynamic_obstacle_constraint
+        ),
         "read_only": True,
         "identity_inferred_from_geometry": False,
         "occupancy_inferred_by_model": False,

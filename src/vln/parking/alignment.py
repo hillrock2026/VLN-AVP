@@ -58,6 +58,8 @@ __all__ = [
     "AlignmentBudget",
     "measure_stability",
     "measure_alignment",
+    "terminal_tolerance_violations",
+    "measurement_terminal_violations",
     "verify_alignment",
     "authorize_alignment",
     "alignment_refusal_authorization",
@@ -594,6 +596,56 @@ class AlignmentMeasurement:
             "inside_allowed_region": self.inside_allowed_region,
             "stability": self.stability.to_metadata(),
         }
+
+
+def terminal_tolerance_violations(
+    target: AlignmentTarget,
+    *,
+    longitudinal_error_m: float,
+    lateral_error_m: float,
+    heading_error_deg: float,
+) -> tuple[str, ...]:
+    """Return the production terminal-tolerance violations of one pose."""
+
+    if not isinstance(target, AlignmentTarget):
+        raise TypeError("target must be an AlignmentTarget")
+    tol = target.tolerances
+    eps = 1e-9
+    reasons: list[str] = []
+    if abs(longitudinal_error_m) > tol.longitudinal_m + eps:
+        reasons.append(
+            "terminal_longitudinal_out_of_tolerance:"
+            f"{longitudinal_error_m:.4f}>{tol.longitudinal_m}"
+        )
+    if abs(lateral_error_m) > tol.lateral_m + eps:
+        reasons.append(
+            "terminal_lateral_out_of_tolerance:"
+            f"{lateral_error_m:.4f}>{tol.lateral_m}"
+        )
+    if abs(heading_error_deg) > tol.heading_deg + eps:
+        reasons.append(
+            "terminal_heading_out_of_tolerance:"
+            f"{heading_error_deg:.4f}>{tol.heading_deg}"
+        )
+    return tuple(reasons)
+
+
+def measurement_terminal_violations(
+    target: AlignmentTarget,
+    measurement: AlignmentMeasurement,
+) -> tuple[str, ...]:
+    """Return terminal-tolerance violations of a measured pose."""
+
+    if not isinstance(target, AlignmentTarget):
+        raise TypeError("target must be an AlignmentTarget")
+    if not isinstance(measurement, AlignmentMeasurement):
+        raise TypeError("measurement must be an AlignmentMeasurement")
+    return terminal_tolerance_violations(
+        target,
+        longitudinal_error_m=measurement.longitudinal_error_m,
+        lateral_error_m=measurement.lateral_error_m,
+        heading_error_deg=measurement.heading_error_deg,
+    )
 
 
 def measure_alignment(
@@ -1436,13 +1488,46 @@ def alignment_refusal_authorization(
 def alignment_authorization_from_metadata(
     metadata: Mapping[str, object],
 ) -> AlignmentAuthorization:
-    """Validate an on-disk Alignment authorization before reuse."""
+    """Validate an on-disk Alignment authorization before reuse.
+
+    Missing required fields, wrong schema/types or inconsistent target
+    identity are refused; lifecycle state (decision/revoked/expiry/identity)
+    is checked by :meth:`AlignmentAuthorization.is_active` at the execution
+    boundary.
+    """
 
     if not isinstance(metadata, Mapping):
         raise ValueError("alignment authorization must be a JSON object")
     schema = metadata.get("schema")
-    if schema not in (None, "vln.parking.alignment_authorization.v1"):
+    if schema != "vln.parking.alignment_authorization.v1":
         raise ValueError(f"unexpected alignment authorization schema {schema!r}")
+    required = (
+        "authorization_id",
+        "task_id",
+        "target_id",
+        "bay_id",
+        "slot_node_id",
+        "approach_node_id",
+        "entry_authorization_id",
+        "entry_observation_image_hashes",
+        "decision",
+        "created_at",
+        "expires_at",
+        "consumed_at",
+        "revoked",
+        "budget",
+        "target_definition",
+    )
+    missing = [name for name in required if name not in metadata]
+    if missing:
+        raise ValueError(
+            "alignment authorization is missing fields: "
+            + ",".join(missing)
+        )
+    if type(metadata.get("revoked")) is not bool:
+        raise ValueError("alignment authorization revoked must be a bool")
+    if metadata.get("stage_scope") not in (None, "ALIGNMENT"):
+        raise ValueError("alignment authorization has a non-ALIGNMENT scope")
     budget = metadata.get("budget")
     if not isinstance(budget, Mapping):
         raise ValueError("alignment authorization has no budget object")
@@ -1452,6 +1537,23 @@ def alignment_authorization_from_metadata(
     target_definition = metadata.get("target_definition")
     if not isinstance(target_definition, Mapping):
         raise ValueError("alignment authorization has no target_definition")
+    for key in (
+        "task_id",
+        "target_id",
+        "bay_id",
+        "slot_node_id",
+        "approach_node_id",
+    ):
+        definition_value = target_definition.get(key)
+        if definition_value is None:
+            raise ValueError(
+                f"alignment authorization target_definition is missing {key}"
+            )
+        if definition_value != metadata.get(key):
+            raise ValueError(
+                "alignment authorization target_definition "
+                f"{key} does not match authorization identity"
+            )
     return AlignmentAuthorization(
         authorization_id=metadata.get("authorization_id"),
         task_id=metadata.get("task_id"),

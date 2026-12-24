@@ -33,6 +33,7 @@ import json
 import math
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
 from vln.carla.live_bay_geometry import convert_live_boundaries

@@ -27,7 +27,7 @@ from typing import Any, Mapping, Optional
 
 from vln.carla.authorization import (
     AuthorizationConfigError,
-    load_authorization_config_from_env,
+    resolve_local_authorization_config,
 )
 from vln.carla.steering_experiment import (
     ExperimentError,
@@ -152,17 +152,11 @@ def select_experiment_host(
             f"EXPERIMENT_HOST_NOT_EXECUTABLE: {host}"
         )
     try:
-        key, key_id = load_authorization_config_from_env(env)
+        key, key_id = resolve_local_authorization_config(env)
     except AuthorizationConfigError as error:
         raise ExperimentIntegrationError(
             f"EXPERIMENT_AUTHORIZATION_CONFIG_INVALID: {error}"
         ) from error
-    if key is None or key_id is None:
-        raise ExperimentIntegrationError(
-            "EXPERIMENT_AUTHORIZATION_CONFIG_REQUIRED: "
-            "VLN_KERNEL_AUTHORIZATION_KEY and "
-            "VLN_KERNEL_AUTHORIZATION_KEY_ID must both be set"
-        )
     if not _probe_signer_binary(host):
         raise ExperimentIntegrationError(
             f"EXPERIMENT_HOST_NOT_SIGNER_CAPABLE: {host} does not carry the "

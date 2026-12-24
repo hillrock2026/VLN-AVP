@@ -89,9 +89,11 @@ __all__ = [
     "RepositionManeuver",
     "RepositionPhase",
     "RepositionPlan",
+    "TurnRadiusSupport",
     "build_reposition_maneuvers",
     "build_reposition_phases",
     "derive_reposition_maneuvers",
+    "derive_forward_only_reposition_maneuvers",
     "plan_reposition",
     "sample_maneuver",
     "staging_pose_preference",
@@ -196,6 +198,175 @@ def _finite(value: object, name: str) -> float:
     return number
 
 
+def _single_arc_primitives(
+    start: Pose2D,
+    goal: Pose2D,
+    radius_m: float,
+    motion_turn: str,
+) -> Optional[tuple[Primitive, ...]]:
+    delta = wrap_angle(goal.yaw_rad - start.yaw_rad)
+    if motion_turn == "L" and delta <= 1e-6:
+        return None
+    if motion_turn == "R" and delta >= -1e-6:
+        return None
+    try:
+        arc = arc_primitive(start, float(radius_m), delta)
+    except ValueError:
+        return None
+    if math.hypot(arc.end.x - goal.x, arc.end.y - goal.y) > 1e-4:
+        return None
+    if abs(wrap_angle(arc.end.yaw_rad - goal.yaw_rad)) > 1e-4:
+        return None
+    return (arc,)
+
+
+class _DubinsPrimitives:
+    def __init__(self, primitives: Sequence[Primitive]) -> None:
+        self.primitives = tuple(primitives)
+
+
+def _safe_dubins_candidate(
+    start: Pose2D,
+    target: Pose2D,
+    radius_m: float,
+    word: str,
+    *,
+    allow_single_arc: bool = False,
+    **kwargs: Any,
+) -> Any:
+    if allow_single_arc and word in ("LSL", "RSR"):
+        single = _single_arc_primitives(
+            start,
+            target,
+            radius_m,
+            "L" if word == "LSL" else "R",
+        )
+        if single is not None:
+            return _DubinsPrimitives(single)
+    try:
+        return dubins_candidate(
+            start, target, radius_m, word, **kwargs
+        )
+    except ValueError:
+        # Dubins endpoints that produce a zero-length arc are degenerate for
+        # this primitive representation; the other words/radii still apply.
+        return None
+
+
+@dataclass(frozen=True)
+class TurnRadiusSupport:
+    """Discrete supported turning radii per direction and motion-space turn.
+
+    Radii are in metres.  ``L``/``R`` are motion-space path turns
+    (``delta_psi_rad`` positive/negative), which is the frame the primitive
+    generators and ``dubins_candidate`` use.  For reverse primitives the
+    vehicle yaw changes by the same ``delta_psi_rad`` but the signed
+    longitudinal displacement is negative, so a motion-space left turn maps to
+    negative vehicle-frame curvature (RIGHT steering command) and vice versa.
+    """
+
+    forward_motion_left_m: tuple[float, ...] = ()
+    forward_motion_right_m: tuple[float, ...] = ()
+    reverse_motion_left_m: tuple[float, ...] = ()
+    reverse_motion_right_m: tuple[float, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in (
+            "forward_motion_left_m",
+            "forward_motion_right_m",
+            "reverse_motion_left_m",
+            "reverse_motion_right_m",
+        ):
+            cleaned: list[float] = []
+            for value in getattr(self, name):
+                number = _finite(value, name)
+                if number <= 0.0:
+                    raise ValueError(f"{name} radii must be positive")
+                if not any(
+                    abs(number - existing) <= 1e-9 * max(1.0, abs(existing))
+                    for existing in cleaned
+                ):
+                    cleaned.append(number)
+            object.__setattr__(self, name, tuple(cleaned))
+
+    @classmethod
+    def symmetric(cls, radii_m: Sequence[float]) -> "TurnRadiusSupport":
+        radii = tuple(float(value) for value in radii_m)
+        return cls(radii, radii, radii, radii)
+
+    def radii(self, direction: str, motion_turn: str) -> tuple[float, ...]:
+        if motion_turn not in ("L", "R"):
+            raise ValueError(f"unknown motion turn {motion_turn!r}")
+        if direction == DIRECTION_FORWARD:
+            return (
+                self.forward_motion_left_m
+                if motion_turn == "L"
+                else self.forward_motion_right_m
+            )
+        if direction == DIRECTION_REVERSE:
+            return (
+                self.reverse_motion_left_m
+                if motion_turn == "L"
+                else self.reverse_motion_right_m
+            )
+        raise ValueError(f"unknown direction {direction!r}")
+
+    def ordered_radii(self, direction: str) -> tuple[float, ...]:
+        ordered: list[float] = []
+        for motion_turn in ("L", "R"):
+            for radius in self.radii(direction, motion_turn):
+                if not _radius_in(ordered, radius):
+                    ordered.append(radius)
+        return tuple(ordered)
+
+    def common_radii(self, direction: str) -> tuple[float, ...]:
+        right = self.radii(direction, "R")
+        return tuple(
+            radius
+            for radius in self.radii(direction, "L")
+            if _radius_in(right, radius)
+        )
+
+    def has_radius(
+        self, direction: str, motion_turn: str, radius: float
+    ) -> bool:
+        return _radius_in(self.radii(direction, motion_turn), radius)
+
+
+def _radius_in(radii: Sequence[float], radius: float) -> bool:
+    number = float(radius)
+    return any(
+        abs(number - existing) <= 1e-9 * max(1.0, abs(existing))
+        for existing in radii
+    )
+
+
+def _word_radius_allowed(
+    support: TurnRadiusSupport,
+    direction: str,
+    word: str,
+    radius: float,
+) -> bool:
+    letters = {character for character in word if character in ("L", "R")}
+    if not letters:
+        return False
+    if letters == {"L"}:
+        return support.has_radius(direction, "L", radius)
+    if letters == {"R"}:
+        return support.has_radius(direction, "R", radius)
+    return support.has_radius(
+        direction, "L", radius
+    ) and support.has_radius(direction, "R", radius)
+
+
+def _support_from_factors(
+    factors: Sequence[float], rmin: float
+) -> TurnRadiusSupport:
+    return TurnRadiusSupport.symmetric(
+        tuple(float(factor) * rmin for factor in factors)
+    )
+
+
 def _pose3(value: Any, name: str) -> tuple[float, float, float]:
     if not isinstance(value, (tuple, list)) or len(value) != 3:
         raise ValueError(f"{name} must be an (x, y, yaw_rad) triple")
@@ -269,6 +440,8 @@ def _reverse_dubins_primitives(
     goal_pose: Pose2D,
     radius_m: float,
     word: str,
+    *,
+    allow_single_arc: bool = False,
 ) -> Optional[tuple[Primitive, ...]]:
     """Dubins primitives whose motion is driven in reverse.
 
@@ -279,7 +452,13 @@ def _reverse_dubins_primitives(
 
     start_rev = Pose2D(start_pose.x, start_pose.y, wrap_angle(start_pose.yaw_rad + math.pi))
     goal_rev = Pose2D(goal_pose.x, goal_pose.y, wrap_angle(goal_pose.yaw_rad + math.pi))
-    candidate = dubins_candidate(start_rev, goal_rev, radius_m, word)
+    candidate = _safe_dubins_candidate(
+        start_rev,
+        goal_rev,
+        radius_m,
+        word,
+        allow_single_arc=allow_single_arc,
+    )
     if candidate is None:
         return None
     return tuple(candidate.primitives)
@@ -448,6 +627,7 @@ class RepositionCandidate:
     total_budget_m: float
     remaining_budget_m: float
     telemetry: Mapping[str, Any] = field(default_factory=dict)
+    dynamic_obstacle_check: Optional[Mapping[str, Any]] = None
 
     def to_metadata(self) -> dict:
         return {
@@ -466,6 +646,11 @@ class RepositionCandidate:
             "total_budget_m": round(self.total_budget_m, 4),
             "remaining_budget_m": round(self.remaining_budget_m, 4),
             "telemetry": dict(self.telemetry),
+            "dynamic_obstacle_check": (
+                None
+                if self.dynamic_obstacle_check is None
+                else dict(self.dynamic_obstacle_check)
+            ),
         }
 
 
@@ -750,6 +935,7 @@ def derive_reposition_maneuvers(
     max_path_length_m: Optional[float] = None,
     max_candidates: int = 640,
     include_reeds_shepp: bool = True,
+    turn_support: Optional[TurnRadiusSupport] = None,
 ) -> tuple[RepositionManeuver, ...]:
     """Derive genuinely different topologies between two measured poses."""
 
@@ -775,6 +961,20 @@ def derive_reposition_maneuvers(
     start2d = Pose2D(*start)
     goal2d = Pose2D(*goal)
     rmin = wheelbase / math.tan(max_steer)
+    support = (
+        turn_support
+        if turn_support is not None
+        else _support_from_factors(factors, rmin)
+    )
+    support_aligned = turn_support is not None
+    forward_radii = support.ordered_radii(DIRECTION_FORWARD)
+    reverse_radii = support.ordered_radii(DIRECTION_REVERSE)
+    combined_radii: list[float] = list(forward_radii)
+    for radius in reverse_radii:
+        if not _radius_in(combined_radii, radius):
+            combined_radii.append(radius)
+    forward_common_radii = support.common_radii(DIRECTION_FORWARD)
+    reverse_common_radii = support.common_radii(DIRECTION_REVERSE)
     dx = goal[0] - start[0]
     dy = goal[1] - start[1]
     displacement = math.hypot(dx, dy)
@@ -834,47 +1034,72 @@ def derive_reposition_maneuvers(
                 )
 
     # 2. Pure forward and pure reverse Dubins words.
-    for factor in factors:
-        radius = factor * rmin
+    for radius in combined_radii:
+        if len(maneuvers) >= max_candidates:
+            break
         for word in DUBINS_WORDS:
-            forward_candidate = dubins_candidate(start2d, goal2d, radius, word)
-            if forward_candidate is not None:
-                add(
-                    _accept_maneuver(
-                        maneuver_id=f"{TOPOLOGY_FORWARD_DUBINS}_{word}_r{radius:.2f}",
-                        topology=TOPOLOGY_FORWARD_DUBINS,
-                        start_pose=start,
-                        goal_pose=goal,
-                        primitives=forward_candidate.primitives,
-                        directions=(DIRECTION_FORWARD,)
-                        * len(forward_candidate.primitives),
-                        radius_m=radius,
-                        notes=("forward-only Dubins connection",),
-                        max_length_m=limit,
-                    )
+            if len(maneuvers) >= max_candidates:
+                break
+            if _word_radius_allowed(
+                support, DIRECTION_FORWARD, word, radius
+            ):
+                forward_candidate = _safe_dubins_candidate(
+                    start2d,
+                    goal2d,
+                    radius,
+                    word,
+                    allow_single_arc=support_aligned,
                 )
-            reverse_primitives = _reverse_dubins_primitives(
-                start2d, goal2d, radius, word
-            )
-            if reverse_primitives is not None:
-                add(
-                    _accept_maneuver(
-                        maneuver_id=f"{TOPOLOGY_REVERSE_DUBINS}_{word}_r{radius:.2f}",
-                        topology=TOPOLOGY_REVERSE_DUBINS,
-                        start_pose=start,
-                        goal_pose=goal,
-                        primitives=reverse_primitives,
-                        directions=(DIRECTION_REVERSE,)
-                        * len(reverse_primitives),
-                        radius_m=radius,
-                        notes=("reverse-only Dubins connection",),
-                        max_length_m=limit,
+                if forward_candidate is not None:
+                    add(
+                        _accept_maneuver(
+                            maneuver_id=(
+                                f"{TOPOLOGY_FORWARD_DUBINS}_{word}_r{radius:.2f}"
+                            ),
+                            topology=TOPOLOGY_FORWARD_DUBINS,
+                            start_pose=start,
+                            goal_pose=goal,
+                            primitives=forward_candidate.primitives,
+                            directions=(DIRECTION_FORWARD,)
+                            * len(forward_candidate.primitives),
+                            radius_m=radius,
+                            notes=("forward-only Dubins connection",),
+                            max_length_m=limit,
+                        )
                     )
+            if _word_radius_allowed(
+                support, DIRECTION_REVERSE, word, radius
+            ):
+                reverse_primitives = _reverse_dubins_primitives(
+                    start2d,
+                    goal2d,
+                    radius,
+                    word,
+                    allow_single_arc=support_aligned,
                 )
+                if reverse_primitives is not None:
+                    add(
+                        _accept_maneuver(
+                            maneuver_id=(
+                                f"{TOPOLOGY_REVERSE_DUBINS}_{word}_r{radius:.2f}"
+                            ),
+                            topology=TOPOLOGY_REVERSE_DUBINS,
+                            start_pose=start,
+                            goal_pose=goal,
+                            primitives=reverse_primitives,
+                            directions=(DIRECTION_REVERSE,)
+                            * len(reverse_primitives),
+                            radius_m=radius,
+                            notes=("reverse-only Dubins connection",),
+                            max_length_m=limit,
+                        )
+                    )
 
     # 3. One measured lead then the opposite gear.
     lead_distances = sorted(set(_DEFAULT_LEAD_DISTANCES_M))
     for lead in lead_distances:
+        if len(maneuvers) >= max_candidates:
+            break
         if lead > displacement + 1.0:
             continue
         cusp_forward = Pose2D(
@@ -884,11 +1109,22 @@ def derive_reposition_maneuvers(
         )
         lead_primitive = line_primitive(start2d, lead)
         cusp_pose = (cusp_forward.x, cusp_forward.y, cusp_forward.yaw_rad)
-        for factor in factors:
-            radius = factor * rmin
+        for radius in reverse_radii:
+            if len(maneuvers) >= max_candidates:
+                break
             for word in DUBINS_WORDS:
+                if len(maneuvers) >= max_candidates:
+                    break
+                if not _word_radius_allowed(
+                    support, DIRECTION_REVERSE, word, radius
+                ):
+                    continue
                 reverse_primitives = _reverse_dubins_primitives(
-                    cusp_forward, goal2d, radius, word
+                    cusp_forward,
+                    goal2d,
+                    radius,
+                    word,
+                    allow_single_arc=support_aligned,
                 )
                 if reverse_primitives is not None:
                     add(
@@ -927,11 +1163,22 @@ def derive_reposition_maneuvers(
             cusp_reverse.y,
             cusp_reverse.yaw_rad,
         )
-        for factor in factors:
-            radius = factor * rmin
+        for radius in forward_radii:
+            if len(maneuvers) >= max_candidates:
+                break
             for word in DUBINS_WORDS:
-                forward_candidate = dubins_candidate(
-                    cusp_reverse, goal2d, radius, word
+                if len(maneuvers) >= max_candidates:
+                    break
+                if not _word_radius_allowed(
+                    support, DIRECTION_FORWARD, word, radius
+                ):
+                    continue
+                forward_candidate = _safe_dubins_candidate(
+                    cusp_reverse,
+                    goal2d,
+                    radius,
+                    word,
+                    allow_single_arc=support_aligned,
                 )
                 if forward_candidate is not None:
                     add(
@@ -965,8 +1212,9 @@ def derive_reposition_maneuvers(
     #    returns the heading; the final straight lands on the staging pose.
     left = (-math.sin(start[2]), math.cos(start[2]))
     lateral_goal = dx * left[0] + dy * left[1]
-    for factor in factors:
-        radius = factor * rmin
+    for radius in forward_common_radii:
+        if len(maneuvers) >= max_candidates:
+            break
         ratio = abs(lateral_goal) / (2.0 * radius)
         if ratio > 1.0 - 1e-9:
             continue
@@ -976,6 +1224,8 @@ def derive_reposition_maneuvers(
         sign = 1.0 if lateral_goal >= 0.0 else -1.0
         motion_yaw = wrap_angle(start[2] + math.pi)
         for lead in tuple(index * 0.25 for index in range(0, 25)):
+            if len(maneuvers) >= max_candidates:
+                break
             lead_primitive = (
                 line_primitive(
                     Pose2D(start[0], start[1], motion_yaw), lead
@@ -1060,16 +1310,19 @@ def derive_reposition_maneuvers(
     #     offset.  All segments are forward.
     heading_delta = wrap_angle(goal[2] - start[2])
     if abs(heading_delta) > 1e-3:
-        for factor in factors:
-            turn_radius = factor * rmin
+        turn_side = "L" if heading_delta > 0.0 else "R"
+        for turn_radius in support.radii(DIRECTION_FORWARD, turn_side):
+            if len(maneuvers) >= max_candidates:
+                break
             turn = arc_primitive(start2d, turn_radius, heading_delta)
             after_turn = Pose2D(turn.end.x, turn.end.y, goal[2])
             aligned_left = (-math.sin(goal[2]), math.cos(goal[2]))
             dx2 = goal[0] - after_turn.x
             dy2 = goal[1] - after_turn.y
             lateral2 = dx2 * aligned_left[0] + dy2 * aligned_left[1]
-            for s_factor in factors:
-                radius = s_factor * rmin
+            for radius in forward_common_radii:
+                if len(maneuvers) >= max_candidates:
+                    break
                 ratio = abs(lateral2) / (2.0 * radius)
                 if ratio > 1.0 - 1e-9:
                     continue
@@ -1126,8 +1379,9 @@ def derive_reposition_maneuvers(
     #    offset. Every generated path is still fully sampled by the evaluator.
     left = (-math.sin(start[2]), math.cos(start[2]))
     lateral_goal = dx * left[0] + dy * left[1]
-    for factor in factors:
-        radius = factor * rmin
+    for radius in reverse_common_radii:
+        if len(maneuvers) >= max_candidates:
+            break
         ratio = abs(lateral_goal) / (2.0 * radius)
         if ratio > 1.0 - 1e-9:
             continue
@@ -1137,6 +1391,8 @@ def derive_reposition_maneuvers(
         sign = 1.0 if lateral_goal >= 0.0 else -1.0
         motion_yaw = wrap_angle(start[2] + math.pi)
         for lead in tuple(index * 0.25 for index in range(0, 9)):
+            if len(maneuvers) >= max_candidates:
+                break
             lead_primitive = (
                 line_primitive(
                     Pose2D(start[0], start[1], motion_yaw), lead
@@ -1209,6 +1465,8 @@ def derive_reposition_maneuvers(
     #    This is the natural topology when the vehicle is already at the bay
     #    line and forward motion into the bay is not available.
     for lead in (0.25, 0.50, 0.75, 1.00, 1.25, 1.50):
+        if len(maneuvers) >= max_candidates:
+            break
         if lead > displacement + 1.0:
             continue
         motion_start = Pose2D(
@@ -1223,19 +1481,38 @@ def derive_reposition_maneuvers(
         # radii: a larger forward radius keeps the short arc inside the
         # measured support envelope, while the reverse connection may use the
         # production arc radius up to the unchanged command clamp.
-        for arc_factor in factors:
-            arc_radius = arc_factor * rmin
+        for arc_radius in forward_radii:
+            if len(maneuvers) >= max_candidates:
+                break
             for angle_deg in (-45.0, -30.0, -15.0, 15.0, 30.0, 45.0):
+                if len(maneuvers) >= max_candidates:
+                    break
+                arc_side = "L" if angle_deg > 0.0 else "R"
+                if not support.has_radius(
+                    DIRECTION_FORWARD, arc_side, arc_radius
+                ):
+                    continue
                 arc = arc_primitive(
                     cusp1, arc_radius, math.radians(angle_deg)
                 )
                 cusp2 = Pose2D(arc.end.x, arc.end.y, arc.end.yaw_rad)
                 cusp2_pose = (cusp2.x, cusp2.y, cusp2.yaw_rad)
-                for reverse_factor in factors:
-                    reverse_radius = reverse_factor * rmin
+                for reverse_radius in reverse_radii:
+                    if len(maneuvers) >= max_candidates:
+                        break
                     for word in DUBINS_WORDS:
+                        if len(maneuvers) >= max_candidates:
+                            break
+                        if not _word_radius_allowed(
+                            support, DIRECTION_REVERSE, word, reverse_radius
+                        ):
+                            continue
                         reverse_primitives = _reverse_dubins_primitives(
-                            cusp2, goal2d, reverse_radius, word
+                            cusp2,
+                            goal2d,
+                            reverse_radius,
+                            word,
+                            allow_single_arc=support_aligned,
                         )
                         if reverse_primitives is None:
                             continue
@@ -1276,82 +1553,119 @@ def derive_reposition_maneuvers(
                 cusp_yaw = wrap_angle(start[2] + math.radians(offset_deg))
                 cusp = Pose2D(cx, cy, cusp_yaw)
                 cusp_pose = (cx, cy, cusp_yaw)
-                for factor in factors:
-                    radius = factor * rmin
+                for radius in combined_radii:
                     for first_word in DUBINS_WORDS:
                         for second_word in DUBINS_WORDS:
                             # forward then reverse
-                            first_fwd = dubins_candidate(
-                                start2d, cusp, radius, first_word
-                            )
-                            second_rev = _reverse_dubins_primitives(
-                                cusp, goal2d, radius, second_word
-                            )
-                            if first_fwd is not None and second_rev is not None:
-                                add(
-                                    _accept_maneuver(
-                                        maneuver_id=(
-                                            f"{TOPOLOGY_REEDS_SHEPP}_FR_"
-                                            f"{first_word}_{second_word}_"
-                                            f"c{fraction:.2f}_h{offset_deg:+.0f}_"
-                                            f"r{radius:.2f}"
-                                        ),
-                                        topology=TOPOLOGY_REEDS_SHEPP,
-                                        start_pose=start,
-                                        goal_pose=goal,
-                                        primitives=(
-                                            tuple(first_fwd.primitives)
-                                            + tuple(second_rev)
-                                        ),
-                                        directions=(DIRECTION_FORWARD,)
-                                        * len(first_fwd.primitives)
-                                        + (DIRECTION_REVERSE,)
-                                        * len(second_rev),
-                                        cusp_poses=(cusp_pose,),
-                                        radius_m=radius,
-                                        notes=(
-                                            "Reeds-Shepp-like forward+reverse "
-                                            "connection around a sampled cusp",
-                                        ),
-                                        max_length_m=limit,
-                                    )
+                            if _word_radius_allowed(
+                                support,
+                                DIRECTION_FORWARD,
+                                first_word,
+                                radius,
+                            ) and _word_radius_allowed(
+                                support,
+                                DIRECTION_REVERSE,
+                                second_word,
+                                radius,
+                            ):
+                                first_fwd = _safe_dubins_candidate(
+                                    start2d,
+                                    cusp,
+                                    radius,
+                                    first_word,
+                                    allow_single_arc=support_aligned,
                                 )
+                                second_rev = _reverse_dubins_primitives(
+                                    cusp,
+                                    goal2d,
+                                    radius,
+                                    second_word,
+                                    allow_single_arc=support_aligned,
+                                )
+                                if first_fwd is not None and second_rev is not None:
+                                    add(
+                                        _accept_maneuver(
+                                            maneuver_id=(
+                                                f"{TOPOLOGY_REEDS_SHEPP}_FR_"
+                                                f"{first_word}_{second_word}_"
+                                                f"c{fraction:.2f}_h{offset_deg:+.0f}_"
+                                                f"r{radius:.2f}"
+                                            ),
+                                            topology=TOPOLOGY_REEDS_SHEPP,
+                                            start_pose=start,
+                                            goal_pose=goal,
+                                            primitives=(
+                                                tuple(first_fwd.primitives)
+                                                + tuple(second_rev)
+                                            ),
+                                            directions=(DIRECTION_FORWARD,)
+                                            * len(first_fwd.primitives)
+                                            + (DIRECTION_REVERSE,)
+                                            * len(second_rev),
+                                            cusp_poses=(cusp_pose,),
+                                            radius_m=radius,
+                                            notes=(
+                                                "Reeds-Shepp-like forward+reverse "
+                                                "connection around a sampled cusp",
+                                            ),
+                                            max_length_m=limit,
+                                        )
+                                    )
                             # reverse then forward
-                            first_rev = _reverse_dubins_primitives(
-                                start2d, cusp, radius, first_word
-                            )
-                            second_fwd = dubins_candidate(
-                                cusp, goal2d, radius, second_word
-                            )
-                            if first_rev is not None and second_fwd is not None:
-                                add(
-                                    _accept_maneuver(
-                                        maneuver_id=(
-                                            f"{TOPOLOGY_REEDS_SHEPP}_RF_"
-                                            f"{first_word}_{second_word}_"
-                                            f"c{fraction:.2f}_h{offset_deg:+.0f}_"
-                                            f"r{radius:.2f}"
-                                        ),
-                                        topology=TOPOLOGY_REEDS_SHEPP,
-                                        start_pose=start,
-                                        goal_pose=goal,
-                                        primitives=(
-                                            tuple(first_rev)
-                                            + tuple(second_fwd.primitives)
-                                        ),
-                                        directions=(DIRECTION_REVERSE,)
-                                        * len(first_rev)
-                                        + (DIRECTION_FORWARD,)
-                                        * len(second_fwd.primitives),
-                                        cusp_poses=(cusp_pose,),
-                                        radius_m=radius,
-                                        notes=(
-                                            "Reeds-Shepp-like reverse+forward "
-                                            "connection around a sampled cusp",
-                                        ),
-                                        max_length_m=limit,
-                                    )
+                            if _word_radius_allowed(
+                                support,
+                                DIRECTION_REVERSE,
+                                first_word,
+                                radius,
+                            ) and _word_radius_allowed(
+                                support,
+                                DIRECTION_FORWARD,
+                                second_word,
+                                radius,
+                            ):
+                                first_rev = _reverse_dubins_primitives(
+                                    start2d,
+                                    cusp,
+                                    radius,
+                                    first_word,
+                                    allow_single_arc=support_aligned,
                                 )
+                                second_fwd = _safe_dubins_candidate(
+                                    cusp,
+                                    goal2d,
+                                    radius,
+                                    second_word,
+                                    allow_single_arc=support_aligned,
+                                )
+                                if first_rev is not None and second_fwd is not None:
+                                    add(
+                                        _accept_maneuver(
+                                            maneuver_id=(
+                                                f"{TOPOLOGY_REEDS_SHEPP}_RF_"
+                                                f"{first_word}_{second_word}_"
+                                                f"c{fraction:.2f}_h{offset_deg:+.0f}_"
+                                                f"r{radius:.2f}"
+                                            ),
+                                            topology=TOPOLOGY_REEDS_SHEPP,
+                                            start_pose=start,
+                                            goal_pose=goal,
+                                            primitives=(
+                                                tuple(first_rev)
+                                                + tuple(second_fwd.primitives)
+                                            ),
+                                            directions=(DIRECTION_REVERSE,)
+                                            * len(first_rev)
+                                            + (DIRECTION_FORWARD,)
+                                            * len(second_fwd.primitives),
+                                            cusp_poses=(cusp_pose,),
+                                            radius_m=radius,
+                                            notes=(
+                                                "Reeds-Shepp-like reverse+forward "
+                                                "connection around a sampled cusp",
+                                            ),
+                                            max_length_m=limit,
+                                        )
+                                    )
                             if len(maneuvers) >= max_candidates:
                                 break
                         if len(maneuvers) >= max_candidates:
@@ -1362,6 +1676,214 @@ def derive_reposition_maneuvers(
                     break
             if len(maneuvers) >= max_candidates:
                 break
+
+    return tuple(maneuvers)
+
+
+def derive_forward_only_reposition_maneuvers(
+    *,
+    start_pose: Sequence[float],
+    goal_pose: Sequence[float],
+    wheelbase_m: float = WHEELBASE,
+    max_steer_rad: float = MAX_STEER_EFF,
+    radius_factors: Sequence[float] = _DEFAULT_RADIUS_FACTORS,
+    max_path_length_m: Optional[float] = None,
+    max_candidates: int = 640,
+    turn_support: Optional[TurnRadiusSupport] = None,
+) -> tuple[RepositionManeuver, ...]:
+    """Derive only pure-forward reposition maneuvers.
+
+    All reverse/mixed/cusp families are excluded.  Every candidate is still
+    audited by the unchanged production checks.
+    """
+
+    start = _pose3(start_pose, "start_pose")
+    goal = _pose3(goal_pose, "goal_pose")
+    wheelbase = _finite(wheelbase_m, "wheelbase_m")
+    max_steer = _finite(max_steer_rad, "max_steer_rad")
+    if wheelbase <= 0.0:
+        raise ValueError("wheelbase_m must be positive")
+    if not 0.0 < max_steer < math.pi / 2.0:
+        raise ValueError("max_steer_rad must be in (0, pi/2)")
+    factors = tuple(_finite(value, "radius_factor") for value in radius_factors)
+    if not factors or any(value <= 1.0 + _EPS for value in factors):
+        raise ValueError("radius factors must be > 1")
+    if type(max_candidates) is not int or max_candidates < 1:
+        raise ValueError("max_candidates must be a positive int")
+    limit = None
+    if max_path_length_m is not None:
+        limit = _finite(max_path_length_m, "max_path_length_m")
+        if limit <= 0.0:
+            raise ValueError("max_path_length_m must be positive")
+
+    start2d = Pose2D(*start)
+    goal2d = Pose2D(*goal)
+    rmin = wheelbase / math.tan(max_steer)
+    support = (
+        turn_support
+        if turn_support is not None
+        else _support_from_factors(factors, rmin)
+    )
+    support_aligned = turn_support is not None
+    forward_radii = support.ordered_radii(DIRECTION_FORWARD)
+    forward_common_radii = support.common_radii(DIRECTION_FORWARD)
+    dx = goal[0] - start[0]
+    dy = goal[1] - start[1]
+    displacement = math.hypot(dx, dy)
+    heading = start[2]
+    forward = (math.cos(heading), math.sin(heading))
+    longitudinal = dx * forward[0] + dy * forward[1]
+    maneuvers: list[RepositionManeuver] = []
+    seen: set[tuple] = set()
+
+    def add(maneuver: Optional[RepositionManeuver]) -> None:
+        if maneuver is None:
+            return
+        stride = max(1, len(maneuver.points) // 16)
+        signature = (
+            maneuver.gear_sequence,
+            tuple(
+                (round(x, 2), round(y, 2))
+                for x, y in maneuver.points[::stride]
+            ),
+        )
+        if signature in seen:
+            return
+        seen.add(signature)
+        if len(maneuvers) < max_candidates:
+            maneuvers.append(maneuver)
+
+    if displacement > 1e-3 and abs(wrap_angle(goal[2] - start[2])) < 1e-3:
+        cross = abs(dx * math.sin(heading) - dy * math.cos(heading))
+        if cross < 1e-3 and longitudinal > 1e-6:
+            add(
+                _accept_maneuver(
+                    maneuver_id=f"{TOPOLOGY_FORWARD_STRAIGHT}_L{longitudinal:.3f}",
+                    topology=TOPOLOGY_FORWARD_STRAIGHT,
+                    start_pose=start,
+                    goal_pose=goal,
+                    primitives=(line_primitive(start2d, longitudinal),),
+                    directions=(DIRECTION_FORWARD,),
+                    notes=("exact forward straight between the measured poses",),
+                    max_length_m=limit,
+                )
+            )
+
+    for radius in forward_radii:
+        for word in DUBINS_WORDS:
+            if not _word_radius_allowed(
+                support, DIRECTION_FORWARD, word, radius
+            ):
+                continue
+            candidate = _safe_dubins_candidate(
+                start2d,
+                goal2d,
+                radius,
+                word,
+                allow_single_arc=support_aligned,
+            )
+            if candidate is None:
+                continue
+            add(
+                _accept_maneuver(
+                    maneuver_id=f"{TOPOLOGY_FORWARD_DUBINS}_{word}_r{radius:.2f}",
+                    topology=TOPOLOGY_FORWARD_DUBINS,
+                    start_pose=start,
+                    goal_pose=goal,
+                    primitives=candidate.primitives,
+                    directions=(DIRECTION_FORWARD,) * len(candidate.primitives),
+                    radius_m=radius,
+                    notes=("forward-only Dubins connection",),
+                    max_length_m=limit,
+                )
+            )
+
+    left = (-math.sin(start[2]), math.cos(start[2]))
+    lateral_goal = dx * left[0] + dy * left[1]
+    for radius in forward_common_radii:
+        ratio = abs(lateral_goal) / (2.0 * radius)
+        if ratio > 1.0 - 1e-9:
+            continue
+        psi = math.acos(max(-1.0, min(1.0, 1.0 - ratio)))
+        if psi <= 1e-6:
+            continue
+        sign = 1.0 if lateral_goal >= 0.0 else -1.0
+        first = arc_primitive(start2d, radius, psi * sign)
+        second = arc_primitive(first.end, radius, -psi * sign)
+        hx, hy = math.cos(start[2]), math.sin(start[2])
+        along = (goal[0] - second.end.x) * hx + (goal[1] - second.end.y) * hy
+        lateral = -(goal[0] - second.end.x) * hy + (goal[1] - second.end.y) * hx
+        if abs(lateral) > 0.02 or along <= 0.05:
+            continue
+        final = line_primitive(Pose2D(second.end.x, second.end.y, start[2]), along)
+        add(
+            _accept_maneuver(
+                maneuver_id=(
+                    f"{TOPOLOGY_FORWARD_S_CURVE}_L0.00_"
+                    f"P{math.degrees(psi):.2f}_r{radius:.2f}"
+                ),
+                topology=TOPOLOGY_FORWARD_S_CURVE,
+                start_pose=start,
+                goal_pose=goal,
+                primitives=(first, second, final),
+                directions=(DIRECTION_FORWARD,) * 3,
+                radius_m=radius,
+                notes=("pure-forward S-curve",),
+                max_length_m=limit,
+            )
+        )
+
+    heading_delta = wrap_angle(goal[2] - start[2])
+    if abs(heading_delta) > 1e-3:
+        turn_side = "L" if heading_delta > 0.0 else "R"
+        for turn_radius in support.radii(DIRECTION_FORWARD, turn_side):
+            turn = arc_primitive(start2d, turn_radius, heading_delta)
+            after_turn = Pose2D(turn.end.x, turn.end.y, goal[2])
+            aligned_left = (-math.sin(goal[2]), math.cos(goal[2]))
+            dx2 = goal[0] - after_turn.x
+            dy2 = goal[1] - after_turn.y
+            lateral2 = dx2 * aligned_left[0] + dy2 * aligned_left[1]
+            for radius in forward_common_radii:
+                ratio = abs(lateral2) / (2.0 * radius)
+                if ratio > 1.0 - 1e-9:
+                    continue
+                psi = math.acos(max(-1.0, min(1.0, 1.0 - ratio)))
+                if psi <= 1e-6:
+                    continue
+                sign = 1.0 if lateral2 >= 0.0 else -1.0
+                first = arc_primitive(after_turn, radius, psi * sign)
+                second = arc_primitive(first.end, radius, -psi * sign)
+                hx, hy = math.cos(goal[2]), math.sin(goal[2])
+                along = (goal[0] - second.end.x) * hx + (goal[1] - second.end.y) * hy
+                residual_lateral = (
+                    -(goal[0] - second.end.x) * hy
+                    + (goal[1] - second.end.y) * hx
+                )
+                if along <= 0.05 or abs(residual_lateral) > 0.02:
+                    continue
+                final = line_primitive(
+                    Pose2D(second.end.x, second.end.y, goal[2]), along
+                )
+                add(
+                    _accept_maneuver(
+                        maneuver_id=(
+                            f"{TOPOLOGY_FORWARD_TURN_S_CURVE}_"
+                            f"T{math.degrees(heading_delta):.2f}_r{turn_radius:.2f}_"
+                            f"P{math.degrees(psi):.2f}_r{radius:.2f}"
+                        ),
+                        topology=TOPOLOGY_FORWARD_TURN_S_CURVE,
+                        start_pose=start,
+                        goal_pose=goal,
+                        primitives=(turn, first, second, final),
+                        directions=(DIRECTION_FORWARD,) * 4,
+                        radius_m=radius,
+                        notes=(
+                            "forward turn to the goal heading, forward S-curve, "
+                            "straight final leg; no reverse segment",
+                        ),
+                        max_length_m=limit,
+                    )
+                )
 
     return tuple(maneuvers)
 
@@ -1435,9 +1957,12 @@ def _evaluate_candidate(
     entry_route_length_m: Optional[float],
     total_budget_m: float,
     alignment_budget_m: float,
+    joint_budget_m: Optional[float] = None,
     endpoint_position_tol_m: float,
     endpoint_heading_tol_deg: float,
     telemetry: Mapping[str, Any],
+    dynamic_obstacle_constraint: Any = None,
+    geometry_evaluation_only: bool = False,
 ) -> RepositionCandidate:
     reasons: list[str] = []
     reason_code: Optional[str] = None
@@ -1452,6 +1977,17 @@ def _evaluate_candidate(
     endpoint_heading_error = abs(
         math.degrees(wrap_angle(rows[-1][3] - maneuver.goal_pose[2]))
     )
+    dynamic_check = None
+    if dynamic_obstacle_constraint is not None:
+        dynamic_check = dynamic_obstacle_constraint.check_poses(
+            [(row[1], row[2], row[3]) for row in rows],
+            footprint,
+            required_clearance_m=float(required_clearance_m),
+            scope="restaging_maneuver",
+        )
+        if dynamic_check.get("status") != "CLEAR":
+            reasons.extend(dynamic_check.get("reasons") or ())
+            reason_code = reason_code or REASON_CLEARANCE
     if endpoint_position_error > endpoint_position_tol_m:
         reasons.append(
             f"endpoint_position:{endpoint_position_error:.3f}m>"
@@ -1534,7 +2070,8 @@ def _evaluate_candidate(
     reverse_declared = str(telemetry.get("reverse_support_status") or "UNMEASURED")
     bootstrap_forward = bool(
         telemetry.get("bootstrap_forward_unmeasured")
-        and telemetry.get("bootstrap_scope") == "path_acquisition"
+        and telemetry.get("bootstrap_scope")
+        in ("path_acquisition", "calibration_staging")
     ) and forward_envelope is None
     forward_status = _direction_support_status(
         forward_steer,
@@ -1547,10 +2084,13 @@ def _evaluate_candidate(
         reverse_steer, reverse_envelope, reverse_declared, evidence_ok
     )
     geometry_required = bool(
-        evidence_ok
-        and forward_status
-        in ("MEASURED_AND_SUPPORTED", "NOT_REQUIRED", "UNMEASURED_BOOTSTRAP")
-        and reverse_status in ("MEASURED_AND_SUPPORTED", "NOT_REQUIRED")
+        geometry_evaluation_only
+        or (
+            evidence_ok
+            and forward_status
+            in ("MEASURED_AND_SUPPORTED", "NOT_REQUIRED", "UNMEASURED_BOOTSTRAP")
+            and reverse_status in ("MEASURED_AND_SUPPORTED", "NOT_REQUIRED")
+        )
     )
 
     clearance: dict = {}
@@ -1592,8 +2132,13 @@ def _evaluate_candidate(
             )
             reason_code = reason_code or REASON_CLEARANCE
 
-    total_budget = maneuver.path_length_m + float(entry_route_length_m or 0.0)
-    remaining = total_budget_m - total_budget
+    planned_total = maneuver.path_length_m + float(entry_route_length_m or 0.0)
+    joint_limit = (
+        float(joint_budget_m)
+        if joint_budget_m is not None
+        else total_budget_m + alignment_budget_m
+    )
+    remaining = joint_limit - planned_total
     if entry_route_length_m is None:
         reasons.append("entry_route_length_unavailable")
         reason_code = reason_code or REASON_BUDGET
@@ -1609,11 +2154,12 @@ def _evaluate_candidate(
             f"reposition_budget:{maneuver.path_length_m:.3f}m>{total_budget_m:.3f}m"
         )
         reason_code = reason_code or REASON_BUDGET
-    elif total_budget > total_budget_m + alignment_budget_m + 1e-9:
-        # Joint envelope: the existing Entry (15 m) + Alignment (6 m) budgets.
+    elif planned_total > joint_limit + 1e-9:
+        # Initial planning uses total_budget_m + alignment_budget_m; a replan
+        # supplies the exact remaining joint envelope as joint_budget_m and
+        # must not receive the Alignment grace a second time.
         reasons.append(
-            f"joint_budget:{total_budget:.3f}m>"
-            f"{(total_budget_m + alignment_budget_m):.3f}m"
+            f"joint_budget:{planned_total:.3f}m>{joint_limit:.3f}m"
         )
         reason_code = reason_code or REASON_BUDGET
 
@@ -1637,49 +2183,62 @@ def _evaluate_candidate(
     # missing.  A zero-demand leg is the only status that needs no sample.
     support_ok = True
     support_reason = None
+    evidence_reasons: list[str] = []
+
+    def _record_support(reason: str) -> None:
+        if geometry_evaluation_only:
+            evidence_reasons.append(reason)
+        else:
+            reasons.append(reason)
+
     if evidence_ok is False:
         support_ok = False
         support_reason = str(telemetry.get("evidence_reason") or "evidence_invalid")
-        reasons.append(f"evidence_stale:{support_reason}")
-        reason_code = reason_code or REASON_EVIDENCE_STALE
+        _record_support(f"evidence_stale:{support_reason}")
+        if not geometry_evaluation_only:
+            reason_code = reason_code or REASON_EVIDENCE_STALE
     if forward_status == "MEASURED_BUT_UNSUPPORTED":
         support_ok = False
         support_reason = (
             f"forward_steer:{forward_steer:.3f}deg>"
             f"support:{forward_envelope!r}"
         )
-        reasons.append(f"telemetry_support:{support_reason}")
-        reason_code = reason_code or REASON_EVIDENCE_STALE
+        _record_support(f"telemetry_support:{support_reason}")
+        if not geometry_evaluation_only:
+            reason_code = reason_code or REASON_EVIDENCE_STALE
     elif forward_status == "UNMEASURED":
         support_ok = False
         support_reason = (
             f"forward_steer:{forward_steer:.3f}deg has no measured support "
             "envelope"
         )
-        reasons.append(
+        _record_support(
             "forward_steering_unmeasured:"
             f"{forward_steer:.3f}deg"
         )
-        reason_code = reason_code or REASON_EVIDENCE_STALE
+        if not geometry_evaluation_only:
+            reason_code = reason_code or REASON_EVIDENCE_STALE
     if reverse_status == "MEASURED_BUT_UNSUPPORTED":
         support_ok = False
         support_reason = (
             f"reverse_steer:{reverse_steer:.3f}deg>"
             f"support:{reverse_envelope!r}"
         )
-        reasons.append(f"reverse_telemetry_support:{support_reason}")
-        reason_code = reason_code or REASON_EVIDENCE_STALE
+        _record_support(f"reverse_telemetry_support:{support_reason}")
+        if not geometry_evaluation_only:
+            reason_code = reason_code or REASON_EVIDENCE_STALE
     elif reverse_status == "UNMEASURED":
         support_ok = False
         support_reason = (
             f"reverse_steer:{reverse_steer:.3f}deg is unmeasured by the "
             "recorder contract"
         )
-        reasons.append(
+        _record_support(
             "reverse_steering_unmeasured:"
             f"{reverse_steer:.3f}deg"
         )
-        reason_code = reason_code or REASON_EVIDENCE_STALE
+        if not geometry_evaluation_only:
+            reason_code = reason_code or REASON_EVIDENCE_STALE
 
     return RepositionCandidate(
         maneuver=maneuver,
@@ -1694,8 +2253,9 @@ def _evaluate_candidate(
         min_boundary_clearance_m=min_boundary,
         endpoint_position_error_m=endpoint_position_error,
         endpoint_heading_error_deg=endpoint_heading_error,
-        total_budget_m=total_budget,
+        total_budget_m=planned_total,
         remaining_budget_m=remaining,
+        dynamic_obstacle_check=dynamic_check,
         telemetry={
             **dict(telemetry),
             "forward_required_steer_deg": round(forward_steer, 4),
@@ -1705,6 +2265,8 @@ def _evaluate_candidate(
             "reverse_support_envelope_deg": reverse_envelope,
             "support_ok": support_ok,
             "support_reason": support_reason,
+            "evidence_reasons": list(evidence_reasons),
+            "geometry_evaluation_only": bool(geometry_evaluation_only),
             "reverse_steering_sign": "UNMEASURED_BY_RECORDER_CONTRACT",
         },
     )
@@ -1720,6 +2282,7 @@ def plan_reposition(
     entry_route_length_m: Optional[float],
     total_budget_m: float = 15.0,
     alignment_budget_m: float = DEFAULT_ALIGNMENT_BUDGET_M,
+    joint_budget_m: Optional[float] = None,
     required_clearance_m: float = 0.20,
     boundary_clearance_m: float = 0.10,
     wheelbase_m: float = WHEELBASE,
@@ -1730,8 +2293,18 @@ def plan_reposition(
     endpoint_heading_tol_deg: float = _ENDPOINT_HEADING_TOL_DEG,
     max_candidates: int = 640,
     prefer_topologies: Sequence[str] = (),
+    forward_only: bool = False,
+    dynamic_obstacle_constraint: Any = None,
+    geometry_evaluation_only: bool = False,
 ) -> RepositionPlan:
-    """Plan and audit the complete pose-to-pose reposition connection."""
+    """Plan and audit the complete pose-to-pose reposition connection.
+
+    ``total_budget_m`` is the production Entry distance budget and bounds each
+    component individually; ``alignment_budget_m`` is the initial Alignment
+    grace used only to derive the default joint envelope. A replanner that
+    already holds the remaining joint envelope must pass it explicitly as
+    ``joint_budget_m`` so the grace is not added a second time.
+    """
 
     if not isinstance(footprint, Footprint):
         raise TypeError("footprint must be a Footprint")
@@ -1741,6 +2314,17 @@ def plan_reposition(
     alignment_budget = _finite(alignment_budget_m, "alignment_budget_m")
     if alignment_budget <= 0.0:
         raise ValueError("alignment_budget_m must be positive")
+    if joint_budget_m is not None:
+        joint_budget = _finite(joint_budget_m, "joint_budget_m")
+        if joint_budget <= 0.0:
+            raise ValueError("joint_budget_m must be positive")
+        if joint_budget > total_budget + alignment_budget + 1e-9:
+            raise ValueError(
+                "joint_budget_m must not exceed "
+                "total_budget_m + alignment_budget_m"
+            )
+    else:
+        joint_budget = total_budget + alignment_budget
     required_clearance = _finite(required_clearance_m, "required_clearance_m")
     boundary_clearance = _finite(boundary_clearance_m, "boundary_clearance_m")
     if required_clearance < 0.0 or boundary_clearance < 0.0:
@@ -1748,7 +2332,7 @@ def plan_reposition(
     if len(bay_polygon) < 3:
         raise ValueError("bay_polygon needs at least three points")
     telemetry_data = dict(telemetry or {})
-    if telemetry_data.get("evidence_valid") is False:
+    if telemetry_data.get("evidence_valid") is False and not geometry_evaluation_only:
         return RepositionPlan(
             status=REPOSITION_STATUS_INFEASIBLE,
             reasons=(
@@ -1766,15 +2350,26 @@ def plan_reposition(
 
     # Kinematic length is bounded by the production Entry budget before the
     # Entry route length is known; the exact joint check happens per candidate.
-    maneuvers = derive_reposition_maneuvers(
-        start_pose=start_pose,
-        goal_pose=goal_pose,
-        wheelbase_m=wheelbase_m,
-        max_steer_rad=max_steer_rad,
-        radius_factors=radius_factors,
-        max_path_length_m=total_budget,
-        max_candidates=max_candidates,
-    )
+    if forward_only:
+        maneuvers = derive_forward_only_reposition_maneuvers(
+            start_pose=start_pose,
+            goal_pose=goal_pose,
+            wheelbase_m=wheelbase_m,
+            max_steer_rad=max_steer_rad,
+            radius_factors=radius_factors,
+            max_path_length_m=total_budget,
+            max_candidates=max_candidates,
+        )
+    else:
+        maneuvers = derive_reposition_maneuvers(
+            start_pose=start_pose,
+            goal_pose=goal_pose,
+            wheelbase_m=wheelbase_m,
+            max_steer_rad=max_steer_rad,
+            radius_factors=radius_factors,
+            max_path_length_m=total_budget,
+            max_candidates=max_candidates,
+        )
     if not maneuvers:
         return RepositionPlan(
             status=REPOSITION_STATUS_SEARCH_EXHAUSTED,
@@ -1786,6 +2381,7 @@ def plan_reposition(
                 "entry_route_length_m": entry_route_length_m,
                 "total_budget_m": total_budget,
                 "alignment_budget_m": alignment_budget,
+                "joint_budget_m": joint_budget,
             },
         )
 
@@ -1800,9 +2396,12 @@ def plan_reposition(
             entry_route_length_m=entry_route_length_m,
             total_budget_m=total_budget,
             alignment_budget_m=alignment_budget,
+            joint_budget_m=joint_budget,
             endpoint_position_tol_m=endpoint_position_tol_m,
             endpoint_heading_tol_deg=endpoint_heading_tol_deg,
             telemetry=telemetry_data,
+            dynamic_obstacle_constraint=dynamic_obstacle_constraint,
+            geometry_evaluation_only=bool(geometry_evaluation_only),
         )
         for maneuver in maneuvers
     )
@@ -1844,6 +2443,7 @@ def plan_reposition(
                 "entry_route_length_m": entry_route_length_m,
                 "total_budget_m": total_budget,
                 "alignment_budget_m": alignment_budget,
+                "joint_budget_m": joint_budget,
                 "radius_factors": list(radius_factors),
             },
         )
@@ -1874,5 +2474,6 @@ def plan_reposition(
             "entry_route_length_m": entry_route_length_m,
             "total_budget_m": total_budget,
             "alignment_budget_m": alignment_budget,
+            "joint_budget_m": joint_budget,
         },
     )

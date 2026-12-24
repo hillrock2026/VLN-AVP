@@ -329,15 +329,21 @@ def test_selection_respects_caller_order():
 def test_production_endpoint_model_is_labelled_bounded():
     default = joint.production_endpoint_scenarios()
     assert default
-    assert all(
-        scenario.evidence_grade == joint.ENDPOINT_EVIDENCE_BOUNDED_DERIVED
-        for scenario in default
-    )
+    assert {
+        scenario.evidence_grade for scenario in default
+    } == {
+        joint.ENDPOINT_EVIDENCE_BOUNDED_DERIVED,
+        joint.ENDPOINT_EVIDENCE_ALIGNMENT_TOLERANCE,
+    }
     observed = joint.production_endpoint_scenarios(
         joint.EndpointError(-0.02, 0.01, -0.5)
     )
     assert any(
         scenario.evidence_grade == joint.ENDPOINT_EVIDENCE_REAL_OBSERVED
+        for scenario in observed
+    )
+    assert any(
+        scenario.evidence_grade == joint.ENDPOINT_EVIDENCE_ALIGNMENT_TOLERANCE
         for scenario in observed
     )
 

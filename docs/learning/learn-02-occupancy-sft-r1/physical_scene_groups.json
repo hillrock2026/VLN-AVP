@@ -1,0 +1,290 @@
+{
+  "basis": "measured non-ego actor footprints (role, center, half extents) plus scenario start node; not scenario_id/family names",
+  "generated_utc": "2026-11-13T12:17:49.747989+00:00",
+  "groups": [
+    {
+      "families": [
+        "vln-avp-cap-08c-02-demo_run|episode_path=vln-avp-cap-08c-02-demo/run",
+        "vln-avp-cap-08c-02|episode_path=vln-avp-cap-08c-02",
+        "vln-avp-cap-09a-03_baseline|episode_path=vln-avp-cap-09a-03/baseline",
+        "vln-avp-cap-09a-03_memory_assisted|episode_path=vln-avp-cap-09a-03/memory_assisted",
+        "vln-avp-cap-11a_baseline_run_01|episode_path=vln-avp-cap-11a/baseline/run_01",
+        "vln-avp-cap-11a_baseline_run_02|episode_path=vln-avp-cap-11a/baseline/run_02",
+        "vln-avp-cap-11a_baseline_run_03|episode_path=vln-avp-cap-11a/baseline/run_03",
+        "vln-avp-cap-11a_baseline_run_04|episode_path=vln-avp-cap-11a/baseline/run_04",
+        "vln-avp-cap-11a_baseline_run_05|episode_path=vln-avp-cap-11a/baseline/run_05",
+        "vln-avp-cap-11a_baseline_run_06|episode_path=vln-avp-cap-11a/baseline/run_06"
+      ],
+      "sample_count": 30,
+      "sample_ids": [],
+      "scene_group": "other_unknown_no_static_actor",
+      "sft_count": 0,
+      "start_node": "unknown",
+      "static_actor_signature": []
+    },
+    {
+      "families": [
+        "S3_w4_aisle_far|start=w4|target=bay03|obstacle=bay11|yaw=-30"
+      ],
+      "sample_count": 6,
+      "sample_ids": [],
+      "scene_group": "other_w4_no_static_actor",
+      "sft_count": 0,
+      "start_node": "w4",
+      "static_actor_signature": []
+    },
+    {
+      "families": [
+        "S3_w4_aisle_far|start=w4|target=bay03|obstacle=bay11|yaw=-30"
+      ],
+      "sample_count": 16,
+      "sample_ids": [],
+      "scene_group": "other_w4_vln_cap07a_parked_bay11",
+      "sft_count": 0,
+      "start_node": "w4",
+      "static_actor_signature": [
+        [
+          "vln_cap07a_parked_bay11",
+          [
+            -9.49,
+            -16.14,
+            6.55
+          ],
+          [
+            2.503,
+            0.941,
+            0.77
+          ]
+        ]
+      ]
+    },
+    {
+      "families": [
+        "CAP10B01C_F1_S2_w5_aisle_mid|start=w5|target=bay03|obstacle=bay11|yaw=-45",
+        "S2_w5_aisle_mid|start=w5|target=bay03|obstacle=bay11|yaw=-45"
+      ],
+      "sample_count": 15,
+      "sample_ids": [],
+      "scene_group": "other_w5_vln_cap07a_parked_bay11",
+      "sft_count": 0,
+      "start_node": "w5",
+      "static_actor_signature": [
+        [
+          "vln_cap07a_parked_bay11",
+          [
+            -9.49,
+            -16.14,
+            6.55
+          ],
+          [
+            2.503,
+            0.941,
+            0.77
+          ]
+        ]
+      ]
+    },
+    {
+      "families": [
+        "S1_w6_reference|start=w6|target=bay03|obstacle=bay11|yaw=-75",
+        "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90"
+      ],
+      "sample_count": 30,
+      "sample_ids": [],
+      "scene_group": "other_w6_no_static_actor",
+      "sft_count": 0,
+      "start_node": "w6",
+      "static_actor_signature": []
+    },
+    {
+      "families": [
+        "S1_w6_reference|start=w6|target=bay03|obstacle=bay11|yaw=-75",
+        "cap08c02_reference_w6|start=w6|target=bay03|obstacle=bay11|yaw=-75",
+        "cap12_03_02_start02_w6_heading|start=w6|target=bay03|obstacle=bay11|yaw=-75"
+      ],
+      "sample_count": 38,
+      "sample_ids": [],
+      "scene_group": "other_w6_vln_cap07a_parked_bay11",
+      "sft_count": 0,
+      "start_node": "w6",
+      "static_actor_signature": [
+        [
+          "vln_cap07a_parked_bay11",
+          [
+            -9.49,
+            -16.14,
+            6.55
+          ],
+          [
+            2.503,
+            0.941,
+            0.77
+          ]
+        ]
+      ]
+    },
+    {
+      "families": [
+        "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+        "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90"
+      ],
+      "sample_count": 45,
+      "sample_ids": [],
+      "scene_group": "other_w7_no_static_actor",
+      "sft_count": 0,
+      "start_node": "w7",
+      "static_actor_signature": []
+    },
+    {
+      "families": [
+        "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+        "S2_w5_aisle_mid|start=w5|target=bay03|obstacle=bay11|yaw=-45"
+      ],
+      "sample_count": 40,
+      "sample_ids": [
+        "learn01-27b03a7c73be4ddf",
+        "learn01-61d07eccdf50b4f8",
+        "learn01-894960230ceae09b",
+        "learn01-8b729c35d46f62db",
+        "learn01-c33a9aa228690584",
+        "learn01-d503334e200f5005"
+      ],
+      "scene_group": "w5_no_static_actor",
+      "sft_count": 6,
+      "start_node": "w5",
+      "static_actor_signature": []
+    },
+    {
+      "families": [
+        "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90"
+      ],
+      "sample_count": 18,
+      "sample_ids": [
+        "learn01-0cb390a4bb399eec",
+        "learn01-3286c08f98abbed1",
+        "learn01-b0e2bf8e8ea48a15",
+        "learn01-c5cb63a7e7bf78fe",
+        "learn01-e035d1519859dc91",
+        "learn01-e981b92317cc175d"
+      ],
+      "scene_group": "w6_bay03_charger_static",
+      "sft_count": 6,
+      "start_node": "w6",
+      "static_actor_signature": [
+        [
+          "vln_cap07a_parked_bay03",
+          [
+            -9.49,
+            -21.14,
+            6.55
+          ],
+          [
+            2.503,
+            0.941,
+            0.77
+          ]
+        ]
+      ]
+    },
+    {
+      "families": [
+        "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+        "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+        "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+        "cap12_03_01_start02_longitudinal|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+        "cap12_03_01_start03_heading|start=w7|target=bay03|obstacle=bay11|yaw=-75",
+        "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90"
+      ],
+      "sample_count": 160,
+      "sample_ids": [
+        "learn01-00826b0b055ce72a",
+        "learn01-03285af05ecb16b3",
+        "learn01-09b4c7222bbb84d7",
+        "learn01-0a62f72b7bdcb7dd",
+        "learn01-0e82ebf37aa5c74b",
+        "learn01-1220eec1ec250f58",
+        "learn01-21a81e6f7e6caf4e",
+        "learn01-2c0b31616e017667",
+        "learn01-2dab8faf2e4a3118",
+        "learn01-351072c16a3efbc9",
+        "learn01-355d3fec56a75ec4",
+        "learn01-38b2f835f7489a2c",
+        "learn01-420ccdfc767c2af9",
+        "learn01-420e72ed1ac54abb",
+        "learn01-477712ac52f66f0a",
+        "learn01-49c14e3c6fb161ef",
+        "learn01-4b189706184221d2",
+        "learn01-5735ad906f177437",
+        "learn01-5802e3c3910d5193",
+        "learn01-5c5d3d64939518ef",
+        "learn01-5cd6109e544e9747",
+        "learn01-6599dfe2d71b7587",
+        "learn01-6695b9599c5cd526",
+        "learn01-69ddacf7f03059af",
+        "learn01-6c31cd03603c6c13",
+        "learn01-773e11327a9e6ec3",
+        "learn01-78f43cbff530fecd",
+        "learn01-7acef5dc5adff989",
+        "learn01-7d09603be5204647",
+        "learn01-8037f1dc4651f8fe",
+        "learn01-8511d0f07d453f40",
+        "learn01-8804cbba15a8a3ae",
+        "learn01-8a7c097646d288d8",
+        "learn01-915cb30307d7b29e",
+        "learn01-936a39d48d2ca427",
+        "learn01-937d48c3e9ddbf98",
+        "learn01-95268327cdf2841f",
+        "learn01-9590baf38040f8a4",
+        "learn01-9616b78e3f036884",
+        "learn01-97d4af21c78dbe76",
+        "learn01-9858dcbed013e523",
+        "learn01-9dcbe15e5d4eb9bb",
+        "learn01-9e6794c326fe7c9b",
+        "learn01-9fea2c62d8f576fe",
+        "learn01-a6ee13efe12361f9",
+        "learn01-adf95a82823bc013",
+        "learn01-b083ba5173f5da1e",
+        "learn01-b136c39db7b00164",
+        "learn01-b35f13a63e8f13e4",
+        "learn01-b46e3f956649f7fe",
+        "learn01-b95bfdb129846d59",
+        "learn01-bce06bd3cff0454b",
+        "learn01-c57fef1fc1888820",
+        "learn01-cd8f7634dbd532d7",
+        "learn01-dc7a430a998d8e86",
+        "learn01-ddbe9b9e2a4e0119",
+        "learn01-dddac1c6a2149ef9",
+        "learn01-df9dc132ae8f9a43",
+        "learn01-e131071a69b53e7d",
+        "learn01-e234cc6e01a16a32",
+        "learn01-e7484464e7ff53b1",
+        "learn01-ec9db3839f555d15",
+        "learn01-ee61977a301fbb60",
+        "learn01-f3c666e90f51063a",
+        "learn01-f4f4634fd3aab182",
+        "learn01-f5cd3150a9321f1f",
+        "learn01-fe195a8edbbbb7c1"
+      ],
+      "scene_group": "w7_bay11_charger_static",
+      "sft_count": 67,
+      "start_node": "w7",
+      "static_actor_signature": [
+        [
+          "vln_cap07a_parked_bay11",
+          [
+            -9.49,
+            -16.14,
+            6.55
+          ],
+          [
+            2.503,
+            0.941,
+            0.77
+          ]
+        ]
+      ]
+    }
+  ],
+  "map_name": "Carla/Maps/UndergroundCarPark",
+  "schema": "vln.learn02.physical_scene_groups.v1"
+}

@@ -528,9 +528,9 @@ class SceneObstacleConstraint:
                 raise ValueError(f"{name} must have two values")
             _finite(values[0], f"{name}[0]")
             _finite(values[1], f"{name}[1]")
-        if self.x_span_m[0] >= self.x_span_m[1]:
+        if self.x_span_m[0] > self.x_span_m[1]:
             raise ValueError("x_span_m must be ordered")
-        if self.y_span_m[0] >= self.y_span_m[1]:
+        if self.y_span_m[0] > self.y_span_m[1]:
             raise ValueError("y_span_m must be ordered")
         if self.z_span_m[0] > self.z_span_m[1]:
             raise ValueError("z_span_m must be ordered")

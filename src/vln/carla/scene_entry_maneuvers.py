@@ -486,6 +486,30 @@ def lead_in_distances(
     leads = [0.0]
     if crossings:
         crossings = sorted(set(round(value, 6) for value in crossings))
+    else:
+        # A staging heading a few degrees off the bay axis can miss the
+        # non-mouth edge segments even though the vehicle still faces into the
+        # bay (the real CAP-16/18 Alignment poses do). Project the polygon
+        # vertices onto the start heading instead so the depth family is not
+        # silently dropped to (0.0,).
+        direction = (math.cos(start[2]), math.sin(start[2]))
+        projections = sorted(
+            {
+                round(
+                    (point[0] - start[0]) * direction[0]
+                    + (point[1] - start[1]) * direction[1],
+                    6,
+                )
+                for point in polygon
+            }
+        )
+        positive = [value for value in projections if value > 0.05]
+        crossings = (
+            [positive[0], positive[-1]]
+            if len(positive) >= 2
+            else positive
+        )
+    if crossings:
         leads.extend(crossings)
         leads.append(round(0.5 * (crossings[0] + crossings[-1]), 6))
     return tuple(sorted(set(leads)))
@@ -860,7 +884,36 @@ def derive_entry_maneuvers(
                     )
 
     if len(maneuvers) > max_maneuvers:
-        maneuvers = maneuvers[:max_maneuvers]
+        # Keep every strategy represented instead of slicing the tail away.
+        # The generation order is forward-first, so a plain prefix truncation
+        # silently dropped the reverse and forward-cusp-reverse families.
+        grouped: dict[str, list[EntryManeuverGeometry]] = {}
+        for item in maneuvers:
+            grouped.setdefault(item.strategy, []).append(item)
+        order = (
+            MANEUVER_PRODUCTION_ROUTE,
+            MANEUVER_DUBINS_DIRECT,
+            MANEUVER_LEAD_IN,
+            MANEUVER_MOUTH_ALIGNED,
+            MANEUVER_REVERSE_DUBINS,
+            MANEUVER_FORWARD_CUSP_REVERSE,
+        )
+        balanced: list[EntryManeuverGeometry] = []
+        cursor = {strategy: 0 for strategy in order}
+        remaining = True
+        while remaining and len(balanced) < max_maneuvers:
+            remaining = False
+            for strategy in order:
+                group = grouped.get(strategy) or []
+                index = cursor[strategy]
+                if index >= len(group):
+                    continue
+                balanced.append(group[index])
+                cursor[strategy] = index + 1
+                remaining = True
+                if len(balanced) >= max_maneuvers:
+                    break
+        maneuvers = balanced
     return tuple(maneuvers)
 
 

@@ -17,6 +17,7 @@ __all__ = [
     "ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M",
     "ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M",
     "ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG",
+    "ENTRY_RESTAGING_EXTENDED_HEADING_OFFSETS_DEG",
     "restaging_eligibility",
     "restaging_failure_class",
     "merge_transaction_files",
@@ -44,6 +45,16 @@ ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M = (
 )
 ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M = (0.0, 0.5, 1.0, 2.0, 3.0)
 ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG = (0.0, -3.0, 3.0)
+#: Extended heading grid bounded by the production Entry start-compatibility
+#: limit (5 deg); used by the WP2-R2 live planning integration where a smooth
+#: radius-adaptive arc may require the full compatible heading band.
+ENTRY_RESTAGING_EXTENDED_HEADING_OFFSETS_DEG = (
+    0.0,
+    -3.0,
+    3.0,
+    -5.0,
+    5.0,
+)
 
 #: Shared staging-search budget for the two production paths that relocate for
 #: Entry (Alignment recovery and Entry-stage restaging). Keeping one published
@@ -175,6 +186,12 @@ def restaging_failure_class(reason: Any) -> str:
     """Map the earliest restaging failure to the CAP failure taxonomy."""
 
     text = str(reason or "")
+    if text.startswith("alignment_authorization") or text.startswith(
+        "entry_restaging_authorization"
+    ):
+        return "AUTHORIZATION"
+    if text.startswith("entry_not_feasible_after_restage"):
+        return "ENTRY_PLANNING"
     if text.startswith("entry_not_feasible_after_reposition"):
         # The recovery concatenates every reason; classify by the earliest
         # production gate, not by a later "evidence" substring.
@@ -201,6 +218,7 @@ def restaging_failure_class(reason: Any) -> str:
         if status in (
             "ENTRY_INFEASIBLE_AFTER_EXECUTION",
             "PREDICTED_ENDPOINT_INFEASIBLE",
+            "EXECUTION_SUPPORT_INSUFFICIENT",
             "NOMINAL_ONLY",
             "ENDPOINT_ROBUSTNESS_FAILED",
         ):

@@ -77,7 +77,38 @@ def test_run15_final_pose_generates_a_bounded_lateral_correction():
         abs(plan.predicted_errors["lateral_error_m"])
         <= target.tolerances.lateral_m + 1e-9
     )
-    assert abs(plan.predicted_errors["heading_error_deg"]) <= 1e-6
+    # Predicted endpoint error comes from the selected maneuver's sampled
+    # trajectory endpoint, never from the goal pose itself.
+    from vln.carla.reposition_maneuvers import sample_maneuver
+
+    terminal = sample_maneuver(maneuver)[-1]
+    expected = measure_alignment(
+        target,
+        x=float(terminal[1]),
+        y=float(terminal[2]),
+        yaw_rad=float(terminal[3]),
+        speed_mps=0.0,
+        stopped=True,
+    )
+    assert plan.predicted_errors["source"] == (
+        "selected_maneuver_sampled_endpoint"
+    )
+    assert abs(
+        plan.predicted_errors["heading_error_deg"]
+        - expected.heading_error_deg
+    ) <= 1e-9
+    assert abs(
+        plan.predicted_errors["lateral_error_m"]
+        - expected.lateral_error_m
+    ) <= 1e-9
+    assert abs(
+        plan.predicted_errors["longitudinal_error_m"]
+        - expected.longitudinal_error_m
+    ) <= 1e-9
+    # This PRESERVED 4x4 5.25 m S-curve carries the start heading; the goal
+    # pose heading is not the actual predicted terminal heading.
+    assert abs(plan.predicted_errors["heading_error_deg"]) > 1e-6
+    assert plan.predicted_errors["expected_tracking_error"] is None
 
 
 def test_run13_heading_residual_generates_a_correction():
@@ -289,7 +320,7 @@ def test_alignment_phase_never_plans_into_the_budget_settle_margin():
 
     target = _target()
     measurement = _measurement(
-        target, (-3.10, -15.24, math.radians(-86.0))
+        target, (-3.1081, -15.2357, math.radians(-86.6371))
     )
     budget = AlignmentBudget(max_rounds=4, distance_used_m=6.0 - 1.24)
     route = plan_alignment_round(
