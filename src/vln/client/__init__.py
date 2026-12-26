@@ -9,6 +9,6 @@ protocol defined in :mod:`vln.ipc.envelope`.
 """
 
 from .host_client import HostClient
-from .request_builder import build_request
+from .request_builder import build_experimental_request, build_request
 
-__all__ = ["HostClient", "build_request"]
+__all__ = ["HostClient", "build_request", "build_experimental_request"]

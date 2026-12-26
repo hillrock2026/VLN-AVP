@@ -1,0 +1,22 @@
+{
+  "second_raw_chars": 131,
+  "second_raw_sha256": "c3855b14fd521f799ad655940c23b5112acadc3af4fb1966ef4067df81784ffb",
+  "second_raw": "Target: 出口\nIdentified as: EXIT\nVisible: 是\nRelative position: LEFT\nNext direction: LEFT\nEvidence: 画面左侧立柱上方可见蓝色“出口 EXIT”标识，指示出口在左侧方向。",
+  "parse": "ok",
+  "decision": {
+    "target_field": "出口",
+    "identified_as": "EXIT",
+    "visible": "是",
+    "position": "LEFT",
+    "direction": "LEFT"
+  },
+  "identity_matches_requested": false,
+  "verify": {
+    "error_type": "TargetIdentityMismatchError",
+    "error": "the model reports reading 'EXIT', which is not the requested target '出口'"
+  },
+  "feedback_matches_round_2": true,
+  "stop_reason": "invalid-output",
+  "host_builds": 1,
+  "responses": 1
+}

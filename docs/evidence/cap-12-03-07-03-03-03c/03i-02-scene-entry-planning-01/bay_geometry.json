@@ -1,0 +1,160 @@
+{
+ "bay_id": "bay_w7_north_strip",
+ "slot_node_id": "bay_w7_north_strip_slot",
+ "center_xy_m": [
+  -8.97,
+  -13.025
+ ],
+ "heading_deg": 180.0,
+ "longitudinal_axis": [
+  -1.0,
+  0.0
+ ],
+ "lateral_axis": [
+  -0.0,
+  -1.0
+ ],
+ "envelope_m": {
+  "x_m": [
+   -14.94,
+   -3.0
+  ],
+  "y_m": [
+   -15.05,
+   -11.0
+  ]
+ },
+ "usable_region_m": {
+  "x_m": [
+   -12.82219,
+   -3.2
+  ],
+  "y_m": [
+   -15.0,
+   -11.2
+  ]
+ },
+ "slot_polygon": [
+  [
+   -12.82219,
+   -15.0
+  ],
+  [
+   -3.2,
+   -15.0
+  ],
+  [
+   -3.2,
+   -11.2
+  ],
+  [
+   -12.82219,
+   -11.2
+  ]
+ ],
+ "target_pose": {
+  "x_m": -8.97,
+  "y_m": -13.025,
+  "yaw_deg": 180.0
+ },
+ "footprint": {
+  "half_length_m": 2.503,
+  "half_width_m": 0.94,
+  "length_m": 5.006,
+  "width_m": 1.88,
+  "front_margin_m": 0.3
+ },
+ "tolerances": {
+  "lateral_m": 0.15,
+  "heading_deg": 2.0,
+  "longitudinal_m": 0.08,
+  "boundary_clearance_m": 0.1,
+  "obstacle_clearance_m": 0.2,
+  "stop_speed_mps": 0.05,
+  "stable_drift_m": 0.02,
+  "stable_samples": 3
+ },
+ "boundary_segments": [
+  {
+   "edge_id": "south",
+   "start_m": [
+    -14.94,
+    -15.05
+   ],
+   "end_m": [
+    -3.0,
+    -15.05
+   ],
+   "kind": "painted",
+   "source": "PAINTED_LINE"
+  },
+  {
+   "edge_id": "north",
+   "start_m": [
+    -14.94,
+    -11.0
+   ],
+   "end_m": [
+    -3.0,
+    -11.0
+   ],
+   "kind": "collision",
+   "source": "STRUCTURAL_COLUMN_BEAM"
+  },
+  {
+   "edge_id": "west",
+   "start_m": [
+    -14.94,
+    -15.05
+   ],
+   "end_m": [
+    -14.94,
+    -11.0
+   ],
+   "kind": "collision",
+   "source": "STRUCTURAL_WALL"
+  },
+  {
+   "edge_id": "east",
+   "start_m": [
+    -3.0,
+    -15.05
+   ],
+   "end_m": [
+    -3.0,
+    -11.0
+   ],
+   "kind": "visual_unverified",
+   "source": "VISUAL_BOUNDARY_UNVERIFIED"
+  }
+ ],
+ "wheel_stops": [
+  {
+   "center_m": [
+    -13.13,
+    -12.9
+   ],
+   "start_m": [
+    -13.13,
+    -13.803956
+   ],
+   "end_m": [
+    -13.13,
+    -11.996044
+   ]
+  }
+ ],
+ "verified_boundary": false,
+ "sources": [
+  "vln.carla.target_slot_geometry.NORTH_STRIP_CANDIDATE",
+  "vln.carla.target_slot_usability.assess_north_strip_usability",
+  "03F merged occupancy grid (staging clearance and Entry sweep)",
+  "vln.carla.parking_verdict.PARKING_FOOTPRINT",
+  "vln.parking.alignment.AlignmentTolerances"
+ ],
+ "unresolved": [
+  "the east mouth lies on a VISUAL_BOUNDARY_UNVERIFIED line; no surveyed curb or painted per-stall boundary confirms it",
+  "terminal containment uses the conservative vehicle-usable region candidate, not a surveyed painted bay polygon",
+  "bay heading is row-level only (no per-stall heading was measured)"
+ ]
+}

@@ -1,0 +1,257 @@
+M1-04A — VLN-AVP 与 Agent-Kernel 本地只读调查报告
+
+A. 最终结论
+
+M1-04A 调查完成。具备进入 M1-04B 的条件（存在明确、有源码证据支撑的最小实现方案，且不需要改动 Agent-Kernel）。
+
+本次是只读调查：未实现任何功能，未修改任何文件，未运行测试/构建，未做任何 Git 写操作。请不要把“调查完成”理解为“parking.move 已实现”——parking.move 目前在真实 Host 中未注册、不可执行（已确认）。
+
+关键结论（一句话）：真实 Host 的 Capability 注册只需在 runtime_host/kernel_host.cpp 的 ExecuteViaKernel 内增加一行 Runtime::RegisterCapability("parking.move", ...) 即可复用现有正式授权路径；Host 不解析 payload（它是 opaque 字符串），因此 AgentIntent 的严格校验只能留在 Python 侧，这一边界必须在 M1-04B 明确。
+
+---
+
+B. 工作区保护证明
+
+VLN-AVP /home/gaosong/Agentic_Program/VLN-AVP（git rev-parse --show-toplevel 确认）
+分支：main...origin/main；HEAD：a9ef90ae01c35a0f1e86e44983fc6c27a51c1303
+git log --oneline -5：a9ef90a（baseline）、7b062f6（Initial commit）
+git submodule status：空（无 submodule）
+git stash list：空
+
+调查前 / 后两次快照完全一致：
+
+项  调查前  调查后
+
+已跟踪修改 M  5  5
+已跟踪删除 D  0  0
+未跟踪 ??  7  7
+HEAD  a9ef90a…  a9ef90a…
+
+5 个 M：.gitignore、pyproject.toml、src/vln/client/host_client.py、src/vln/ipc/errors.py、tests/vln/test_ipc_client.py
+7 个 ??：Agent-Kernel/、docs/AGENT_KERNEL_SNAPSHOT.md、两份 docs/M1-03A …txt、docs/decisions/、src/vln/intent/、tests/vln/test_intent.py
+
+本任务未产生任何变更：未编辑/创建/删除/重命名文件；未暂存/提交/推送；未 reset/clean/checkout/switch/restore/stash/rebase/merge；未执行任何 git 写命令；未创建报告文件（报告仅输出到终端）。所用命令均为只读（git status/rev-parse/log/diff/ls-files/submodule status/remote、find、grep、Read）。
+
+说明：pyproject.toml 的 M 与 src/vln/intent/、tests/vln/test_intent.py 的 ?? 是更早的 M1-03B1 任务留下的，非本任务产生；本次未改动它们。
+
+独立克隆 /home/gaosong/Agentic_Program/Agent-Kernel
+是独立 Git 仓库（有 .git，origin = https://github.com/hillrock2026/Agent-Kernel.git），分支 main...origin/main，HEAD dcd1341d768cacd50af640fb47ab627dbf3e1f5e（"Create curated project baseline"）
+工作区干净：M=0, D=0, ??=0；本任务未触碰。
+
+嵌套 VLN-AVP/Agent-Kernel/
+不是独立仓库、不是 submodule：无 .git 目录，git rev-parse --show-toplevel 落在 VLN-AVP 内（即它只是 VLN-AVP 工作树里一个未跟踪的普通目录）。与 docs/AGENT_KERNEL_SNAPSHOT.md:3-5 自述一致（"plain source snapshot, not a nested Git repository and not a submodule"）。
+该快照含 M1-02A 本地补丁（授权工厂），这是需保护的“未提交工作”（见 docs/AGENT_KERNEL_SNAPSHOT.md:33-57）。本任务未改动其中任何文件。
+
+无法证明的历史事实：我只能证明调查前后实测状态一致，不能证明“之前从未被改动”。
+
+指定文件核对（存在性 + 本地修改）
+
+文件  状态  说明
+
+docs/decisions/M1-03B0_AGENT_INTENT_V1_DECISIONS.md  存在（未跟踪，新增于 docs/decisions/）  决策文档
+src/vln/intent/agent_intent.py  存在（未跟踪，新增）  契约实现
+src/vln/intent/__init__.py  存在（未跟踪，新增）  包导出
+tests/vln/test_intent.py  存在（未跟踪，新增）  契约测试
+src/vln/client/host_client.py  存在，M（M1-02B 改动）  UncertainOutcomeError 等无重试语义
+src/vln/ipc/errors.py  存在，M（M1-02B 改动）  新增错误类型（errors.py:45-51 UncertainOutcomeError 等）
+tests/vln/test_ipc_client.py  存在，M（M1-02B 改动）  传输/无重试测试
+
+pyproject.toml 现为 packages = ["vln", "vln.ipc", "vln.client", "vln.intent"]（pyproject.toml:18）。
+
+决策 / 评审记录识别
+
+M1-03A：docs/M1-03A … Interface Baseline.txt 与 … whole process.txt（未跟踪）。✅ 存在。
+M1-03B0：docs/decisions/M1-03B0_AGENT_INTENT_V1_DECISIONS.md（未跟踪）。⚠ 其自述状态为 M1-03B0_READY_FOR_REVIEW（:3, :421），并明确“不代表已通过独立评审”——与背景所称 M1-03B0-C_ACCEPTED 存在差异（无落盘的“已接受”评审记录）。
+M1-03B1：未发现任何落盘的评审/接受记录文件；grep 未命中 M1-03B1_ACCEPTED。背景所称 M1-03B1_ACCEPTED 属报告声称，本次未独立验证（其实现报告按该任务要求仅输出到终端）。
+M1-02B：无独立决策/评审文档；成果仅体现为上述 4 个文件的未提交改动（M1-03B0 文档 :51 亦如此记载）。
+
+---
+
+C. 现有架构与真实调用链
+
+两种 Host（runtime_host/README.md:7-12）：真实 Kernel Host = runtime_host/kernel_host.cpp（C++20，host_kind="kernel"）；测试用 runtime_host/stub_host.py（host_kind="stub"，不加载 Kernel）。二者共用 src/vln/ipc/envelope.py 与 Python HostClient。
+
+C.1 真实 Host IPC 实际调用链（符号 + 行号，runtime_host/kernel_host.cpp）
+
+main()                                          (:489)
+  -> ReadBoundedLine(std::cin)                  (:210)  读一行；>64KiB 标记 oversize；drain 上限 16MiB(:73)
+  -> HandleRequestLine(line)                    (:462)
+       | line.size() > 64KiB -> ErrorResponse(oversize-line)         (:463-466)
+       | ordered_json::parse(line) 失败 -> ErrorResponse(malformed-json) (:469-474)
+       -> PeekRequestId(obj)                    (:251)  仅为回显 request_id
+       -> ValidateRequestObject(obj, req, err)  (:266)  字段/类型/长度校验
+       -> ExecuteViaKernel(req)                 (:388)
+            -> std::make_unique()              (:390)
+            -> runtime->RegisterCapability("test.echo","vln.test.host",lambda) (:391-395)
+            -> IssueRuntimeExecutionAuthority(runtime)              (:399)
+            -> authority.Port().Submit(invocation)                  (:406)
+            -> authority.Port().Observe(request_id)                 (:408)
+            -> runtime->GetInvocationResult(request_id) -> execution_status (:414-418)
+            -> runtime->Stop()                                      (:419)
+            -> BuildResponse / error 映射                            (:421-457)
+  -> WriteResponse(response)                     (:195)  stdout 单行 JSON
+
+（与任务给的示意图一致；差异：PeekRequestId 仅用于错误回显；execution_status 由 host 直接读 Runtime 的 GetInvocationResult，而非来自 port。）
+
+C.2 逐条回答（M1-04A-02 的 10 问）
+
+接收请求：main() 循环 ReadBoundedLine(std::cin)（kernel_host.cpp:497），每行交 HandleRequestLine（:511）。
+行长度限制：有，64 KiB（kMaxRequestLineBytes=641024，:70；检查 :463）；超限 oversize-line。
+envelope 必需字段：protocol_version, request_id, type, capability_id, payload（:273-274）。
+各字段校验：protocol_version 必须字符串且 =="1"（:283-293）；request_id 字符串、码点 ≤128、非空白（:295-309）；type 必须 "submit"（:311-320）；capability_id 字符串非空白（:322-332）；payload 字符串、≤1MiB、非空白（:334-347）。空白判定 IsNonBlank/IsUnicodeSpace（:143-168，镜像 Python str.isspace()）。
+payload 真实类型：必须是 JSON string（:335 !payload.is_string() → invalid-field）。Host 不解析 payload 内容——payload 原样进入 RuntimeInvocationRequest（:404），再经 adapter 进 TaskExecutionDescriptor::payload（runtime_public_api_adapter.cpp:154）。protocol/v1/messages.md:18 亦声明 payload 对协议 opaque。
+payload 长度/空白：≤1 MiB（:340，payload-too-large）；空白拒绝（:344，invalid-field）。
+校验失败响应：ErrorResponse(peeked, code, message)（:187-193）→ accepted=false、submission_status=null、error={code,message}。
+进入 Runtime 前后经过的函数：ExecuteViaKernel 前为 ValidateRequestObject；ExecuteViaKernel 内为 Runtime::RegisterCapability → IssueRuntimeExecutionAuthority → Port().Submit → Port().Observe → Runtime::GetInvocationResult → Runtime::Stop。
+成功/失败响应字段：BuildResponse（:171-185）固定 9 字段：protocol_version, request_id, host_kind, accepted, submission_status, observation_status, execution_status, output, error。成功：accepted=true, submission_status=completed, observation_status=success, execution_status=completed, output=, error=null（:424-443）。失败：按 submission/observation 状态与 ClassifyFailure 填 error.code（:445-457）。
+当前 Capability 注册清单：仅 test.echo（kTestCapabilityId，:90；注册处 :391）。无 parking.move。（stub host 亦仅 test.echo，stub_host.py:55。）
+
+错误码映射（:372-386 ClassifyFailure）：capability-not-found:→capability-not-found；capability-invocation-failed:/result-not-found:→capability-invocation-failed；invalid-invocation:→invalid-field；否则 internal-error。
+
+---
+
+D. Agent-Kernel 实际执行入口（M1-04A-03）
+
+Host 链接的 Kernel 目标：agent_kernel_runtime_integration、agent_kernel_runtime、agent_kernel（runtime_host/CMakeLists.txt:66-70）。Host 构建实际使用的 Kernel 源码树 = /home/gaosong/Agentic_Program/VLN-AVP/Agent-Kernel（m1-02a-build/CMakeCache.txt: AGENT_KERNEL_SOURCE_DIR:UNINITIALIZED=…/VLN-AVP/Agent-Kernel）——即嵌套快照，非 sibling 克隆。
+
+Runtime 创建位置：kernel_host.cpp:390 std::make_unique()；类型 ak::runtime::Runtime（runtime/include/runtime.h:87）。
+Capability 注册 API：Runtime::RegisterCapability(const std::string& name, const std::string& provider, ak::CapabilityInvoker invoker)（runtime.h:109-111；实现 runtime/src/runtime.cpp:314-318 → CapabilityResolver::Register → registry_[name]=binding，capability_resolver.cpp:80-88）。
+Capability Invoker 签名：using CapabilityInvoker = std::function（runtime/include/capability_binding.h:36-37）——返回输出字符串，无结构化失败返回。
+授权对象获取/使用：ak::runtime_integration::IssueRuntimeExecutionAuthority(ak::runtime::Runtime&) -> RuntimeExecutionAuthorityHandle（runtime_execution_authority.hpp:92-93；实现 runtime_public_api_adapter.cpp:83-88）。Handle 为 move-only、无公开构造、仅暴露 Port()（runtime_execution_authority.hpp:52-87）。用法：authority.Port().Submit(...) / .Observe(...)（kernel_host.cpp:406-408）。
+提交/观察/读取结果 API：RuntimeInteractionPort::Submit(RuntimeInvocationRequest)->RuntimeSubmissionResult、Observe(RuntimeRequestId)->RuntimeObservation（runtime_interaction_port.hpp:83,96，覆盖于 runtime_public_api_adapter.cpp:99,200）；Runtime::GetInvocationResult(request_id)->std::optional（runtime.h:120-121，runtime.cpp:324-331）。
+能力不存在的错误路径：adapter Submit 内 !runtime_.HasCapability(capability_id) → FailSubmission("capability-not-found:"+capability_id)（accepted=true,status=failed）（runtime_public_api_adapter.cpp:133-138），Observe 亦回同一 failure（:215-219）。Host 端 ClassifyFailure（:373-375）→ 响应 error.code=capability-not-found。证据测试：k0_execution_authority_factory_test.cpp:167-194、runtime_integration_test.cpp:546-565、VLN-AVP test_kernel_host.py:119-137。
+Invoker 抛异常或返回失败：Executor::InvokeCapability（runtime_executor.cpp:93-120）——invoker 无值→kFailed；try 调用、catch(...)→kFailed（输出清空）；否则 kCompleted 且 output=invoker 返回值。→ Runtime::Run 记 kFailed；adapter → capability-invocation-failed:（runtime_public_api_adapter.cpp:192-197）。证据测试：runtime_integration_test.cpp:567-584（ThrowingInvoker）。
+重名注册行为：确定性覆盖（registry_[name]=binding；runtime.h:107-108 注释“Duplicate names overwrite deterministically”；测试 runtime_integration_test.cpp:379-381）。
+Host 专用正式接入入口 / composition：Agent-Kernel 内存在 FWA / model_to_runtime / runtime_backed_agent 等 composition 头（include/agent_kernel/fwa/、.../model_to_runtime/、.../runtime_backed_agent/），但 VLN-AVP host 不使用它们；host 直接走 授权工厂 + Runtime::RegisterCapability（kernel_host.cpp:391-409），runtime_host/README.md:33-34 称工厂为 “intended integration path”。→ 除授权工厂外是否存在“Host 专用”入口：未确认（本次未穷举 composition）；但现有 host 的既定路径已明确。
+parking.move 注册应放哪里：kernel_host.cpp 的 ExecuteViaKernel 内、紧邻 test.echo 注册处（:391）。理由：(a) RuntimeExecutionAuthorityHandle 只暴露 Port()，host 无法经 handle 调 RegisterCapability，唯一注册途径就是 Runtime::RegisterCapability（:391 现状）；(b) 该 API 在发布基线 dcd1341 即存在——本地补丁只改了 4 个文件、不含 runtime.h/runtime.cpp（docs/AGENT_KERNEL_SNAPSHOT.md:50-57），故无需改 Kernel。
+
+---
+
+E. AgentIntent 与 IPC 适配结论（M1-04A-04）
+
+数据流：
+AgentIntent(agent_intent.py) --to_payload()--> str(payload) 
+  --> vln.ipc.envelope.Request(request_id, capability_id, payload) --to_line()--> NDJSON
+  --> Host(ValidateRequestObject) --payload 原样--> RuntimeInvocationRequest --> parking.move invoker
+
+如何序列化：AgentIntent.to_payload() → json.dumps(self.to_object(), allow_nan=False, separators=(",",":"), ensure_ascii=False)（src/vln/intent/agent_intent.py 内 to_payload）。to_object() 输出 {"contract_version","intent_id","action","target":{x,y,heading}}。
+是否严格拒绝：是。非有限值在构造层被 _require_finite_number 拒绝（bool 经 type(v) is not int/float 先排除；NaN/±Inf 经 math.isfinite）；构造层拒绝缺失/未知字段、未知 action、错误版本、空白/超长 intent_id；序列化层 allow_nan=False（防线性分支）→ AgentIntentSerializationError。
+intent_id 放哪：放在 payload JSON 内部字段 intent_id，不占用 IPC envelope 字段 → 不破坏 envelope。
+request_id 由谁生成：由调用方构造 vln.ipc.envelope.Request 时提供（envelope.py Request dataclass），无自动生成；与 intent_id 概念独立（契约 §9；测试 tests/vln/test_intent.py::test_13_intent_id_is_not_request_id）。未发现任何强制二者不同的约束——它们的分离是语义约定，不是机制保证。
+capability_id 与 action 对应：固定 "parking.move"，须等于 AgentIntent.action（ACTION_PARKING_MOVE）。无动态映射（契约 §5.5/§9）。
+HostClient 对响应/拒绝/失败的处理：send()→request_line(request.to_line())；request_id 不匹配→ResponseMismatchError；host 终止→HostTerminatedError；写/读失败→TransportError；stdout 非 v1 envelope→ProtocolViolation(INVALID_RESPONSE)；无自动重试（src/vln/client/host_client.py:159-221）
+可复用集成测试 fixture：有。tests/integration/test_kernel_host.py 的 client fixture + _kernel_host_command()（读 VLN_KERNEL_HOST_EXE，缺失则 skip，:45-64）；tests/integration/test_stub_host.py 的 client fixture；两者 pytestmark = pytest.mark.integration。
+Host 是否再次解析 payload：否，已确认。Host 只校验 payload 是非空字符串（kernel_host.cpp:334-347），随后原样传入 invoker（经 adapter descriptor.payload，runtime_public_api_adapter.cpp:154）。唯一证据是 kernel_host.cpp；protocol/v1/messages.md:18 亦声明 opaque。→ AgentIntent 的结构/版本/数值校验只能在 Intelligence(Python) 侧完成；C++ 侧若要校验，必须在 invoker 内新写（当前不存在）。
+模型输出→AgentIntent 适配器：不存在。src/vln/ 下仅有 __init__.py、ipc/、client/、intent/（find 结果）；docs/ARCHITECTURE.md:80-95 规划了 vln.vlm、vln.orchestrator、vln.kernel_client、vln.verify，均未实现。vln.intent 目前只是数据契约，没有“模型提案→意图文档”的转换函数。
+
+---
+
+F. M1-04B 最小实现方案（仅为计划，未修改任何文件）
+
+F.1 计划改动点（按文件）
+
+文件  改动  目的  复用接口  风险
+
+runtime_host/kernel_host.cpp  在 ExecuteViaKernel 内、test.echo 注册旁新增 runtime->RegisterCapability("parking.move", , )（约 :391-395 之后）；新增常量 kParkingCapabilityId="parking.move"  让真实 Host 注册并执行 parking.move，走既有授权/提交/观察路径  Runtime::RegisterCapability（既有）；IssueRuntimeExecutionAuthority/Port().Submit/Observe（既有，无需改动调用点）；nlohmann 已可用  若在 C++ 侧严格复刻 AgentIntent 契约 → 与 Python 侧漂移；建议尽量薄（仅最小结构检查）
+tests/integration/test_kernel_host.py  新增 parking.move 集成用例（复用 client fixture）  断言注册后 host_kind=kernel、accepted=true、submission_status=completed、observation_status=success、execution_status=completed、output=确定性 stub；非法 payload → 确定性失败  HostClient、Request、现有 fixture  依赖外部预编译 kernel_host（VLN_KERNEL_HOST_EXE），否则 skip
+（可选）tests/vln/ 或 tests/integration/  若 M1-04B 含 Python 侧“模型输出→AgentIntent→payload”适配，则加成功/失败用例  覆盖适配边界  AgentIntent.from_payload/to_payload  属 M1-05 范围，可能本阶段不做
+pyproject.toml  无需改  packages 已含 vln.intent（:18）  —  —
+
+F.2 stub invoker 设计要点（最小可行）
+
+形式：[](const std::string& payload) -> std::string { ... }（CapabilityInvoker 签名，capability_binding.h:36）。
+输入解析/校验边界：这是本方案最需要拍板的点。由于 Host 不解析 payload，AgentIntent 的严格校验发生在 Python 侧；C++ stub 只需 (a) 用 nlohmann 解析 payload，非 JSON/非 object → 抛异常（→ 确定性 capability-invocation-failed），(b) 可选校验 action=="parking.move" 与 target 数值为有限数，(c) 返回确定性 stub 输出（例如 {"status":"stub-accepted","target":{...}} 或 "stub:parking.move:"）。
+单位/范围一致性：x/y 米、heading 弧度并规范化到 [-π,π)——保持一致只需引用 Python 侧已校验的值；C++ 侧如不重复校验，就不产生第二套单位规则（推荐：不在 C++ 重算 heading 规范化，避免第二语义源）。
+失败分类（必须说清，因现有语义受限）：
+输入拒绝（envelope 层）：仅当 capability_id/payload 空白或类型错 → invalid-field（Host envelope）。
+Capability 不存在：capability-not-found（Host 映射自 adapter failure）。
+Stub 执行失败（invoker 抛异常）：capability-invocation-failed。
+正常完成：completed/success + output。
+⚠ 注意：invoker 只能返回字符串或抛异常，无法产生“payload schema 非法 → invalid-field”这类分层错误。若要在 IPC 层区分“payload 非法”，当前架构没有该层；只能在 Python 侧发送前用 AgentIntent.from_payload 拦截，或在 C++ stub 内抛异常统一归为 capability-invocation-failed。
+结果回传：invoker 返回字符串 → Runtime ExecutionResult.output（std::any）→ adapter Observe any_cast → Host output 字段 → HostClient Response.output（test_kernel_host.py 已证明此链路对 test.echo 生效）。
+不破坏 test.echo：parking.move 是新增注册，registry_ 按名索引，不影响 test.echo；错误码/协议常量均不改。
+
+F.3 是否需改 Agent-Kernel
+
+不需要。Runtime::RegisterCapability / HasCapability / GetInvocationResult / 授权工厂均已在基线可用（本地补丁未触及 runtime.h/runtime.cpp）。parking.move 完全可在 VLN-AVP 侧（kernel_host.cpp）注册。
+
+F.4 必须保留 vs 可暂缓
+
+必须保留：IssueRuntimeExecutionAuthority 授权路径；envelope 校验与错误语义；payload 非空白；capability 非空白；invoker 异常→确定性失败；不得把 parking.move 接真实执行器（仅 stub）。
+可暂缓：并发、取消、超时、去重、幂等（Runtime 一次性生命周期，host 每请求新建 Runtime；kernel_host.cpp:20-27 明示已知限制）。
+
+---
+
+G. 测试矩阵（M1-04A-07，仅设计，不运行）
+
+G.1 AgentIntent / 适配边界（优先级 P0，M1-04B）
+用例  位置建议  验收标准
+
+合法停车意图构造+序列化  tests/vln/test_intent.py（已有，复用）  已覆盖
+缺失/未知字段、未知 action、错误版本  同上  已覆盖
+bool 作数值、NaN/Infinity  同上  已覆盖
+空白/超长 intent_id  同上  已覆盖
+非法 JSON、错误 payload 类型  同上  已覆盖
+intent_id 与 request_id 分离  同上（已有）  已覆盖
+模型草案→AgentIntent 适配（新增，若 M1-04B 做）  新 tests/vln/test_intent_adapter.py  非法草案不产生可执行意图
+
+G.2 Host / Capability（P0，M1-04B）
+用例  位置建议  验收标准
+
+parking.move 注册后正常执行  tests/integration/test_kernel_host.py  accepted=true, completed, success, execution_status=completed, output=stub
+未注册能力失败路径  同上（已有 test_unknown_capability_fails_without_fake_success）  已覆盖
+无效 payload（如非 JSON / 空）  同上（新增）  确定性失败，无假成功
+Stub invoker 执行失败  同上（新增，触发 invoker 抛异常）  capability-invocation-failed
+Host IPC 响应结构正确  同上（已有）  9 字段齐全
+test.echo 兼容性  同上（已有）  仍通过
+走正式授权/Runtime 提交（非直调 invoker）  由 Host 结构保证 + 现有 k0 测试佐证  无可绕过点
+
+G.3 闭环（P1，多数属 M1-05/M1-06）
+用例  归属  说明
+
+Mock Model 输出→AgentIntent→HostClient→Host→Stub→结果返回  M1-06  端到端闭环
+模型输出不合法 → 不进入执行  M1-05/M1-06  适配层拦截
+Stub 结果失败 → 上层可识别  M1-04B/M1-06  依赖失败分类约定
+模拟结果可用于再验证/重规划  M1-06  验证回路
+
+---
+
+H. 阻断项与可暂缓项
+
+H.1 M1-04B 开始前必须确认（阻断）
+payload 校验归属层：Host 不解析 payload（已确认）。需拍板：parking.move 输入校验全部放 Python 侧（发送前 AgentIntent.from_payload），还是 C++ invoker 内做轻量校验，或两者。这决定 stub 的失败分类语义。
+stub 输出形状：output 用何种字符串（纯文本 / JSON），能否被上层 vln.verify 解析为“可验证结果”。
+可改文件范围：确认 M1-04B 允许修改 runtime_host/kernel_host.cpp（属 VLN-AVP，非 Agent-Kernel）。
+评审记录缺口：M1-03B0 文档自述为 READY_FOR_REVIEW（非 ACCEPTED），且无 M1-03B1 落盘评审记录；需确认背景所称接受结论的来源与是否需补记录。
+
+H.2 M1-04B 之后可继续验证（非阻断）
+invoker 异常/超时语义边界；重复注册覆盖行为在 Host 场景下的表现；多能力共存回归。
+AgentIntent 极大整数是否抛原生 OverflowError（背景已提示的关注点；本次未运行，故未确认实际行为）。
+
+H.3 暂不属于本阶段
+Agent-Kernel K0 并发/生命周期/取消/安全治理；真实车辆/执行器；ROS2/Nav2/规划框架；模型接入与推理（见下节）；把 Agent-Kernel/ 转 submodule。
+
+H.4 模型环境只读核查（M1-04A-06）
+仓库中存在模型代码：否。仅 src/vln/__init__.py:4 提及 ZDTaichu5.0-9B（愿景性 docstring）；无 vln.vlm、无推理入口、无模型适配器。
+本机有权重：未发现。有界搜索 /home/gaosong（zdt）无命中；无 ~/.cache/huggingface。
+本机可成功推理：无法确认（未运行推理，且被禁止）。
+推理框架/依赖：torch 存在、PIL/numpy 存在；transformers 缺失，vllm/accelerate/sentencepiece/bitsandbytes 均缺失（importlib.util.find_spec，只读）。这与 docs/ARCHITECTURE.md:167-168 的说法一致。
+视觉观测：无代码/配置预留（configs/ 仅有 README.md，configs/README.md 把模型路径列为“计划内容”）。
+Mock Model 接口建议：定义 propose(observation, instruction) -> AgentIntent 的窄接口，其中 AgentIntent 经 from_payload/to_payload 严格校验；Mock 返回固定/参数化意图，从而在无真实模型时先打通“意图→IPC→Host→Stub→结果”闭环（属 M1-05/M1-06）。
+
+H.5 其他不一致（供负责人知悉）
+docs/ARCHITECTURE.md:67-78 称嵌套 Agent-Kernel/ 是“standalone clone（有 .git）且有大量未提交工作”，与实际不符：当前嵌套目录无 .git（普通快照），而独立克隆在 sibling 且工作区干净。该文档 §2 已过时。
+docs/ARCHITECTURE.md:99-117 引用的 Agent-Kernel/standards/schemas/agent_intent.schema.json、include/agent_kernel/contract/ 均不存在（嵌套 standards/ 仅 EngineeringStandards.md、README.md）；与 M1-03B0 §4.7 结论一致。以实际源码为准。
+
+---
+
+I. 建议的下一步（单一最优先）
+
+先完成 M1-04B 的“设计确认”并取得负责人对 §H.1 四项的裁定（尤其 payload 校验归属与 stub 输出形状），随后实现：
+
+在 runtime_host/kernel_host.cpp 的 ExecuteViaKernel 内新增 parking.move stub 注册（复用既有授权路径，不改 Kernel）；
+在 tests/integration/test_kernel_host.py 增补 parking.move 正常/失败集成用例。
+
+验收条件：capability_id="parking.move" 经真实 Kernel Host 返回 accepted=true / submission_status=completed / observation_status=success / execution_status=completed 且 output 为确定性 stub；非法输入返回确定性失败（无假成功）；test.echo 与 envelope/协议契约不变；无需改动 Agent-Kernel；不改 AgentIntent 契约。
+
+纪律声明：以上仅为计划。本次 M1-04A 未修改任何文件、未运行测试/构建、未做任何 Git 写操作；调查前后工作区实测状态完全一致（见 B 节）。

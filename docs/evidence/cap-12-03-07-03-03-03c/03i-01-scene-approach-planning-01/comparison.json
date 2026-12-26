@@ -1,0 +1,72 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-01",
+ "generated_utc": "2026-11-16T12:40:53.675078+00:00",
+ "reference_runs_from_evidence": {
+  "G": {
+   "candidate_count": 162,
+   "feasible": 0,
+   "classification_counts": {
+    "INFEASIBLE_WITHIN_SEARCHED_FAMILY": 161,
+    "UNKNOWN": 1
+   },
+   "endpoints": 1
+  },
+  "H": {
+   "candidate_count": 24,
+   "feasible": 0,
+   "classification_counts": {
+    "INFEASIBLE_KNOWN_OBSTACLE": 24
+   },
+   "endpoints": 1,
+   "families": {
+    "A_EASTWARD_LEAD_ORIGINAL_SWEEP": "eastward arc lead + unchanged 03G reference sweep",
+    "B_EASTWARD_LEAD_DELAYED_SWEEP": "eastward arc lead + delayed first arc (leading straight / angle)",
+    "C_EASTWARD_LEAD_MODIFIED_SWEEP_CONNECTION": "eastward arc lead + modified sweep connection (radius)"
+   }
+  }
+ },
+ "this_run": {
+  "candidates": 40,
+  "endpoints_derived": 15,
+  "endpoints_searched": 5,
+  "families_per_endpoint": 11,
+  "connector_kinds": [
+   "DUBINS",
+   "LAL",
+   "LALAL"
+  ],
+  "classification_counts": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 40
+  },
+  "feasible": 0
+ },
+ "expanded_space": [
+  "endpoint coverage: 03G used two fixed endpoints (its reference and its neighbourhood families) and 03H used one; this run searches the acceptance-envelope corners plus the centre (5 endpoints) and reports all 15.",
+  "per-endpoint topology: long-way LAL at 1.5x/2x the legal minimum radius and six Dubins words at 1.5x the minimum radius were not evaluated per endpoint before (03B used 3.00-3.20 m, 03E used 3.0 m per endpoint).",
+  "the endpoint envelope is derived from the measured bay centre, heading and production AlignmentTolerances, so a different bay or tolerance set yields different endpoints.",
+  "staging-entry scenes reuse the production bay03 Alignment/Entry audit; the same endpoint derivation is exercised against the real Entry route."
+ ],
+ "not_expanded": [
+  "no new physically legal approach direction exists for the north-strip scene: vln.carla.target_slot_usability states it has no per-stall Entry/Alignment geometry, so the only legal pre-entry poses are the in-bay acceptance envelope.",
+  "the endpoint envelope is +/-0.08 m longitudinal and +/-0.15 m lateral, which cannot move the long-arc loop far enough to clear both the F cells and the C02 cluster."
+ ],
+ "evaluator_cross_check": {
+  "available": true,
+  "reference_candidate_id": "ALT_C_RL_d-35_r14.50_r23.00_l0.00_offline_l-0.080_t-0.150",
+  "reference": {
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 25.996367
+  },
+  "this_run": {
+   "candidate_id": "I_offline_l-0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 25.996367
+  },
+  "identical": true
+ }
+}

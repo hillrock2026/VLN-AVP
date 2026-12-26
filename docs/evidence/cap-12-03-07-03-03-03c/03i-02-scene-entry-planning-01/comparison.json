@@ -1,0 +1,87 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-02",
+ "generated_utc": "2026-11-16T14:46:57.526123+00:00",
+ "classification_vocabulary": {
+  "FEASIBLE_WITHIN_CHECKED_CONSTRAINTS": "FEASIBLE",
+  "INFEASIBLE_KNOWN_OBSTACLE": "INFEASIBLE_KNOWN_OBSTACLE",
+  "UNKNOWN_OCCUPANCY": "UNKNOWN",
+  "OUTSIDE_GRID": "OUTSIDE_GRID",
+  "INVALID_TARGET_GEOMETRY": "INVALID_TARGET_GEOMETRY",
+  "INVALID_ENTRY_DIRECTION": "INVALID_ENTRY_DIRECTION",
+  "ALIGNMENT_INCOMPATIBLE": "ALIGNMENT_INCOMPATIBLE",
+  "ENTRY_INCOMPATIBLE": "ENTRY_INCOMPATIBLE",
+  "KINEMATICALLY_INFEASIBLE": "INFEASIBLE_KINEMATICS",
+  "SEARCH_LIMIT_REACHED": "SEARCH_LIMIT_REACHED",
+  "PENDING": "PENDING_DOWNSTREAM",
+  "PENDING_BOUNDARY_VERIFICATION": "PENDING_BOUNDARY_VERIFICATION",
+  "INFEASIBLE_GEOMETRY": "INFEASIBLE_GEOMETRY"
+ },
+ "group_a_in_bay_regression": {
+  "candidate_count": 40,
+  "classification_counts": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 40
+  },
+  "matches_03i01": {
+   "available": true,
+   "reference_candidate_count": 40,
+   "candidate_count": 40,
+   "missing_from_this_run": [],
+   "mismatches": [],
+   "identical": true
+  }
+ },
+ "group_b_entry_planning": {
+  "entry_plan_status": "OK",
+  "legal_direction_count": 1,
+  "entry_candidate_count": 1,
+  "staging_endpoint_count": 15,
+  "candidate_count": 40,
+  "classification_counts": {
+   "INFEASIBLE_KNOWN_OBSTACLE": 40
+  },
+  "plan_status": "OK",
+  "ranked_feasible": []
+ },
+ "group_c_bay03_production": {
+  "endpoint_count": 15,
+  "ok_count": 4
+ },
+ "automation_evidence": {
+  "entry_target_changes_connector": {
+   "in_bay_candidate_count": 40,
+   "staging_candidate_count": 40,
+   "in_bay_first_candidate": "I_offline_l+0.000_t+0.000_LAL_LONG_r4.50",
+   "staging_first_candidate": "I_staging_s0.420_l+0.000_LAL_LONG_r4.50",
+   "target_endpoint_pose_in_bay_m": {
+    "endpoint_id": "offline_l+0.000_t+0.000",
+    "x": -8.97,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 5.97,
+    "lateral_m": 0.0,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   "target_endpoint_pose_staging_m": {
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "x": -2.58,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.0,
+    "source": "scene_entry_handoff"
+   }
+  },
+  "synthetic_scene_tests": [
+   "tests/vln/test_target_entry_geometry.py::test_bay_translation_changes_target_geometry",
+   "tests/vln/test_target_entry_geometry.py::test_bay_rotation_changes_entry_direction",
+   "tests/vln/test_target_entry_geometry.py::test_bay_size_changes_mouth",
+   "tests/vln/test_target_entry_geometry.py::test_opening_side_change_is_fail_closed",
+   "tests/vln/test_target_entry_geometry.py::test_obstacle_on_staging_envelope_is_rejected",
+   "tests/vln/test_target_entry_geometry.py::test_start_pose_changes_connector_geometry"
+  ],
+  "hidden_w6_constants_in_generic_module": false
+ }
+}

@@ -1,0 +1,679 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-01",
+ "generated_utc": "2026-11-16T12:40:53.675078+00:00",
+ "derivation": {
+  "mode": "in_bay_alignment",
+  "source": "SearchInputs measured bay centre/heading + production tolerances",
+  "rule": "bay centre + production AlignmentTolerances acceptance envelope along the measured bay heading",
+  "longitudinal_offsets_m": [
+   0.0,
+   0.08
+  ],
+  "lateral_offsets_m": [
+   -0.15,
+   -0.075,
+   0.0,
+   0.075,
+   0.15
+  ]
+ },
+ "production_equivalence": {
+  "production_endpoint_count": 15,
+  "derived_endpoint_count": 15,
+  "identical": true,
+  "mismatches": [],
+  "reference": "vln.carla.north_strip_w6_reassessment.build_w6_endpoints"
+ },
+ "endpoints": [
+  {
+   "endpoint_id": "offline_l-0.080_t-0.150",
+   "x": -8.89,
+   "y": -12.875,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": -0.15,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l-0.080_t-0.075",
+   "x": -8.89,
+   "y": -12.95,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": -0.075,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l-0.080_t+0.000",
+   "x": -8.89,
+   "y": -13.025,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": 0.0,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l-0.080_t+0.075",
+   "x": -8.89,
+   "y": -13.1,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": 0.075,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l-0.080_t+0.150",
+   "x": -8.89,
+   "y": -13.175,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": 0.15,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.000_t-0.150",
+   "x": -8.97,
+   "y": -12.875,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.0,
+   "lateral_m": -0.15,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.000_t-0.075",
+   "x": -8.97,
+   "y": -12.95,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.0,
+   "lateral_m": -0.075,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.000_t+0.000",
+   "x": -8.97,
+   "y": -13.025,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.0,
+   "lateral_m": 0.0,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.000_t+0.075",
+   "x": -8.97,
+   "y": -13.1,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.0,
+   "lateral_m": 0.075,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.000_t+0.150",
+   "x": -8.97,
+   "y": -13.175,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.0,
+   "lateral_m": 0.15,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.080_t-0.150",
+   "x": -9.05,
+   "y": -12.875,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": -0.15,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.080_t-0.075",
+   "x": -9.05,
+   "y": -12.95,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": -0.075,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.080_t+0.000",
+   "x": -9.05,
+   "y": -13.025,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": 0.0,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.080_t+0.075",
+   "x": -9.05,
+   "y": -13.1,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": 0.075,
+   "source": "scene_alignment_acceptance_envelope"
+  },
+  {
+   "endpoint_id": "offline_l+0.080_t+0.150",
+   "x": -9.05,
+   "y": -13.175,
+   "yaw_rad": 3.141593,
+   "yaw_deg": -180.0,
+   "standoff_m": 0.08,
+   "lateral_m": 0.15,
+   "source": "scene_alignment_acceptance_envelope"
+  }
+ ],
+ "searched_endpoint_ids": [
+  "offline_l+0.000_t+0.000",
+  "offline_l+0.080_t+0.150",
+  "offline_l+0.080_t-0.150",
+  "offline_l-0.080_t+0.150",
+  "offline_l-0.080_t-0.150"
+ ],
+ "family_grid": {
+  "offline_l+0.000_t+0.000": [
+   {
+    "family_id": "LAL_LONG_r4.50",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LAL_LONG_r6.00",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 6.0
+    }
+   },
+   {
+    "family_id": "LAL_SHORT_r3.00",
+    "kind": "LAL_SHORT",
+    "word": "",
+    "parameters": {
+     "radius_m": 3.0
+    }
+   },
+   {
+    "family_id": "DUBINS_LSL_r4.50",
+    "kind": "DUBINS",
+    "word": "LSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSR_r4.50",
+    "kind": "DUBINS",
+    "word": "RSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LSR_r4.50",
+    "kind": "DUBINS",
+    "word": "LSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSL_r4.50",
+    "kind": "DUBINS",
+    "word": "RSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RLR_r4.50",
+    "kind": "DUBINS",
+    "word": "RLR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LRL_r4.50",
+    "kind": "DUBINS",
+    "word": "LRL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 0.0
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 1.5
+    }
+   }
+  ],
+  "offline_l+0.080_t+0.150": [
+   {
+    "family_id": "LAL_LONG_r4.50",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LAL_LONG_r6.00",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 6.0
+    }
+   },
+   {
+    "family_id": "LAL_SHORT_r3.00",
+    "kind": "LAL_SHORT",
+    "word": "",
+    "parameters": {
+     "radius_m": 3.0
+    }
+   },
+   {
+    "family_id": "DUBINS_LSL_r4.50",
+    "kind": "DUBINS",
+    "word": "LSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSR_r4.50",
+    "kind": "DUBINS",
+    "word": "RSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LSR_r4.50",
+    "kind": "DUBINS",
+    "word": "LSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSL_r4.50",
+    "kind": "DUBINS",
+    "word": "RSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RLR_r4.50",
+    "kind": "DUBINS",
+    "word": "RLR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LRL_r4.50",
+    "kind": "DUBINS",
+    "word": "LRL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 0.0
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 1.5
+    }
+   }
+  ],
+  "offline_l+0.080_t-0.150": [
+   {
+    "family_id": "LAL_LONG_r4.50",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LAL_LONG_r6.00",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 6.0
+    }
+   },
+   {
+    "family_id": "LAL_SHORT_r3.00",
+    "kind": "LAL_SHORT",
+    "word": "",
+    "parameters": {
+     "radius_m": 3.0
+    }
+   },
+   {
+    "family_id": "DUBINS_LSL_r4.50",
+    "kind": "DUBINS",
+    "word": "LSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSR_r4.50",
+    "kind": "DUBINS",
+    "word": "RSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LSR_r4.50",
+    "kind": "DUBINS",
+    "word": "LSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSL_r4.50",
+    "kind": "DUBINS",
+    "word": "RSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RLR_r4.50",
+    "kind": "DUBINS",
+    "word": "RLR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LRL_r4.50",
+    "kind": "DUBINS",
+    "word": "LRL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 0.0
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 1.5
+    }
+   }
+  ],
+  "offline_l-0.080_t+0.150": [
+   {
+    "family_id": "LAL_LONG_r4.50",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LAL_LONG_r6.00",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 6.0
+    }
+   },
+   {
+    "family_id": "LAL_SHORT_r3.00",
+    "kind": "LAL_SHORT",
+    "word": "",
+    "parameters": {
+     "radius_m": 3.0
+    }
+   },
+   {
+    "family_id": "DUBINS_LSL_r4.50",
+    "kind": "DUBINS",
+    "word": "LSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSR_r4.50",
+    "kind": "DUBINS",
+    "word": "RSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LSR_r4.50",
+    "kind": "DUBINS",
+    "word": "LSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSL_r4.50",
+    "kind": "DUBINS",
+    "word": "RSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RLR_r4.50",
+    "kind": "DUBINS",
+    "word": "RLR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LRL_r4.50",
+    "kind": "DUBINS",
+    "word": "LRL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 0.0
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 1.5
+    }
+   }
+  ],
+  "offline_l-0.080_t-0.150": [
+   {
+    "family_id": "LAL_LONG_r4.50",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LAL_LONG_r6.00",
+    "kind": "LAL_LONG",
+    "word": "",
+    "parameters": {
+     "radius_m": 6.0
+    }
+   },
+   {
+    "family_id": "LAL_SHORT_r3.00",
+    "kind": "LAL_SHORT",
+    "word": "",
+    "parameters": {
+     "radius_m": 3.0
+    }
+   },
+   {
+    "family_id": "DUBINS_LSL_r4.50",
+    "kind": "DUBINS",
+    "word": "LSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSR_r4.50",
+    "kind": "DUBINS",
+    "word": "RSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LSR_r4.50",
+    "kind": "DUBINS",
+    "word": "LSR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RSL_r4.50",
+    "kind": "DUBINS",
+    "word": "RSL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_RLR_r4.50",
+    "kind": "DUBINS",
+    "word": "RLR",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "DUBINS_LRL_r4.50",
+    "kind": "DUBINS",
+    "word": "LRL",
+    "parameters": {
+     "radius_m": 4.5
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 0.0
+    }
+   },
+   {
+    "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+    "kind": "LALAL_RL",
+    "word": "",
+    "parameters": {
+     "radius1_m": 4.5,
+     "radius2_m": 3.0,
+     "delta1_rad": -0.610865238,
+     "delta2_rad": 5.061454831,
+     "leading_straight_m": 1.5
+    }
+   }
+  ]
+ }
+}

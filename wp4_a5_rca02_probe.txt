@@ -1,0 +1,1215 @@
+========== 1. MAIN REPOSITORY ==========
+cap-learn-04-trajectory-to-skill
+62864eb7efc9ca3eb457d41a0916817017bab1f5
+ M Agent-Kernel/include/agent_kernel/agent/runtime/runtime_invocation_request.hpp
+ M Agent-Kernel/include/agent_kernel/agent/runtime/runtime_submission_result.hpp
+ M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_execution_authority.hpp
+ M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_public_api_adapter.hpp
+ M Agent-Kernel/src/CMakeLists.txt
+ M Agent-Kernel/src/runtime_integration/CMakeLists.txt
+ M Agent-Kernel/src/runtime_integration/runtime_public_api_adapter.cpp
+ M Agent-Kernel/tests/CMakeLists.txt
+ M docs/evidence/vln-avp-cap-08c-02/planner_bridge_stderr.log
+ M docs/evidence/vln-avp-cap-08c-02/result.json
+ M runtime_host/CMakeLists.txt
+ M runtime_host/README.md
+ M runtime_host/kernel_host.cpp
+ M scripts/cap130102_graph_parking.py
+ M scripts/carla_cap07b03_align.py
+ M scripts/carla_cap07b04_entry.py
+ M scripts/carla_cap07b05_refine.py
+ M scripts/carla_cap07b06_final_verify.py
+ M scripts/carla_cap08c01_session_parking.py
+ M scripts/carla_cap08c02_live_parking.py
+ M scripts/carla_vln_navigate.py
+ M src/vln/carla/alignment_control.py
+ M src/vln/carla/alignment_lateral.py
+ M src/vln/carla/alignment_route.py
+ M src/vln/carla/authorization.py
+ M src/vln/carla/auto_task_understanding.py
+ M src/vln/carla/automatic_target_grounding.py
+ M src/vln/carla/dynamic_hit_attribution.py
+ M src/vln/carla/entry_control.py
+ M src/vln/carla/entry_maneuvers.py
+ M src/vln/carla/entry_reachability.py
+ M src/vln/carla/entry_route.py
+ M src/vln/carla/entry_scene.py
+ M src/vln/carla/experiment_integration.py
+ M src/vln/carla/joint_staging_feasibility.py
+ M src/vln/carla/live_candidate_grounding.py
+ M src/vln/carla/live_planning.py
+ M src/vln/carla/north_w6_required_region_capture.py
+ M src/vln/carla/reposition_maneuvers.py
+ M src/vln/carla/scene_adaptive_planning.py
+ M src/vln/carla/scene_constraints.py
+ M src/vln/carla/scene_entry_maneuvers.py
+ M src/vln/carla/scene_snapshot.py
+ M src/vln/carla/scene_understanding.py
+ M src/vln/carla/target_region_capture.py
+ M src/vln/ipc/envelope.py
+ M src/vln/parking/alignment.py
+ M src/vln/parking/entry_recovery.py
+ M src/vln/parking/entry_restaging.py
+ M src/vln/parking/restage_lifecycle.py
+ M src/vln/skills/__init__.py
+ M src/vln/skills/composer.py
+ M src/vln/skills/contract.py
+ M src/vln/skills/lifecycle_evidence.py
+ M src/vln/skills/live_driver.py
+ M src/vln/skills/live_pipeline.py
+ M src/vln/skills/planner_graph_adapter.py
+ M src/vln/skills/planning.py
+ M src/vln/skills/production_dispatch.py
+ M src/vln/skills/production_requirement_execution.py
+ M src/vln/skills/production_stages.py
+ M src/vln/skills/session_runtime.py
+ M src/vln/skills/validator.py
+ M src/vln/vlm/server_client.py
+ M tests/integration/test_kernel_host.py
+ M tests/vln/test_ab02_02_05_alignment_reachability.py
+ M tests/vln/test_alignment_route_control.py
+ M tests/vln/test_approach_feasibility.py
+ M tests/vln/test_cap15_03_03_parameter_instantiation.py
+ M tests/vln/test_cap15_03_04_02_02_production_requirement_execution.py
+ M tests/vln/test_cap16_02_03_02a02_steering_telemetry.py
+ M tests/vln/test_cap16_02_03_02a03b_steering_experiment_integration.py
+ M tests/vln/test_cap16_03_06_01_telemetry_fail_closed.py
+ M tests/vln/test_cap16_03_06_03_02a_production_integration.py
+ M tests/vln/test_cap17_01_01_scene_understanding.py
+ M tests/vln/test_cap18_01c04_01_entry_recovery.py
+ M tests/vln/test_cap18_01c04_02a_evidence_freshness.py
+ M tests/vln/test_cap18_01c_02_approach_reference.py
+ M tests/vln/test_cap18_02_03_descriptor_and_endpoint.py
+ M tests/vln/test_cap18_03_07_00_normal_entry_authorization.py
+ M tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py
+ M tests/vln/test_cap18_03_08_06_02_alignment_lateral.py
+ M tests/vln/test_cap18_03_08_08_alignment_recovery.py
+ M tests/vln/test_cap18_03_08_20_wp2_production_integration.py
+ M tests/vln/test_cap18_03_08_22_entry_aware_staging.py
+ M tests/vln/test_north_w6_required_region_capture.py
+ M tests/vln/test_scene_snapshot.py
+?? "-files --others --exclude-standard"
+?? Agent-Kernel/include/agent_kernel/authorization/
+?? Agent-Kernel/src/authorization/
+?? Agent-Kernel/tests/authorization/
+?? CAP-18.03-08-31_GLM_Independent_Review.md
+?? CAP-18.03-08-32_GLM_Independent_Review.md
+?? CAP-18.03-08-34_GLM_PreExecution_Review.md
+?? CAP-18.03-08-36_GLM_Handoff_Readiness_Review.md
+?? CAP-18.03-08-38_GLM_Independent_Review.md
+?? CAP-18.03-08-39-D2_GLM_Independent_Audit.md
+?? CAP-18.03-08-40A_GLM_Independent_Audit.md
+?? CAP-18.03-08-42_IMPLEMENTATION_REPORT.md
+?? CAP-SIM-LOOP-12-RCA-01-A-READONLY-EXTRACTION.md
+?? CAP-SIM-LOOP-12-RCA-01-B-GLM-INDEPENDENT-REVIEW.md
+?? CAP-SIM-LOOP-12-WP3-A-GLM-INDEPENDENT-REVIEW.md
+?? CAP-SIM-LOOP-12-WP3-A-R1-FINAL-ACCEPTANCE-REPORT.md
+?? CAP-SIM-LOOP-13-WP1-B-REAL-VALIDATION-REPORT.md
+?? CAP-SIM-LOOP-13-WP2-A-PHASE1-GLM-5.3-INDEPENDENT-ACCEPTANCE-REVIEW.md
+?? CAP-SIM-LOOP-13-WP2-B-GLM-5.3-INDEPENDENT-ACCEPTANCE-REVIEW.md
+?? CAP-SIM-LOOP-13-WP3-A-GLM-5.3-INDEPENDENT-ACCEPTANCE-REVIEW.md
+?? artifacts/
+?? cap15_03_03_fix_git_state.txt
+?? cap15_03_04_02_01_git_state.txt
+?? cap15_03_04_03_live_graph_execution_status.txt
+?? cap15_06_03_01_carla_python_runtime_check.txt
+?? cap15_06_03_01_carla_runtime_resolution_check.txt
+?? cap15_06_03_02_stage_a_r2_result_summary.txt
+?? cap15_06_03_02_stage_a_r2_stdout.txt
+?? cap15_carla_live_state_check.txt
+?? cap15_execution_chain_snapshot.txt
+?? cap16_02_03_02a02_audit.txt
+?? cap18_03_08_17_source_snapshot.txt
+?? cap18_03_08_17_state_check.txt
+?? cap18_03_08_26_alignment_terminal_diff.txt
+?? cap18_03_08_38_git_diff.txt
+?? cap25_alignment_restaging_sources.txt
+?? cap25_run01_real_evidence_batch1.txt
+?? cap25_run01_real_evidence_batch1.zip
+?? cap_learn_02_05_runtime_state_snapshot.txt
+?? cap_sim_loop_10_wp1_r1_state_check.txt
+?? configs/ab03_07_baseline_run04.json
+?? configs/ab03_07_baseline_run04_r2.json
+?? configs/ab03_07_w4_bay11.json
+?? configs/ab03_08_03a_start03_heading_r1.json
+?? configs/ab03_08_03a_w7_ahead_nominal.json
+?? configs/ab03_08_03a_w7_ahead_nominal_r1.json
+?? configs/cap16_02_03_02a03a_steering_experiment.json
+?? configs/cap16_03_06_03_02a_three_step_steering_experiment.json
+?? configs/cap180307_entry_steering_experiment.json
+?? configs/cap180307_steering_experiment.json
+?? configs/cap18_03_08_07_w7_bay03_yaw120.json
+?? configs/cap_learn_02_02_acquisition.json
+?? configs/cap_learn_02_02_acquisition_declared.json
+?? configs/cap_learn_02_02_acquisition_declared_start2.json
+?? configs/cap_learn_02_02_smoke.json
+?? configs/cap_learn_02_02_w7_bay03_yaw100.json
+?? docs/CAP-15-AUTO-SKILL-DEMO-01A-UNSEEN-SCENE-BOOTSTRAP.md
+?? docs/M1-VLN-AVP-CAP-13-01-02-REVIEW.md
+?? docs/evidence/CAP-SIM-LOOP-07-GLM-READONLY-ROOT-CAUSE-REPORT.md
+?? docs/evidence/CAP-SIM-LOOP-08-RCA-GLM-REPORT.md
+?? docs/evidence/CAP-SIM-LOOP-09-RCA-GLM-REPORT.md
+?? docs/evidence/ab-01/
+?? docs/evidence/ab-02-02-02a/
+?? docs/evidence/ab-02-02-03/
+?? docs/evidence/ab-02-02-04/
+?? docs/evidence/ab-02-02-05/
+?? docs/evidence/ab-02-02-06/
+?? docs/evidence/ab-02-02-08/
+?? docs/evidence/ab-02-02-09/
+?? docs/evidence/ab-02-02-10-02/
+?? docs/evidence/ab-02-02-10-03/
+?? docs/evidence/ab-02/
+?? docs/evidence/ab-03-01-01/
+?? docs/evidence/ab-03-01-02/
+?? docs/evidence/ab-03-02-01/
+?? docs/evidence/ab-03-02-02/
+?? docs/evidence/ab-03-02-03/
+?? docs/evidence/ab-03-02-04/
+?? docs/evidence/ab-03-02-05/
+?? docs/evidence/ab-03-03-02/
+?? docs/evidence/ab-03-03-03-01/
+?? docs/evidence/ab-03-03-04/
+?? docs/evidence/ab-03-03-05/
+?? docs/evidence/c2-01/
+?? docs/evidence/cap-08a-01/
+?? docs/evidence/cap-08b-01-attempt1-arg-validation/
+?? docs/evidence/cap-08b-01-attempt2-stopped-before-model/
+?? docs/evidence/cap-08b-01-attempt3-stale-floor/
+?? docs/evidence/cap-08b-01-attempt4-real-model-arbitration-bug/
+?? docs/evidence/cap-08b-01/
+?? docs/evidence/cap-08b-02/
+?? docs/evidence/cap-08c-01-attempt1-keyerror/
+?? docs/evidence/cap-08c-01-attempt2-session-mismatch/
+?? docs/evidence/cap-08c-01-preflight/
+?? docs/evidence/cap-08c-01/
+?? docs/evidence/cap-12-03-07-02/
+?? docs/evidence/cap-12-03-07-03-03-01/
+?? docs/evidence/cap-12-03-07-03-03-02/
+?? docs/evidence/cap-12-03-07-03-03-03a/
+?? docs/evidence/cap-12-03-07-03-03-03b/
+?? docs/evidence/cap-12-03-07-03-03-03c/03b-merged-run-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_capture_r1/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_inventory/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_merged_r1/
+?? docs/evidence/cap-12-demo-01/
+?? docs/evidence/cap-12-demo-02/
+?? docs/evidence/cap-13-01-01/
+?? docs/evidence/cap-13-01-02/
+?? docs/evidence/cap-14-01/
+?? docs/evidence/cap-15-02-01/
+?? docs/evidence/cap-15-02-02/
+?? docs/evidence/cap-15-02-03/
+?? docs/evidence/cap-15-02-04-01/
+?? docs/evidence/cap-15-02-04-02b/
+?? docs/evidence/cap-15-03-04-03/
+?? docs/evidence/cap-15-03-04-04/
+?? docs/evidence/cap-15-04-02/
+?? docs/evidence/cap-15-04-03/
+?? docs/evidence/cap-15-05-02/
+?? docs/evidence/cap-15-05-03/
+?? docs/evidence/cap-15-05-05-02/
+?? docs/evidence/cap-15-05-06-01b/
+?? docs/evidence/cap-15-06-03-02/
+?? docs/evidence/cap-15-06-03-04/
+?? docs/evidence/cap-15-06-03-05/
+?? docs/evidence/cap-15-06-03-06/
+?? docs/evidence/cap-15-06-03-07/
+?? docs/evidence/cap-15-07-01/
+?? docs/evidence/cap-15-07-02a/
+?? docs/evidence/cap-15-07-02b/
+?? docs/evidence/cap-15-07-03-01/
+?? docs/evidence/cap-15-auto-skill-demo-01a/
+?? docs/evidence/cap-15-auto-skill-demo-01b/
+?? docs/evidence/cap-15-demo-01-03/
+?? docs/evidence/cap-16-01-01/
+?? docs/evidence/cap-16-01-02a/
+?? docs/evidence/cap-16-01-03-01/
+?? docs/evidence/cap-16-01-03-02/
+?? docs/evidence/cap-16-01-03-03a/
+?? docs/evidence/cap-16-01-03-03b/
+?? docs/evidence/cap-16-01-04/
+?? docs/evidence/cap-16-01-05/
+?? docs/evidence/cap-16-02-01/
+?? docs/evidence/cap-16-02-03-01/
+?? docs/evidence/cap-16-03-06-02-real-ego/
+?? docs/evidence/cap-16-03-06-02-real/
+?? docs/evidence/cap-17-01-01/
+?? docs/evidence/cap-17-02-01/
+?? docs/evidence/cap-17-02-02/
+?? docs/evidence/cap-17-02-03-01/
+?? docs/evidence/cap-17-02-03-02a/
+?? docs/evidence/cap-17-02-03-02b/
+?? docs/evidence/cap-17-02-03-02c/
+?? docs/evidence/cap-17-02-03-02e/
+?? docs/evidence/cap-17-02-03-02f/
+?? docs/evidence/cap-17-02-03-03a/
+?? docs/evidence/cap-18-03-08-01/
+?? docs/evidence/cap-18-03-08-02/
+?? docs/evidence/cap-18-03-08-03/
+?? docs/evidence/cap-18-03-08-04/
+?? docs/evidence/cap-sim-closed-loop-08-20261217-152454/
+?? docs/evidence/cap-sim-closed-loop-08b-20261217-160903/
+?? docs/evidence/cap-sim-closed-loop-09-20261218-013417/
+?? docs/evidence/cap-sim-closed-loop-20261217-202042/
+?? docs/evidence/cap-sim-closed-loop-20261217-202856/
+?? docs/evidence/cap-sim-closed-loop-20261217-203805/
+?? docs/evidence/cap-sim-closed-loop-20261217-204746/
+?? docs/evidence/cap-sim-closed-loop-20261217-210355/
+?? docs/evidence/cap-sim-closed-loop-20261217-211943/
+?? docs/evidence/cap-sim-debug-approach-20261217-210206/
+?? docs/evidence/cap-sim-debug-approach-20261217-210311/
+?? docs/evidence/cap-sim-debug-approach-20261217-210336/
+?? docs/evidence/cap-sim-loop-11-wp1-01/
+?? docs/evidence/cap-sim-loop-11-wp1-02/
+?? docs/evidence/cap-sim-loop-11-wp1-03/
+?? docs/evidence/cap-sim-loop-11-wp1-04/
+?? docs/evidence/cap-sim-loop-11-wp1-05/
+?? docs/evidence/cap-sim-loop-12-wp2-r1-offline-replay/
+?? docs/evidence/cap-sim-loop-12-wp2-r2/
+?? docs/evidence/cap-sim-loop-12-wp3-b-phase1-offline-replay/
+?? docs/evidence/cap07a/
+?? docs/evidence/cap07b-01-w4-4096/
+?? docs/evidence/cap07b-01-w6/
+?? docs/evidence/cap07b-01/
+?? docs/evidence/carla-01a/
+?? docs/evidence/carla-01b/
+?? docs/evidence/carla-01c/
+?? docs/evidence/carla-01d/
+?? docs/evidence/carla-01e/
+?? docs/evidence/carla-02-regression-01b-nominal/
+?? docs/evidence/carla-02-regression-01b-obstacle/
+?? docs/evidence/carla-02-run2/
+?? docs/evidence/carla-02-run3/
+?? docs/evidence/carla-02-run4/
+?? docs/evidence/carla-02-run5/
+?? docs/evidence/carla-02-run6/
+?? docs/evidence/carla-02-safety-auth-fail/
+?? docs/evidence/carla-02-safety-intent-reject/
+?? docs/evidence/carla-02/
+?? docs/evidence/carla-03a-regression-01b-nominal/
+?? docs/evidence/carla-03a-regression-01b-obstacle/
+?? docs/evidence/carla-03a-run2/
+?? docs/evidence/carla-03a-run3/
+?? docs/evidence/carla-03a/
+?? docs/evidence/carla-03b-regression-01b-nominal/
+?? docs/evidence/carla-03b-regression-01b-obstacle/
+?? docs/evidence/carla-03b-routeA-w4-goal/
+?? docs/evidence/carla-03b-routeB-w6-w9-run2/
+?? docs/evidence/carla-03b-routeB-w6-w9/
+?? docs/evidence/carla-03b-routeC-w4-w9/
+?? docs/evidence/carla-03b-routeC-w8-goal-run2/
+?? docs/evidence/carla-03b-routeC-w8-goal-run3/
+?? docs/evidence/carla-03b-routeC-w8-goal-run4/
+?? docs/evidence/carla-03b-routeC-w8-goal-run5/
+?? docs/evidence/carla-03b-routeC-w8-goal/
+?? docs/evidence/carla-03b/
+?? docs/evidence/carla-04a02-direct/
+?? docs/evidence/carla-04a02-goalA-final/
+?? docs/evidence/carla-04a02-goalA-final2/
+?? docs/evidence/carla-04a02-goalA-negative-red/
+?? docs/evidence/carla-04a02-goalA-negative2/
+?? docs/evidence/carla-04a02-goalA-run2/
+?? docs/evidence/carla-04a02-goalA-run3/
+?? docs/evidence/carla-04a02-goalA-run4/
+?? docs/evidence/carla-04a02-goalA/
+?? docs/evidence/carla-04a02-goalB-final/
+?? docs/evidence/carla-04a02-goalB-final2/
+?? docs/evidence/carla-04a02-goalB-run1/
+?? docs/evidence/carla-04b-goalA-far-final/
+?? docs/evidence/carla-04b-goalA-far-final2/
+?? docs/evidence/carla-04b-goalA-far-final3/
+?? docs/evidence/carla-04b-goalA-far-run1/
+?? docs/evidence/carla-04b-goalA-far-run2/
+?? docs/evidence/carla-04b-goalA-far-run3/
+?? docs/evidence/carla-04b-goalA-far-run4/
+?? docs/evidence/carla-04b-goalA-far-run5/
+?? docs/evidence/carla-04b-goalB-far-final/
+?? docs/evidence/carla-04b-goalB-far-final2/
+?? docs/evidence/carla-04b-goalB-far-final3/
+?? docs/evidence/carla-04b-goalB-far-final4/
+?? docs/evidence/carla-04b-goalB-far/
+?? docs/evidence/carla-04b-goalB-fork-direct/
+?? docs/evidence/carla-04b-goalB-fork-final/
+?? docs/evidence/carla-04b-goalB-fork-final2/
+?? docs/evidence/carla-04b-goalB-fork/
+?? docs/evidence/carla-04b-negative-wrong-target-final/
+?? docs/evidence/carla-04b-negative-wrong-target-final2/
+?? docs/evidence/carla-04b-negative-wrong-target/
+?? docs/evidence/carla-04b-preflight/
+?? docs/evidence/carla-04b-verification.json
+?? docs/evidence/carla-04c-multipoint-run1/
+?? docs/evidence/carla-04c-multipoint-run2/
+?? docs/evidence/carla-04c-multipoint-run3/
+?? docs/evidence/carla-04c-multipoint-run4/
+?? docs/evidence/carla-04c-negative-identity/
+?? docs/evidence/carla-04c-negative-j2-conflict/
+?? docs/evidence/carla-04c-negative-unreachable-precheck.txt
+?? docs/evidence/carla-04c-preflight/
+?? docs/evidence/carla-04c-regression-goalB-fork/
+?? docs/evidence/carla-04c-verification.json
+?? docs/evidence/carla-04d-preflight/
+?? docs/evidence/carla-04d-recovery-run1/
+?? docs/evidence/carla-04d-recovery-run2/
+?? docs/evidence/carla-04d-recovery-run3/
+?? docs/evidence/carla-04d-recovery-run4/
+?? docs/evidence/carla-04d-recovery-run5/
+?? docs/evidence/carla-04d-recovery-run6/
+?? docs/evidence/carla-04d-recovery-run7/
+?? docs/evidence/carla-04d-recovery-run8/
+?? docs/evidence/carla-04d-recovery-run9/
+?? docs/evidence/carla-04d-verification.json
+?? docs/evidence/carla-05a-preflight/
+?? docs/evidence/carla-05a-recovery-east-run1/
+?? docs/evidence/carla-05a-recovery-east-upstream-run1/
+?? docs/evidence/carla-05a-recovery-north-control-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run1/
+?? docs/evidence/carla-05a-recovery-upstream-run2/
+?? docs/evidence/carla-05b-preflight/
+?? docs/evidence/carla-05b-recovery-a-run1/
+?? docs/evidence/carla-05b-recovery-a-run2/
+?? docs/evidence/carla-05b-recovery-a-upstream-run1/
+?? docs/evidence/carla-05b-recovery-a-upstream-run2/
+?? docs/evidence/carla-05b-recovery-b-run1/
+?? docs/evidence/carla-05b-recovery-c-run1/
+?? docs/evidence/carla-05b-recovery-c-run2/
+?? docs/evidence/carla-06-preflight/
+?? docs/evidence/carla-07b/
+?? docs/evidence/carla-07c/
+?? docs/evidence/carla-07d/
+?? docs/evidence/carla-demo-01-medium-preflight/
+?? docs/evidence/carla-demo-01-preflight/
+?? docs/evidence/carla-demo-01/
+?? docs/evidence/carla-demo-02/
+?? docs/evidence/carla-demo-03/
+?? docs/evidence/carla-demo-04/
+?? docs/evidence/carla-demo-04b/
+?? docs/evidence/carla-demo-05a/
+?? docs/evidence/carla-demo-05b/
+?? docs/evidence/carla-demo-06a/
+?? docs/evidence/carla-demo-07a/
+?? docs/evidence/carla-demo-07b/
+?? docs/evidence/carla-demo-08a/
+?? docs/evidence/post-04-01-geo-01/
+?? docs/evidence/post-04-01-real-02/
+?? docs/evidence/vln-avp-cap-08c-02-demo-attempt1-binding-model-error/
+?? docs/evidence/vln-avp-cap-08c-02-demo/
+?? docs/evidence/vln-avp-cap-08c-02/trace.jsonl
+?? docs/evidence/vln-avp-cap-09a-03/
+?? docs/evidence/vln-avp-cap-10a-01/
+?? docs/evidence/vln-avp-cap-10b-01a/
+?? docs/evidence/vln-avp-cap-10b-01b/
+?? docs/evidence/vln-avp-cap-10b-01c/
+?? docs/evidence/vln-avp-cap-10b-02/
+?? docs/evidence/vln-avp-cap-11a-03/
+?? docs/evidence/vln-avp-cap-11a-04/
+?? docs/evidence/vln-avp-cap-11a-post-01a/
+?? docs/evidence/vln-avp-cap-11a-post-02/
+?? docs/evidence/vln-avp-cap-11a/
+?? docs/evidence/vln-avp-cap-11b-01-real-01/
+?? docs/evidence/vln-avp-cap-12-01-02/
+?? docs/evidence/vln-avp-cap-12-01-03/
+?? docs/evidence/vln-avp-cap-12-01-04b-real-01/
+?? docs/evidence/vln-avp-cap-12-02-01/
+?? docs/evidence/vln-avp-cap-12-02-02/
+?? docs/evidence/vln-avp-cap-12-02-03/
+?? docs/evidence/vln-avp-cap-12-03-01/
+?? docs/evidence/vln-avp-cap-12-03-02-02/
+?? docs/evidence/vln-avp-cap-12-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03-02/
+?? docs/evidence/vln-avp-cap-12-03-03/
+?? docs/evidence/vln-avp-cap-12-03-04-02-02/
+?? docs/evidence/vln-avp-cap-12-03-04-02-03/
+?? docs/evidence/vln-avp-cap-12-03-05-01/
+?? docs/evidence/vln-avp-cap-12-03-05-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/
+?? docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-01-real-03/
+?? docs/evidence/vln-avp-cap-12-03-05-04-02/
+?? docs/evidence/vln-avp-parking-compilation/
+?? docs/evidence/vln-avp-post-04-01-real-01/
+?? docs/evidence/vln-carla-cap-01/
+?? docs/evidence/vln-carla-cap-02a/
+?? docs/evidence/vln-carla-cap-02b/
+?? docs/evidence/vln-carla-cap-02c/
+?? docs/evidence/vln-carla-cap-03/
+?? docs/evidence/vln-carla-cap-04/
+?? docs/evidence/vln-carla-cap-05/
+?? docs/evidence/vln-carla-cap-06/
+?? docs/evidence/vln-carla-cap-07b-02-attempt1-missing-raw/
+?? docs/evidence/vln-carla-cap-07b-02-attempt2-preexisting-actors/
+?? docs/evidence/vln-carla-cap-07b-02/
+?? docs/evidence/vln-carla-cap-07b-03-attempt1-understeer/
+?? docs/evidence/vln-carla-cap-07b-03/
+?? docs/evidence/vln-carla-cap-07b-04-attempt1-corridor/
+?? docs/evidence/vln-carla-cap-07b-04-attempt2-arc-residual/
+?? docs/evidence/vln-carla-cap-07b-04-attempt3-terminal-reverse/
+?? docs/evidence/vln-carla-cap-07b-04-attempt4-terminal-verifier/
+?? docs/evidence/vln-carla-cap-07b-04/
+?? docs/evidence/vln-carla-cap-07b-05-attempt1-handoff-leftover/
+?? docs/evidence/vln-carla-cap-07b-05-attempt2-phase-floor/
+?? docs/evidence/vln-carla-cap-07b-05/
+?? docs/evidence/vln-carla-cap-07b-06-attempt1-runner-nameerror/
+?? docs/evidence/vln-carla-cap-07b-06/
+?? docs/evidence/vln-carla-cap-08c-01-attempt1-missing-decision/
+?? docs/evidence/vln-carla-cap-08c-01-attempt2-oversize-context/
+?? docs/evidence/vln-carla-cap-08c-01/
+?? docs/evidence/vln-carla-demo-09a/
+?? docs/evidence/vln-carla-demo-10a/
+?? docs/evidence/vln-carla-perf-03-r2/
+?? docs/evidence/vln-carla-perf-03/
+?? docs/evidence/vln-carla-perf-05/
+?? docs/evidence/vln-carla-perf-06/
+?? docs/evidence/vln-perf-01/
+?? docs/evidence/vln-perf-02/
+?? docs/learning/
+?? group1_wp1_sources.txt
+?? group2_reposition_cleanup_sources.txt
+?? group3_runtime_host_sources.txt
+?? group4_wp2_tests.txt
+?? images/
+?? runtime_host/agent_intent_version.hpp
+?? runtime_host/tests/
+?? scripts/cap18_03_08_29_run01_replay.py
+?? scripts/cap18_03_08_39_d2_replay.py
+?? scripts/cap_sim_loop_11_wp1_reverse_calibration.py
+?? scripts/cap_sim_loop_12_wp2_r1_offline_replay.py
+?? scripts/cap_sim_loop_12_wp2_r2_offline_replay.py
+?? scripts/cap_sim_loop_12_wp3_a_geometry_adapter.py
+?? scripts/cap_sim_loop_12_wp3_a_r1_scene_recovery.py
+?? scripts/cap_sim_loop_12_wp3_a_scene_geometry_capture.py
+?? scripts/cap_sim_loop_12_wp3_b_phase2_scene_understanding.py
+?? scripts/cap_sim_loop_13_wp1_b_real_validation.py
+?? scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py
+?? scripts/cap_sim_loop_13_wp3a_r2_analysis.py
+?? scripts/cap_sim_loop_13_wp3a_r2_real_scene_replay.py
+?? scripts/cap_sim_loop_13_wp3a_real_scene_replay.py
+?? scripts/carla_sim_parking_loop.py
+?? src/vln/carla/bidirectional_staging_discovery.py
+?? src/vln/carla/calibration_start_pose.py
+?? src/vln/carla/deterministic_cache.py
+?? src/vln/carla/dynamic_obstacle_constraint.py
+?? src/vln/carla/evidence_budget.py
+?? src/vln/carla/evidence_deadline.py
+?? src/vln/carla/forward_staging_discovery.py
+?? src/vln/carla/loop12_offline_replay.py
+?? src/vln/carla/operator_abort.py
+?? src/vln/carla/performance_instrumentation.py
+?? src/vln/carla/reposition_safety.py
+?? src/vln/carla/reverse_calibration.py
+?? src/vln/carla/reverse_calibration_execution.py
+?? src/vln/carla/reverse_calibration_protocol.py
+?? src/vln/carla/reverse_qualification.py
+?? src/vln/carla/reverse_response_analysis.py
+?? src/vln/carla/reverse_staging_evaluation.py
+?? src/vln/carla/reverse_staging_profile.py
+?? src/vln/carla/steering_calibration.py
+?? src/vln/carla/wp2_live_integration.py
+?? src/vln/carla/wp3a_geometry_adapter.py
+?? src/vln/runtime_mode.py
+?? src/vln/simulation_motion.py
+?? src/vln/skills/entry_candidate_binding.py
+?? tests/integration/test_cap13_01_02_kernel_session.py
+?? tests/integration/test_cap15_demo01_02_kernel_motion_real_kernel.py
+?? tests/integration/test_cap16_03_03_host_bridge_authorization.py
+?? tests/integration/test_cap16_03_04_offline_e2e.py
+?? tests/integration/test_cap16_03_05_driver_experiment_integration.py
+?? tests/integration/test_cap16_03_06_03_02a_three_step_host.py
+?? tests/integration/test_kernel_host_experimental_authorization.py
+?? tests/vln/test_cap18_03_08_26_alignment_terminal.py
+?? tests/vln/test_cap18_03_08_27_multiphase_restage.py
+?? tests/vln/test_cap18_03_08_28_budget_admission.py
+?? tests/vln/test_cap18_03_08_29_error_aware_staging.py
+?? tests/vln/test_cap18_03_08_30_replanning_budget.py
+?? tests/vln/test_cap18_03_08_31_restaging_dynamic_safety.py
+?? tests/vln/test_cap18_03_08_32_dynamic_safety_sampling.py
+?? tests/vln/test_cap18_03_08_35_restaging_entry_handoff.py
+?? tests/vln/test_cap18_03_08_38_cap37_closure.py
+?? tests/vln/test_cap18_03_08_39_d2_evidence_budget.py
+?? tests/vln/test_cap18_03_08_40a_production_cache.py
+?? tests/vln/test_cap18_03_08_40a_r1_authorization_boundary.py
+?? tests/vln/test_cap18_03_08_40b_restaging_reobservation_sync.py
+?? tests/vln/test_cap18_03_08_40c_execution_coupled_staging.py
+?? tests/vln/test_cap18_03_08_40d_failure_semantics_integrity.py
+?? tests/vln/test_cap18_03_08_42_steering_calibration.py
+?? tests/vln/test_cap18_03_08_44_entry_planning.py
+?? tests/vln/test_cap18_03_08_45_entry_tracking_integration.py
+?? tests/vln/test_cap_sim_loop_08_recovery_priority.py
+?? tests/vln/test_cap_sim_loop_09_forward_staging.py
+?? tests/vln/test_cap_sim_loop_10_wp1_reverse_calibration.py
+?? tests/vln/test_cap_sim_loop_11_wp1_reverse_calibration_execution.py
+?? tests/vln/test_cap_sim_loop_12_wp2_r1_bidirectional_staging.py
+?? tests/vln/test_cap_sim_loop_12_wp2_r2_measured_support_alignment.py
+?? tests/vln/test_cap_sim_loop_12_wp3_b_geometry_adapter.py
+?? tests/vln/test_cap_sim_loop_12_wp3_b_phase2_live_integration.py
+?? tests/vln/test_cap_sim_loop_13_wp2a_phase1_dynamic_identity.py
+?? tests/vln/test_cap_sim_loop_13_wp2b_dynamic_obstacle_consumption.py
+?? tests/vln/test_cap_sim_loop_13_wp3a_occupancy_target_and_entry.py
+?? tests/vln/test_cap_sim_loop_13_wp3a_r1_smooth_arc_entry.py
+?? tests/vln/test_cap_sim_loop_13_wp3a_r2_entry_clearance.py
+?? tests/vln/test_cap_sim_loop_13_wp4a3_entry_recovery_preservation.py
+?? tests/vln/test_cap_sim_loop_13_wp4a3_evidence_aware_alignment.py
+?? tests/vln/test_cap_sim_loop_13_wp4a_calibration_start_pose.py
+?? tests/vln/test_cap_sim_loop_13_wp4a_forward_evidence_consumption.py
+?? tests/vln/test_runtime_mode_decoupling.py
+?? tests/vln/test_sim_closed_loop_runner.py
+?? tests/vln/test_simulation_motion.py
+?? wp4_a5_rca02_probe.txt
+560
+========== 2. KERNEL DIRECTORY ==========
+drwxrwxr-x 11 gaosong gaosong 4096 10月 12 10:46 Agent-Kernel
+========== 3. SERVICES ==========
+LISTEN 0      2048         0.0.0.0:8100       0.0.0.0:*    users:(("python",pid=17261,fd=135))         
+LISTEN 0      4096         0.0.0.0:2000       0.0.0.0:*    users:(("CarlaUnreal-Lin",pid=16644,fd=183))
+LISTEN 0      10           0.0.0.0:20000      0.0.0.0:*                                                
+========== 4. PROCESSES ==========
+   2668  7-04:20:34 /usr/sbin/kerneloops --test
+   2674  7-04:20:34 /usr/sbin/kerneloops
+  16636  7-04:15:35 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1797149600890-5kzx1i.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-8057-60f111552d60e690.sh 2>/dev/null || true; } && eval 'cd /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux && nohup ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000 > /tmp/carla_cap1608_restart.log 2>&1 & echo "CARLA_PID=$!"' < /dev/null && pwd -P >| /tmp/qoder-08df-cwd
+  16637  7-04:15:35 /bin/sh ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+  16644  7-04:15:35 /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux/CarlaUnreal/Binaries/Linux/CarlaUnreal-Linux-Shipping CarlaUnreal -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+  17259  7-04:15:29 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1797149600890-5kzx1i.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-8057-60f111552d60e690.sh 2>/dev/null || true; } && eval 'cd /home/gaosong/workspace/taichu_server && MODEL_PATH=/home/gaosong/workspace/models/ZDTaichu5.0-9B MODEL_NAME=ZDTaichu5.0-9B HOST=0.0.0.0 PORT=8100 DEVICE_MAP=hybrid DTYPE=bfloat16 MAX_NEW_TOKENS=1024 MAX_INPUT_TOKENS=32768 ENABLE_THINKING=1 API_KEY= PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1 nohup /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python server.py >> server.log 2>&1 & echo $! > /home/gaosong/workspace/taichu_server/server.pid; echo "TAICHU_PID=$(cat /home/gaosong/workspace/taichu_server/server.pid)"' < /dev/null && pwd -P >| /tmp/qoder-3913-cwd
+ 463997       00:01 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1797769749441-etw3ux.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-8057-01df85944944ef6b.sh 2>/dev/null || true; } && eval 'cat > /tmp/wp4_a5_rca02_probe.sh <<'"'"'EOS'"'"' #!/usr/bin/env bash set +e  ROOT=/home/gaosong/workspace/Agentic_Program/VLN-AVP cd "$ROOT" || exit 1  echo "========== 1. MAIN REPOSITORY ==========" git branch --show-current git rev-parse HEAD git status --short git status --porcelain=v1 | wc -l  echo "========== 2. KERNEL DIRECTORY ==========" ls -ld Agent-Kernel find Agent-Kernel -maxdepth 2 -type f \   \( -name '"'"'*server*'"'"' -o -name '"'"'*kernel*'"'"' \) | head -40  echo "========== 3. SERVICES ==========" ss -ltnp | grep -E '"'"':2000|:8100|:20000'"'"' || true  echo "========== 4. PROCESSES ==========" ps -eo pid,etime,args | grep -E \   '"'"'[C]arla|[c]arla|[T]aichu|[v]llm|[A]gent-Kernel|[k]ernel'"'"' \   | head -50  echo "========== 5. WP4-A5 RCA-02 SOURCE ==========" rg -n \   '"'"'target-binding-json|binding_runtime|instruction.*LEFT|prebound|target_binding'"'"' \   src scripts  echo "========== 6. PRODUCTION RUNNER ==========" rg -n \   '"'"'CALIBRATION|calibration|Alignment|alignment|Entry|entry|Session|session|production_execution'"'"' \   scripts src/vln/carla \   --glob '"'"'*.py'"'"' \   | head -250  echo "========== 7. SINGLE SESSION / POSE HANDOFF ==========" rg -n \   '"'"'ego_pose|vehicle_transform|session_id|session.*destroy|destroy.*session|calibration.*entry|entry.*calibration|reposition|approach_endpoint'"'"' \   scripts src/vln/carla \   --glob '"'"'*.py'"'"' \   | head -200  echo "========== END ==========" EOS bash /tmp/wp4_a5_rca02_probe.sh > /home/gaosong/workspace/Agentic_Program/VLN-AVP/wp4_a5_rca02_probe.txt 2>&1 echo "exit=$?" wc -l /home/gaosong/workspace/Agentic_Program/VLN-AVP/wp4_a5_rca02_probe.txt' && pwd -P >| /tmp/qoder-ae9d-cwd
+3713615  4-02:50:07 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1797413444462-25b48x.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-8057-75d1015ec04cb4cc.sh 2>/dev/null || true; } && eval 'while pgrep -f "carla_cap08c02_live_parking.py --scenario-config configs/cap15_05_06_01a_w7_bay03_intent_consistent.json" >/dev/null; do sleep 15; done; echo RUN_PROCESS_ENDED; ps -eo pid,etime,cmd | grep -E '"'"'carla_cap08c02_live_parking|kernel_host'"'"' | grep -v grep | head -5; echo '"'"'---OUTPUT TAIL---'"'"'; tail -40 /tmp/qoder-cli-cn-1000/-home-gaosong-workspace-Agentic-Program-VLN-AVP/0ec4fc2c-6ac7-43b6-bfa8-d597eee9bca6/tasks/b7v27elqm.output 2>/dev/null' < /dev/null && pwd -P >| /tmp/qoder-25c2-cwd
+========== 5. WP4-A5 RCA-02 SOURCE ==========
+scripts/carla_vln_navigate.py:201:from vln.nav.binding_runtime import (  # noqa: E402
+scripts/carla_vln_navigate.py:5164:    binding_artifact = getattr(args, "target_binding_artifact", None)
+scripts/carla_vln_navigate.py:5200:            "target_binding": getattr(args, "target_binding_meta", None),
+scripts/carla_vln_navigate.py:5353:        task_memory.record_target_binding(binding_artifact)
+scripts/carla_vln_navigate.py:9194:        "--target-binding-json",
+scripts/carla_vln_navigate.py:9762:    if args.target_binding_json:
+scripts/carla_vln_navigate.py:9765:                "--target-binding-json requires --scenario carpark_parking: the "
+scripts/carla_vln_navigate.py:9769:            binding_artifact = load_binding_artifact(args.target_binding_json)
+scripts/carla_vln_navigate.py:9776:        args.target_binding_artifact = binding_artifact
+scripts/carla_vln_navigate.py:9777:        args.target_binding_meta = binding_artifact.to_metadata()
+scripts/carla_vln_navigate.py:9819:        parser.error("--binding-dry-run requires --target-binding-json")
+scripts/carla_vln_navigate.py:9821:        parser.error("--target-approach-only requires --target-binding-json")
+scripts/carla_vln_navigate.py:9823:        parser.error("--parking-instruction requires --target-binding-json")
+scripts/carla_vln_navigate.py:9825:        parser.error("--target-id requires --target-binding-json")
+scripts/carla_vln_navigate.py:10084:                    "target_binding": args.target_binding_meta,
+scripts/carla_cap07a_experiments.py:48:from vln.nav.target_binding import BindingStatus  # noqa: E402
+scripts/carla_cap07a_experiments.py:366:                    memory.record_target_binding(binding)
+scripts/carla_sim_parking_loop.py:2486:    parser.add_argument("--target-binding-json", default=None)
+scripts/carla_sim_parking_loop.py:2553:    if args.target_binding_json:
+scripts/carla_sim_parking_loop.py:2555:            Path(args.target_binding_json).read_text(encoding="utf-8")
+scripts/carla_sim_parking_loop.py:2576:        binding_source = str(Path(args.target_binding_json).resolve())
+scripts/carla_cap08c01_session_parking.py:74:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/carla_cap07b02_verify_target.py:50:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/carla_vln_bind_target.py:75:from vln.nav.target_binding import (  # noqa: E402
+scripts/carla_vln_bind_target.py:81:    resolve_target_binding,
+scripts/carla_vln_bind_target.py:1091:        binding = resolve_target_binding(
+scripts/carla_cap07b04_entry.py:152:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/carla_cap07b04_entry.py:2628:            binding_runtime = fresh_binding.validate_runtime(
+scripts/carla_cap07b04_entry.py:2640:            base["entry_candidate_binding_runtime"] = binding_runtime
+scripts/carla_cap07b04_entry.py:2645:                    "runtime_validation": binding_runtime,
+scripts/carla_cap07b04_entry.py:2707:                and not binding_runtime["ok"]
+scripts/carla_cap07b04_entry.py:2710:                reasons.extend(binding_runtime.get("reasons") or ())
+scripts/cap10a01_benchmark.py:156:    binding = (result.get("target_binding") or {}).get("attempts")
+scripts/cap10a01_benchmark.py:158:        binding_path = (result.get("target_binding") or {}).get("binding_path")
+scripts/cap10a01_benchmark.py:277:    binding_attempts = (result.get("target_binding") or {}).get("attempts") or []
+scripts/cap10a01_benchmark.py:279:        binding_path = (result.get("target_binding") or {}).get("binding_path")
+scripts/cap10a01_benchmark.py:324:        (result.get("target_binding") or {}).get("binding_metadata") or {}
+scripts/cap10a01_benchmark.py:477:        "target": (result.get("target_binding") or {}).get("binding_metadata"),
+scripts/ab02_02_06_preflight.py:42:    / "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/target_binding/binding.json"
+scripts/carla_cap08c02_live_parking.py:161:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/carla_cap08c02_live_parking.py:163:from vln.nav.target_binding import (  # noqa: E402
+scripts/carla_cap08c02_live_parking.py:3022:            "target_binding": binding_metadata,
+scripts/carla_cap08c02_live_parking.py:3117:        "--target-binding-json", binding_path,
+scripts/carla_cap08c02_live_parking.py:3484:        if getattr(args, "target_binding_json", None):
+scripts/carla_cap08c02_live_parking.py:3486:                ["--target-binding-json", str(args.target_binding_json)]
+scripts/carla_cap08c02_live_parking.py:3689:        "--target-binding-json",
+scripts/carla_cap08c02_live_parking.py:3827:    binding_dir = output / "target_binding"
+scripts/carla_cap08c02_live_parking.py:3970:        "target_binding": None,
+scripts/carla_cap08c02_live_parking.py:4402:        if not args.target_binding_json:
+scripts/carla_cap08c02_live_parking.py:4760:            metadata={"skill": "vln.parking.target_binding"},
+scripts/carla_cap08c02_live_parking.py:4762:            if args.target_binding_json:
+scripts/carla_cap08c02_live_parking.py:4763:                prebound_path = Path(args.target_binding_json).resolve()
+scripts/carla_cap08c02_live_parking.py:4764:                prebound = load_binding_artifact(str(prebound_path))
+scripts/carla_cap08c02_live_parking.py:4765:                if prebound.status != "bound":
+scripts/carla_cap08c02_live_parking.py:4768:                        f"{prebound.status!r}"
+scripts/carla_cap08c02_live_parking.py:4771:                    prebound,
+scripts/carla_cap08c02_live_parking.py:4777:                    "binding": prebound,
+scripts/carla_cap08c02_live_parking.py:4778:                    "binding_metadata": prebound.to_metadata(),
+scripts/carla_cap08c02_live_parking.py:4781:                        "source": "prebound_artifact_reused",
+scripts/carla_cap08c02_live_parking.py:4782:                        "artifact_path": str(prebound_path),
+scripts/carla_cap08c02_live_parking.py:4784:                            prebound_path
+scripts/carla_cap08c02_live_parking.py:4802:                    prebound.to_metadata(),
+scripts/carla_cap08c02_live_parking.py:4873:        state["target_binding"] = binding_run["binding_metadata"]
+scripts/carla_cap08c02_live_parking.py:6148:    result["target_binding"] = {
+scripts/carla_cap08c02_live_parking.py:6153:    result["target_binding"]["occupancy_evidence"] = (
+scripts/carla_cap08c02_live_parking.py:6156:            field="target_binding.occupancy_evidence",
+scripts/carla_cap08c02_live_parking.py:6159:    result["target_binding"]["identity_observations"] = (
+scripts/carla_cap08c02_live_parking.py:6162:            field="target_binding.identity_observations",
+scripts/carla_post0401_geo01_observability_scan.py:118:REAL01_DIR = REPO_ROOT / "docs/evidence/vln-avp-post-04-01-real-01/run_01/target_binding"
+scripts/carla_post0401_geo01_observability_scan.py:1511:            "source": "docs/evidence/vln-avp-post-04-01-real-01/run_01/target_binding",
+scripts/carla_cap07b05_refine.py:60:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/carla_cap07b06_final_verify.py:49:from vln.nav.binding_runtime import load_binding_artifact
+scripts/carla_cap08c02_demo.py:56:    binding = _read_json(run / "target_binding" / "binding_round.json", {}) or {}
+scripts/carla_cap08c02_demo.py:70:        "target_binding": {
+scripts/carla_cap08c02_demo.py:247:            ("target_binding.json", run_dir / "target_binding" / "binding.json"),
+scripts/cap12_demo02_build_cn_video.py:1586:        DEMO01 / "raw" / "run" / "target_binding" / "recovery_assessment.json"
+scripts/cap12_demo02_build_cn_video.py:1622:            DEMO01 / "raw" / "run" / "target_binding" / f"{name}.json"
+scripts/cap12_demo02_build_cn_video.py:1659:                / "target_binding"
+scripts/cap12_demo02_build_cn_video.py:1666:                / "target_binding"
+scripts/cap12_demo02_build_cn_video.py:1674:                    / "target_binding"
+scripts/cap12_demo02_build_cn_video.py:1681:                    / "target_binding"
+scripts/cap12_demo02_build_cn_video.py:2098:                        / "target_binding"
+scripts/carla_cap07b03_align.py:154:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/carla_ab03_02_01_scene_constraints.py:81:        "target_binding_status": candidate.target_binding_status,
+scripts/cap_sim_loop_13_wp3a_real_scene_replay.py:98:        / "target_binding"
+scripts/cap_sim_loop_13_wp3a_real_scene_replay.py:104:        / "target_binding"
+scripts/cap_sim_loop_13_wp3a_real_scene_replay.py:161:        target_binding_status=TARGET_BINDING_NOT_BOUND,
+scripts/benchmarks/bench_taichu_backend.py:27:from vln.nav.target_binding import parse_binding_decision  # noqa: E402
+scripts/cap130102_graph_parking.py:102:from vln.nav.target_binding import assert_binding_matches_target  # noqa: E402
+scripts/cap130102_graph_parking.py:103:from vln.nav.binding_runtime import load_binding_artifact  # noqa: E402
+scripts/cap130102_graph_parking.py:183:from vln.nav.target_binding import CandidateObservation  # noqa: E402
+scripts/cap130102_graph_parking.py:2147:        "--prebound-binding-json",
+scripts/cap130102_graph_parking.py:2667:            "target_binding",
+scripts/cap130102_graph_parking.py:3068:        "target_binding": None,
+scripts/cap130102_graph_parking.py:3627:                out_dir=dirs["target_binding"] / "live_grounding",
+scripts/cap130102_graph_parking.py:3724:                reobserve_dir = dirs["target_binding"] / "active_observation"
+scripts/cap130102_graph_parking.py:3739:                        dirs["target_binding"] / "targeted_observation"
+scripts/cap130102_graph_parking.py:5327:                        dirs["target_binding"]
+scripts/cap130102_graph_parking.py:5531:                    state["target_binding"] = binding_metadata
+scripts/cap130102_graph_parking.py:5555:                            dirs["target_binding"]
+scripts/cap130102_graph_parking.py:5574:                                        dirs["target_binding"]
+scripts/cap130102_graph_parking.py:7898:        if args.prebound_binding_json:
+scripts/cap130102_graph_parking.py:7899:            source_path = Path(args.prebound_binding_json)
+scripts/cap130102_graph_parking.py:7906:            target_path = dirs["target_binding"] / "binding.json"
+scripts/cap130102_graph_parking.py:7933:                    "prebound real binding artifact; live target verification "
+scripts/cap130102_graph_parking.py:7941:                out_dir=dirs["target_binding"],
+scripts/cap130102_graph_parking.py:7966:                "artifact_refs": [str(dirs["target_binding"])],
+scripts/cap130102_graph_parking.py:7982:        state["target_binding"] = binding_run["binding_metadata"]
+scripts/cap130102_graph_parking.py:7997:                dirs["target_binding"] / "runtime_observation_baseline.json",
+scripts/cap130102_graph_parking.py:8015:                            dirs["target_binding"]
+scripts/cap130102_graph_parking.py:8817:                        str(dirs["target_binding"] / "reobserve"),
+scripts/cap130102_graph_parking.py:9394:            out_dir=dirs["target_binding"] / "reobserve",
+scripts/cap130102_graph_parking.py:9436:                "artifact_refs": [str(dirs["target_binding"] / "reobserve")],
+scripts/cap130102_graph_parking.py:9491:                "artifact_refs": [str(dirs["target_binding"] / "reobserve")],
+scripts/cap130102_graph_parking.py:9506:            "artifact_refs": [str(dirs["target_binding"] / "reobserve")],
+src/vln/memory/parking_experience.py:1185:    binding = result.get("target_binding")
+src/vln/observability/model_calls.py:29:    "target_binding": "TARGET_BINDING",
+src/vln/stm.py:315:    def target_bindings(self) -> tuple[TargetBindingState, ...]:
+src/vln/stm.py:330:    def target_binding(self) -> Optional[TargetBindingState]:
+src/vln/stm.py:335:        binding = self.target_binding
+src/vln/stm.py:766:    def record_target_binding(self, binding: object) -> TargetBindingState:
+src/vln/stm.py:770:        :class:`vln.nav.target_binding.TargetBinding` or an equivalent object)
+src/vln/stm.py:823:            "target_binding_status",
+src/vln/stm.py:830:            "target_binding_bay",
+src/vln/stm.py:837:            "target_binding_instruction",
+src/vln/stm.py:888:            "target_binding": self._binding_payload(),
+src/vln/stm.py:954:            "target_binding": self._binding_payload(),
+src/vln/stm.py:974:            "target_binding_status",
+src/vln/stm.py:975:            "target_binding_bay",
+src/vln/stm.py:976:            "target_binding_instruction",
+src/vln/stm.py:1012:        binding = self.target_binding
+src/vln/parking/session_decision.py:22:from vln.nav.target_binding import INTERNAL_VACANT
+src/vln/nav/target_verification.py:15:from vln.nav.target_binding import (
+src/vln/skills/production_stages.py:225:            existing_stage="target_binding",
+src/vln/parking/autonomous.py:733:    binding = meta.get("target_binding")
+src/vln/skills/builtin.py:734:                implementation_reference="vln.nav.target_binding:resolve_target_binding",
+src/vln/skills/builtin.py:736:                existing_stage="target_binding",
+src/vln/skills/builtin.py:739:                        "vln.nav.target_binding:resolve_target_binding"
+src/vln/nav/binding_recovery.py:30:from vln.nav.target_binding import (
+src/vln/nav/binding_runtime.py:20:from vln.nav.target_binding import (
+src/vln/nav/target_binding.py:8:2. :func:`resolve_target_binding` (executability) maps a chosen temporary letter
+src/vln/nav/target_binding.py:53:    "resolve_target_binding",
+src/vln/nav/target_binding.py:215:            "schema": "vln.parking_target_binding.v1",
+src/vln/nav/target_binding.py:252:            "schema": "vln.parking_target_binding.v1",
+src/vln/nav/target_binding.py:364:def resolve_target_binding(
+src/vln/vlm/binding_prompt.py:14::func:`vln.nav.target_binding.parse_binding_decision`.
+src/vln/skills/__init__.py:59:    validate_entry_candidate_binding_runtime,
+src/vln/learning/episode_sources.py:5:* ``target_binding/round_*.json`` - a multi-candidate binding frame with one
+src/vln/learning/episode_sources.py:7:* ``target_binding/recovery_*_volume.json`` - a single-bay volume observation;
+src/vln/learning/episode_sources.py:273:        if not (directory / "target_binding").is_dir() and not (
+src/vln/learning/episode_sources.py:906:    binding_dir = episode.directory / "target_binding"
+src/vln/skills/entry_candidate_binding.py:33:    "validate_entry_candidate_binding_runtime",
+src/vln/skills/entry_candidate_binding.py:1204:def validate_entry_candidate_binding_runtime(
+src/vln/carla/scene_constraints.py:328:    target_binding_status: str = TARGET_BINDING_NOT_BOUND
+src/vln/carla/scene_constraints.py:377:        if self.target_binding_status != TARGET_BINDING_NOT_BOUND:
+src/vln/carla/scene_constraints.py:380:                f"target_binding_status must be {TARGET_BINDING_NOT_BOUND!r}"
+src/vln/carla/scene_constraints.py:426:            "target_binding_status": self.target_binding_status,
+src/vln/carla/scene_constraints.py:478:            target_binding_status=str(
+src/vln/carla/scene_constraints.py:479:                value.get("target_binding_status", TARGET_BINDING_NOT_BOUND)
+src/vln/carla/scene_constraints.py:899:        target_binding_status=TARGET_BINDING_NOT_BOUND,
+src/vln/carla/scene_constraints.py:1130:        "target_binding_performed": False,
+src/vln/experiment/episode.py:35:    "target_binding",
+src/vln/experiment/episode.py:245:        production / "target_binding" / "binding_round.json",
+src/vln/experiment/episode.py:246:        production / "target_binding" / "binding_attempts.json",
+src/vln/experiment/episode.py:247:        production / "target_binding" / "all_evidence.json",
+src/vln/experiment/episode.py:333:            "target_binding_dir": _dir_ref(root, production / "target_binding"),
+src/vln/experiment/classify.py:431:            production_dir / "target_binding" / "binding.json",
+src/vln/experiment/classify.py:432:            production_dir / "target_binding" / "recovery.json",
+src/vln/experiment/classify.py:433:            production_dir / "target_binding" / "live_grounding" / "evidence_assessment.json",
+src/vln/experiment/classify.py:434:            production_dir / "target_binding" / "live_grounding" / "recovery_summary.json",
+src/vln/experiment/classify.py:435:            production_dir / "target_binding" / "active_observation" / "acquisitions.json",
+src/vln/experiment/classify.py:963:            production_dir / "target_binding" / "binding.json",
+src/vln/experiment/classify.py:964:            production_dir / "target_binding" / "recovery.json",
+src/vln/experiment/classify.py:1313:    binding_dir = production_dir / "target_binding"
+src/vln/experiment/classify.py:1348:            "task taichu_called + target_binding round/recovery model_text + "
+src/vln/learning/trajectory_skills/ingest.py:540:    for name in (*STAGE_NAMES, "target_binding", "target_verification", "goal_understanding", "graph", "final"):
+src/vln/learning/trajectory_skills/ingest.py:559:        "target_binding/binding_round.json",
+src/vln/learning/trajectory_skills/ingest.py:560:        "target_binding/binding_attempts.json",
+src/vln/learning/trajectory_skills/ingest.py:561:        "target_binding/all_evidence.json",
+src/vln/learning/trajectory_skills/ingest.py:1477:    binding_dir = root / "target_binding"
+src/vln/learning/trajectory_skills/ingest.py:1514:                "declared_stage": "target_binding",
+src/vln/learning/trajectory_skills/ingest.py:1550:                    "claimed_stage": "target_binding",
+========== 6. PRODUCTION RUNNER ==========
+src/vln/carla/entry_terminal.py:1:"""Bounded terminal alignment phases for Entry.
+src/vln/carla/entry_terminal.py:3:The validated CARLA charger understeers on the 3.56 m Entry arc at low speed:
+src/vln/carla/entry_terminal.py:7:bounded geometry as **two separate Entry terminal segments**, each with its own
+src/vln/carla/entry_terminal.py:10:This is terminal positioning for the declared Entry route, not a parking
+src/vln/carla/entry_terminal.py:27:from vln.parking.entry import EntryMeasurement, EntryRoute
+src/vln/carla/entry_terminal.py:228:    edge that the Entry route is allowed to cross; it is the fail-closed
+src/vln/carla/entry_terminal.py:231:    production Entry guard measures wall-edge penetration with
+src/vln/carla/entry_terminal.py:232:    :func:`vln.carla.bay_boundary.evaluate_entry_boundary_guard`.
+src/vln/carla/entry_terminal.py:268:    route: EntryRoute,
+src/vln/carla/entry_terminal.py:533:    route: EntryRoute,
+src/vln/carla/entry_terminal.py:534:    measurement: EntryMeasurement,
+src/vln/carla/entry_terminal.py:539:    if not isinstance(route, EntryRoute):
+src/vln/carla/entry_terminal.py:540:        raise TypeError("route must be an EntryRoute")
+src/vln/carla/entry_terminal.py:541:    if not isinstance(measurement, EntryMeasurement):
+src/vln/carla/entry_terminal.py:542:        raise TypeError("measurement must be an EntryMeasurement")
+src/vln/carla/entry_terminal.py:661:    before: EntryMeasurement,
+src/vln/carla/entry_terminal.py:662:    after: EntryMeasurement,
+src/vln/carla/entry_terminal.py:663:    route: EntryRoute,
+src/vln/carla/entry_terminal.py:668:    if not isinstance(before, EntryMeasurement) or not isinstance(after, EntryMeasurement):
+src/vln/carla/entry_terminal.py:669:        raise TypeError("before/after must be EntryMeasurements")
+src/vln/carla/operator_abort.py:11:  the live_parking task to Alignment main/recovery/calibration and to the
+src/vln/carla/operator_abort.py:18:  even while the main Alignment thread is blocked in a synchronous Kernel
+src/vln/carla/operator_abort.py:32:CARLA, Kernel, Session, Permit, HMAC or motion is created here.
+src/vln/carla/north_corridor_inventory.py:6:production slot, binding, approach, entry or completion-gate paths.
+src/vln/carla/loop12_offline_replay.py:3:The replay combines the real LOOP-09 Alignment terminal pose / saved target
+src/vln/carla/loop12_offline_replay.py:26:from vln.carla.entry_maneuvers import qualify_production_entry_route
+src/vln/carla/loop12_offline_replay.py:27:from vln.carla.entry_reachability import (
+src/vln/carla/loop12_offline_replay.py:32:from vln.carla.entry_scene import ENTRY_ROUTE_SELECTORS
+src/vln/carla/loop12_offline_replay.py:51:from vln.parking.entry import EntryBudget, EntryTolerances
+src/vln/carla/loop12_offline_replay.py:52:from vln.parking.entry_restaging import (
+src/vln/carla/loop12_offline_replay.py:116:    alignment_dir = loop09_dir / "alignment"
+src/vln/carla/loop12_offline_replay.py:117:    entry_feasibility = _read_json(alignment_dir / "entry_feasibility.json")
+src/vln/carla/loop12_offline_replay.py:118:    reposition = _read_json(alignment_dir / "reposition.json")
+src/vln/carla/loop12_offline_replay.py:120:    provenance = entry_feasibility["evidence_provenance"]
+src/vln/carla/loop12_offline_replay.py:218:    entry = candidate.get("entry_evaluation") or {}
+src/vln/carla/loop12_offline_replay.py:242:    entry_ok = entry.get("status") == ENTRY_STATUS_EXECUTION_READY
+src/vln/carla/loop12_offline_replay.py:254:        "entry_execution_ready": entry_ok,
+src/vln/carla/loop12_offline_replay.py:256:        "entry_status": entry.get("status"),
+src/vln/carla/loop12_offline_replay.py:278:        entry_status_counts: dict[str, int] = {}
+src/vln/carla/loop12_offline_replay.py:289:            "entry_execution_ready": 0,
+src/vln/carla/loop12_offline_replay.py:302:            entry_status = (candidate.get("entry_evaluation") or {}).get(
+src/vln/carla/loop12_offline_replay.py:305:            entry_status_counts[entry_status] = (
+src/vln/carla/loop12_offline_replay.py:306:                entry_status_counts.get(entry_status, 0) + 1
+src/vln/carla/loop12_offline_replay.py:334:            "entry_status_counts": entry_status_counts,
+src/vln/carla/loop12_offline_replay.py:367:        ("entry_endpoint", "entry_execution_ready"),
+src/vln/carla/loop12_offline_replay.py:407:            elif stage_name == "entry_endpoint":
+src/vln/carla/loop12_offline_replay.py:408:                entry = candidate.get("entry_evaluation") or {}
+src/vln/carla/loop12_offline_replay.py:409:                reason_counts[str(entry.get("status"))] = (
+src/vln/carla/loop12_offline_replay.py:410:                    reason_counts.get(str(entry.get("status")), 0) + 1
+src/vln/carla/loop12_offline_replay.py:412:                for reason in entry.get("reasons", ()):
+src/vln/carla/loop12_offline_replay.py:466:        "registry": "vln.carla.entry_scene.ENTRY_ROUTE_SELECTORS",
+src/vln/carla/loop12_offline_replay.py:512:    entry_qualification_fn: Optional[Callable[..., Any]] = None,
+src/vln/carla/loop12_offline_replay.py:518:    alignment_result = _read_json(root09 / "alignment" / "result.json")
+src/vln/carla/loop12_offline_replay.py:519:    final_state = alignment_result["final_state"]
+src/vln/carla/loop12_offline_replay.py:536:    target = result09.get("target") or alignment_result["target"]
+src/vln/carla/loop12_offline_replay.py:548:    entry_xy = tuple(float(v) for v in target["entry_xy"])
+src/vln/carla/loop12_offline_replay.py:553:    tolerances = EntryTolerances()
+src/vln/carla/loop12_offline_replay.py:554:    budget = EntryBudget()
+src/vln/carla/loop12_offline_replay.py:571:    base_entry_route_selector = ENTRY_ROUTE_SELECTORS.get(selector_key)
+src/vln/carla/loop12_offline_replay.py:572:    if base_entry_route_selector is None:
+src/vln/carla/loop12_offline_replay.py:574:            f"no production Entry route selector for {selector_key!r}"
+src/vln/carla/loop12_offline_replay.py:578:    def entry_route_selector(**kwargs: Any):
+src/vln/carla/loop12_offline_replay.py:597:            "include_alignment_replan": bool(
+src/vln/carla/loop12_offline_replay.py:598:                kwargs.get("include_alignment_replan")
+src/vln/carla/loop12_offline_replay.py:602:            route, raw_audit = base_entry_route_selector(**kwargs)
+src/vln/carla/loop12_offline_replay.py:662:        entry_qualification_fn or qualify_production_entry_route
+src/vln/carla/loop12_offline_replay.py:721:        entry_xy=entry_xy,
+src/vln/carla/loop12_offline_replay.py:733:        entry_route_selector=entry_route_selector,
+src/vln/carla/loop12_offline_replay.py:734:        entry_route_selector_source="ENTRY_ROUTE_SELECTORS",
+src/vln/carla/loop12_offline_replay.py:735:        alignment_reference_xy=reference_xy,
+src/vln/carla/loop12_offline_replay.py:736:        alignment_reference_heading_rad=reference_heading,
+src/vln/carla/loop12_offline_replay.py:753:        entry_qualification_fn=recording_qualification_fn,
+src/vln/carla/loop12_offline_replay.py:784:            "source": str(root09 / "alignment" / "result.json"),
+src/vln/carla/loop12_offline_replay.py:785:            "alignment_final_state": {
+src/vln/carla/loop12_offline_replay.py:814:            "reverse calibration data. This is a counterfactual offline replay."
+src/vln/carla/loop12_offline_replay.py:829:            "loop09_alignment_final_state": {
+src/vln/carla/loop12_offline_replay.py:835:            "loop09_alignment_final_verification_stage": (
+src/vln/carla/loop12_offline_replay.py:836:                (alignment_result.get("final_verification") or {}).get("stage")
+src/vln/carla/loop12_offline_replay.py:844:                "entry_xy": list(entry_xy),
+src/vln/carla/loop12_offline_replay.py:863:                    "vln.parking.entry_restaging constants (not stored in "
+src/vln/carla/loop12_offline_replay.py:877:                "reconstructed from ceiling props or Entry preview data; "
+src/vln/carla/loop12_offline_replay.py:890:        "entry_qualification_summary": qualification_summary,
+src/vln/carla/loop12_offline_replay.py:891:        "entry_route_selector": selector_summary,
+src/vln/carla/loop12_offline_replay.py:898:            "No CARLA vehicle motion, Agent-Kernel session/permit/HMAC or parking.move was invoked.",
+src/vln/carla/loop12_offline_replay.py:925:    entry_execution_ready = 0
+src/vln/carla/loop12_offline_replay.py:926:    entry_planning_only = 0
+src/vln/carla/loop12_offline_replay.py:927:    entry_invoked = 0
+src/vln/carla/loop12_offline_replay.py:934:    entry_reasons: list[str] = []
+src/vln/carla/loop12_offline_replay.py:947:                "entry_qualified": 0,
+src/vln/carla/loop12_offline_replay.py:984:        entry = candidate.get("entry_evaluation") or {}
+src/vln/carla/loop12_offline_replay.py:985:        if entry.get("invoked"):
+src/vln/carla/loop12_offline_replay.py:986:            entry_invoked += 1
+src/vln/carla/loop12_offline_replay.py:987:        if entry.get("status") == ENTRY_STATUS_EXECUTION_READY:
+src/vln/carla/loop12_offline_replay.py:988:            entry_execution_ready += 1
+src/vln/carla/loop12_offline_replay.py:989:            bucket["entry_qualified"] += 1
+src/vln/carla/loop12_offline_replay.py:990:        elif entry.get("status") == "ENTRY_PLANNING_ONLY":
+src/vln/carla/loop12_offline_replay.py:991:            entry_planning_only += 1
+src/vln/carla/loop12_offline_replay.py:992:        if entry.get("status") not in (None, "NOT_EVALUATED"):
+src/vln/carla/loop12_offline_replay.py:993:            entry_reasons.extend(entry.get("reasons", ()))
+src/vln/carla/loop12_offline_replay.py:1011:        "entry_qualified": entry_execution_ready,
+src/vln/carla/loop12_offline_replay.py:1012:        "entry_planning_only": entry_planning_only,
+src/vln/carla/loop12_offline_replay.py:1013:        "entry_evaluation_invoked": entry_invoked,
+src/vln/carla/loop12_offline_replay.py:1033:        "entry_qualification": {
+src/vln/carla/loop12_offline_replay.py:1034:            "execution_ready": entry_execution_ready,
+src/vln/carla/loop12_offline_replay.py:1035:            "planning_only": entry_planning_only,
+src/vln/carla/loop12_offline_replay.py:1036:            "evaluation_invoked": entry_invoked,
+src/vln/carla/loop12_offline_replay.py:1037:            "reason_counts": _prefix_counts(entry_reasons),
+src/vln/carla/loop12_offline_replay.py:1086:    entry_qualification_fn: Optional[Callable[..., Any]] = None,
+src/vln/carla/loop12_offline_replay.py:1102:        entry_qualification_fn=entry_qualification_fn,
+src/vln/carla/loop12_offline_replay.py:1132:        "wp2_r2_entry_qualified": int(stage_metrics["entry_qualified"]),
+src/vln/carla/loop12_offline_replay.py:1144:    calibration_freshness = {
+src/vln/carla/loop12_offline_replay.py:1173:        "calibration_freshness": calibration_freshness,
+src/vln/carla/loop12_offline_replay.py:1200:        "entry_qualification": stage_metrics["entry_qualification"],
+src/vln/carla/loop12_offline_replay.py:1201:        "entry_qualification_summary": result.get(
+src/vln/carla/loop12_offline_replay.py:1202:            "entry_qualification_summary"
+src/vln/carla/loop12_offline_replay.py:1204:        "entry_route_selector": result.get("entry_route_selector"),
+src/vln/carla/loop12_offline_replay.py:1220:            "production_fresh_calibration": bool(
+src/vln/carla/loop12_offline_replay.py:1226:            "entry_qualification_invocation_count": int(
+src/vln/carla/loop12_offline_replay.py:1227:                (result.get("entry_qualification_summary") or {}).get(
+src/vln/carla/loop12_offline_replay.py:1231:            "entry_route_selector_invocation_count": int(
+src/vln/carla/loop12_offline_replay.py:1232:                (result.get("entry_route_selector") or {}).get(
+src/vln/carla/loop12_offline_replay.py:1246:            "WP2-R2 aligns generated primitives to exact measured support; it does not make historical LOOP-11 calibration live evidence.",
+src/vln/carla/entry_maneuver_extension.py:1:"""CAP-16-02-03-01: scene-derived reachable Entry maneuver generation.
+src/vln/carla/entry_maneuver_extension.py:3:The CAP-16-02-02-02 audit showed that every candidate the Entry planner could
+src/vln/carla/entry_maneuver_extension.py:19:Families (all forward-only; the production Entry driver is forward-only):
+src/vln/carla/entry_maneuver_extension.py:47::func:`vln.carla.entry_route.route_geometry_audit` and the layered
+src/vln/carla/entry_maneuver_extension.py:48::func:`vln.carla.entry_reachability.evaluate_entry_reachability`; nothing here
+src/vln/carla/terminal_approach.py:5:``park_entry`` endpoint while still moving at about 0.4 m/s, so the production
+src/vln/carla/terminal_approach.py:417:    about 0.18 m past ``park_entry`` while still moving at ~0.4 m/s: the coarse
+src/vln/carla/bay_boundary.py:1:"""CAP-16-01-03-03A: directional Entry bay-boundary semantics.
+src/vln/carla/bay_boundary.py:3:The production Entry guard originally measured the deepest outside footprint
+src/vln/carla/bay_boundary.py:7:* an **opening edge** - a boundary the authorised Entry route is allowed to
+src/vln/carla/bay_boundary.py:20:  heading) that faces the approved Entry start pose and is already overhung
+src/vln/carla/bay_boundary.py:21:  by the start footprint is the entry end - the space behind the vehicle is
+src/vln/carla/bay_boundary.py:36:edge, i.e. :func:`vln.carla.entry_terminal.footprint_bay_penetration_m`).
+src/vln/carla/bay_boundary.py:66:    "EntryBoundaryGuardResult",
+src/vln/carla/bay_boundary.py:67:    "build_entry_bay_boundary",
+src/vln/carla/bay_boundary.py:68:    "entry_bay_boundary_for_route",
+src/vln/carla/bay_boundary.py:70:    "evaluate_entry_boundary_guard",
+src/vln/carla/bay_boundary.py:77:REASON_ENTRY_END_START_FOOTPRINT = "entry_end_start_footprint"
+src/vln/carla/bay_boundary.py:79:REASON_WALL_FACES_AWAY = "wall_faces_away_from_entry_start"
+src/vln/carla/bay_boundary.py:85:FAIL_START_INSIDE = "entry_start_inside_bay"
+src/vln/carla/bay_boundary.py:249:    """Collect the outside->inside boundary crossings of one Entry route."""
+src/vln/carla/bay_boundary.py:319:    """One polygon edge with its Entry-relative direction and role."""
+src/vln/carla/bay_boundary.py:326:    faces_entry_start: bool
+src/vln/carla/bay_boundary.py:349:            "faces_entry_start": self.faces_entry_start,
+src/vln/carla/bay_boundary.py:358:    """Directional boundary model for one authorised Entry route."""
+src/vln/carla/bay_boundary.py:388:            "schema": "vln.carla.entry_bay_boundary.v1",
+src/vln/carla/bay_boundary.py:414:def build_entry_bay_boundary(
+src/vln/carla/bay_boundary.py:423:    """Derive the directional boundary model for one authorised Entry route.
+src/vln/carla/bay_boundary.py:485:                    faces_entry_start=facing_projection > 0.0,
+src/vln/carla/bay_boundary.py:577:def entry_bay_boundary_for_route(route) -> BayBoundaryModel:
+src/vln/carla/bay_boundary.py:578:    """Derive the model from the production ``EntryRoute`` record."""
+src/vln/carla/bay_boundary.py:580:    from vln.parking.entry import EntryRoute
+src/vln/carla/bay_boundary.py:582:    if not isinstance(route, EntryRoute):
+src/vln/carla/bay_boundary.py:583:        raise TypeError("route must be an EntryRoute")
+src/vln/carla/bay_boundary.py:584:    return build_entry_bay_boundary(
+src/vln/carla/bay_boundary.py:815:class EntryBoundaryGuardResult:
+src/vln/carla/bay_boundary.py:837:def evaluate_entry_boundary_guard(
+src/vln/carla/bay_boundary.py:848:) -> EntryBoundaryGuardResult:
+src/vln/carla/bay_boundary.py:849:    """Evaluate the unchanged bounded Entry boundary guard.
+src/vln/carla/bay_boundary.py:866:    return EntryBoundaryGuardResult(
+src/vln/carla/reposition_maneuvers.py:3:The production Alignment stage can finish inside its acceptance envelope while
+src/vln/carla/reposition_maneuvers.py:4:the bound Entry route is still not execution-ready (CAP-18.03-08-04 run-03).
+src/vln/carla/reposition_maneuvers.py:5:The wide staging search then finds a *different* Entry staging pose, but the
+src/vln/carla/reposition_maneuvers.py:6:existing Alignment planner can only make millimetre-scale corrections: it has
+src/vln/carla/reposition_maneuvers.py:22:    the class of motion a pure Dubins executor (the production Entry route)
+src/vln/carla/reposition_maneuvers.py:35:* the unchanged Entry distance budget: reposition + planned Entry route must
+src/vln/carla/reposition_maneuvers.py:72:from vln.parking.alignment import AlignmentTolerances
+src/vln/carla/reposition_maneuvers.py:165:#: production staging (Alignment) heading tolerance of that achievable
+src/vln/carla/reposition_maneuvers.py:166:#: heading. This is the production Alignment threshold, not a new generic
+src/vln/carla/reposition_maneuvers.py:169:_HEADING_PRESERVING_GOAL_TOLERANCE_DEG = AlignmentTolerances().heading_deg
+src/vln/carla/reposition_maneuvers.py:171:#: Existing production Alignment distance budget (``AlignmentBudget``); the
+src/vln/carla/reposition_maneuvers.py:172:#: reposition is an Alignment-class staging maneuver. The joint envelope is
+src/vln/carla/reposition_maneuvers.py:173:#: EntryBudget(15 m) + AlignmentBudget(6 m) = 21 m; neither existing budget is
+src/vln/carla/reposition_maneuvers.py:176:#: One bounded Alignment-class execution phase (``max_phase_distance_m``).
+src/vln/carla/reposition_maneuvers.py:1917:    enabled for Alignment/Entry planning or for reverse motion.
+src/vln/carla/reposition_maneuvers.py:1957:    entry_route_length_m: Optional[float],
+src/vln/carla/reposition_maneuvers.py:1959:    alignment_budget_m: float,
+src/vln/carla/reposition_maneuvers.py:2073:        in ("path_acquisition", "calibration_staging")
+src/vln/carla/reposition_maneuvers.py:2131:    planned_total = maneuver.path_length_m + float(entry_route_length_m or 0.0)
+src/vln/carla/reposition_maneuvers.py:2135:        else total_budget_m + alignment_budget_m
+src/vln/carla/reposition_maneuvers.py:2138:    if entry_route_length_m is None:
+src/vln/carla/reposition_maneuvers.py:2139:        reasons.append("entry_route_length_unavailable")
+src/vln/carla/reposition_maneuvers.py:2141:    elif float(entry_route_length_m) > total_budget_m + 1e-9:
+src/vln/carla/reposition_maneuvers.py:2142:        # The production Entry budget is unchanged: the Entry route from the
+src/vln/carla/reposition_maneuvers.py:2145:            f"entry_route_budget:{entry_route_length_m:.3f}m>{total_budget_m:.3f}m"
+src/vln/carla/reposition_maneuvers.py:2154:        # Initial planning uses total_budget_m + alignment_budget_m; a replan
+src/vln/carla/reposition_maneuvers.py:2156:        # must not receive the Alignment grace a second time.
+src/vln/carla/reposition_maneuvers.py:2263:    entry_route_length_m: Optional[float],
+src/vln/carla/reposition_maneuvers.py:2265:    alignment_budget_m: float = DEFAULT_ALIGNMENT_BUDGET_M,
+src/vln/carla/reposition_maneuvers.py:2282:    ``total_budget_m`` is the production Entry distance budget and bounds each
+src/vln/carla/reposition_maneuvers.py:2283:    component individually; ``alignment_budget_m`` is the initial Alignment
+src/vln/carla/reposition_maneuvers.py:2294:    alignment_budget = _finite(alignment_budget_m, "alignment_budget_m")
+src/vln/carla/reposition_maneuvers.py:2295:    if alignment_budget <= 0.0:
+src/vln/carla/reposition_maneuvers.py:2296:        raise ValueError("alignment_budget_m must be positive")
+src/vln/carla/reposition_maneuvers.py:2301:        if joint_budget > total_budget + alignment_budget + 1e-9:
+src/vln/carla/reposition_maneuvers.py:2304:                "total_budget_m + alignment_budget_m"
+src/vln/carla/reposition_maneuvers.py:2307:        joint_budget = total_budget + alignment_budget
+src/vln/carla/reposition_maneuvers.py:2331:    # Kinematic length is bounded by the production Entry budget before the
+src/vln/carla/reposition_maneuvers.py:2332:    # Entry route length is known; the exact joint check happens per candidate.
+src/vln/carla/reposition_maneuvers.py:2361:                "entry_route_length_m": entry_route_length_m,
+src/vln/carla/reposition_maneuvers.py:2363:                "alignment_budget_m": alignment_budget,
+src/vln/carla/reposition_maneuvers.py:2376:            entry_route_length_m=entry_route_length_m,
+src/vln/carla/reposition_maneuvers.py:2378:            alignment_budget_m=alignment_budget,
+src/vln/carla/reposition_maneuvers.py:2422:                "entry_route_length_m": entry_route_length_m,
+src/vln/carla/reposition_maneuvers.py:2424:                "alignment_budget_m": alignment_budget,
+src/vln/carla/reposition_maneuvers.py:2453:            "entry_route_length_m": entry_route_length_m,
+src/vln/carla/reposition_maneuvers.py:2455:            "alignment_budget_m": alignment_budget,
+src/vln/carla/target_profiles.py:3:The parking pipeline's libraries (Alignment, Entry, Refinement, Final
+src/vln/carla/target_profiles.py:9:* ``alignment_target`` - the measured ``AlignmentTarget`` factory;
+src/vln/carla/target_profiles.py:10:* ``entry_route`` - the measured ``EntryRoute`` factory;
+src/vln/carla/target_profiles.py:13:* ``entry_xy`` / ``arc_radius_m`` - the measured Entry arc the route follows.
+src/vln/carla/target_profiles.py:24:from vln.carla.alignment_scene import (
+src/vln/carla/target_profiles.py:25:    bay03_alignment_target,
+src/vln/carla/target_profiles.py:26:    bay11_alignment_target,
+src/vln/carla/target_profiles.py:28:from vln.carla.entry_scene import (
+src/vln/carla/target_profiles.py:29:    build_bay03_entry_route,
+src/vln/carla/target_profiles.py:30:    build_bay11_entry_route,
+src/vln/carla/target_profiles.py:37:    make_descriptor_alignment_target,
+src/vln/carla/target_profiles.py:38:    make_descriptor_entry_route,
+src/vln/carla/target_profiles.py:79:    entry_xy: tuple[float, float]
+src/vln/carla/target_profiles.py:81:    alignment_target: Callable[..., Any]
+src/vln/carla/target_profiles.py:82:    entry_route: Callable[..., Any]
+src/vln/carla/target_profiles.py:93:        if len(self.entry_xy) != 2:
+src/vln/carla/target_profiles.py:94:            raise ValueError("entry_xy must be (x, y)")
+src/vln/carla/target_profiles.py:95:        if not callable(self.alignment_target):
+src/vln/carla/target_profiles.py:96:            raise ValueError("alignment_target must be callable")
+src/vln/carla/target_profiles.py:97:        if not callable(self.entry_route):
+src/vln/carla/target_profiles.py:98:            raise ValueError("entry_route must be callable")
+src/vln/carla/target_profiles.py:120:            "entry_xy": [round(float(v), 6) for v in self.entry_xy],
+src/vln/carla/target_profiles.py:122:            "alignment_target": (
+src/vln/carla/target_profiles.py:123:                f"{self.alignment_target.__module__}."
+src/vln/carla/target_profiles.py:124:                f"{self.alignment_target.__name__}"
+src/vln/carla/target_profiles.py:126:            "entry_route": (
+src/vln/carla/target_profiles.py:127:                f"{self.entry_route.__module__}.{self.entry_route.__name__}"
+src/vln/carla/target_profiles.py:137:        approach_node_id="park_entry",
+src/vln/carla/target_profiles.py:141:        entry_xy=tuple(PARKING_ENTRY_XY),
+src/vln/carla/target_profiles.py:143:        alignment_target=bay03_alignment_target,
+src/vln/carla/target_profiles.py:144:        entry_route=build_bay03_entry_route,
+src/vln/carla/target_profiles.py:153:        entry_xy=tuple(BAY11_ARC_START_XY),
+src/vln/carla/target_profiles.py:155:        alignment_target=bay11_alignment_target,
+src/vln/carla/target_profiles.py:156:        entry_route=build_bay11_entry_route,
+src/vln/carla/target_profiles.py:168:    reference = descriptor.entry_reference
+src/vln/carla/target_profiles.py:176:        entry_xy=reference.entry_xy,
+src/vln/carla/target_profiles.py:180:        alignment_target=make_descriptor_alignment_target(descriptor),
+src/vln/carla/target_profiles.py:181:        entry_route=make_descriptor_entry_route(descriptor),
+src/vln/carla/evidence_deadline.py:4::func:`vln.carla.entry_reachability.evaluate_steering_evidence_validity`
+src/vln/carla/evidence_deadline.py:179:    from vln.carla.entry_reachability import (
+src/vln/carla/reobservation_capture.py:12:* create a Kernel session, permit, HMAC or ``parking.move``;
+========== 7. SINGLE SESSION / POSE HANDOFF ==========
+src/vln/carla/terminal_approach.py:37:from vln.carla.approach_endpoint_execution import (
+src/vln/carla/reobservation_capture.py:1065:def _ego_pose(ego: EgoObservation) -> dict:
+src/vln/carla/reobservation_capture.py:1341:            "ego_pose_before": _ego_pose(ego_before),
+src/vln/carla/reobservation_capture.py:1342:            "ego_pose_after": _ego_pose(ego_after),
+src/vln/carla/reobservation_capture.py:1343:            "ego_pose_delta": {
+src/vln/carla/reobservation_capture.py:1368:            ego_pose_before=_ego_pose(ego_before),
+src/vln/carla/reobservation_capture.py:1369:            ego_pose_after=_ego_pose(ego_after),
+src/vln/carla/reobservation_capture.py:1401:        ego_pose_before=_ego_pose(ego_before),
+src/vln/carla/reobservation_capture.py:1402:        ego_pose_after=_ego_pose(ego_after),
+src/vln/carla/calibration_start_pose.py:6:callers stage through the existing reposition planner/executor (single-use
+src/vln/carla/calibration_start_pose.py:30:from vln.carla.reposition_maneuvers import (
+src/vln/carla/calibration_start_pose.py:32:    plan_reposition,
+src/vln/carla/calibration_start_pose.py:903:    return plan_reposition(
+scripts/cap11a01_profile.py:194:    session_id: str,
+scripts/cap11a01_profile.py:208:        session_id,
+scripts/cap11a01_profile.py:257:    session_id = f"cap11a-01-s1-r{run_index:02d}"
+scripts/cap11a01_profile.py:268:        session_id=session_id,
+scripts/cap11a01_profile.py:276:    env["VLN_TRACE_SESSION_ID"] = session_id
+scripts/cap11a01_profile.py:340:            "session_id": session_id,
+scripts/cap11a01_profile.py:354:        "session_id": session_id,
+scripts/cap11a01_profile.py:376:            "VLN_TRACE_SESSION_ID": session_id,
+src/vln/carla/reposition_safety.py:9:the already-authorized Kernel handler (``_drive_reposition_phase``).  It does
+src/vln/carla/reposition_safety.py:83:    "check_reposition_dynamic_safety",
+src/vln/carla/reposition_safety.py:1263:def check_reposition_dynamic_safety(
+src/vln/carla/production_entry_adaptation.py:752:        approach_endpoints=(),
+scripts/cap18_03_08_39_d2_replay.py:62:from vln.carla.reposition_maneuvers import (  # noqa: E402
+scripts/cap18_03_08_39_d2_replay.py:64:    plan_reposition,
+scripts/cap18_03_08_39_d2_replay.py:590:                restaging_planner=plan_reposition,
+src/vln/carla/reverse_staging_evaluation.py:33:from vln.carla.reposition_maneuvers import (
+src/vln/carla/reverse_staging_evaluation.py:68:    "evaluate_reposition_candidate",
+src/vln/carla/reverse_staging_evaluation.py:1314:def evaluate_reposition_candidate(
+src/vln/carla/reverse_staging_evaluation.py:1338:    """Evaluate one forward/reverse/mixed reposition maneuver."""
+src/vln/carla/reverse_staging_evaluation.py:1444:        "reposition_path_length_m": round(
+src/vln/carla/reverse_staging_evaluation.py:1457:                f"reposition_budget:{float(maneuver.path_length_m):.3f}m>"
+src/vln/carla/reverse_staging_evaluation.py:1477:                f"reposition_budget:{float(maneuver.path_length_m):.3f}m>"
+src/vln/carla/reverse_staging_evaluation.py:1651:                ("reposition_budget:", "entry_route_budget:", "joint_budget:")
+src/vln/carla/reverse_staging_evaluation.py:1667:            ("reposition_budget:", "entry_route_budget:", "joint_budget:")
+src/vln/carla/reverse_staging_evaluation.py:1678:            f"reposition_budget:{path_length:.3f}m>{total_budget:.3f}m"
+src/vln/carla/north_strip_approach_feasibility.py:75:    "generate_offline_approach_endpoints",
+src/vln/carla/north_strip_approach_feasibility.py:76:    "evaluate_offline_approach_endpoint",
+src/vln/carla/north_strip_approach_feasibility.py:390:def generate_offline_approach_endpoints(
+src/vln/carla/north_strip_approach_feasibility.py:873:def evaluate_offline_approach_endpoint(
+src/vln/carla/north_strip_approach_feasibility.py:979:    endpoints = generate_offline_approach_endpoints(candidate, usability)
+src/vln/carla/steering_experiment_runtime.py:174:    "session_id",
+src/vln/carla/steering_experiment_runtime.py:192:    session_id: str
+src/vln/carla/steering_experiment_runtime.py:207:            "session_id": self.session_id,
+src/vln/carla/steering_experiment_runtime.py:264:            session_id=str(payload.get("session_id", "")),
+src/vln/carla/steering_experiment_runtime.py:281:    session_id: str,
+src/vln/carla/steering_experiment_runtime.py:308:        session_id=session_id,
+src/vln/carla/steering_experiment_runtime.py:325:    session_id: str,
+src/vln/carla/steering_experiment_runtime.py:344:        session_id=session_id,
+src/vln/carla/steering_experiment_runtime.py:401:    session_id: Optional[str],
+src/vln/carla/steering_experiment_runtime.py:505:        "session_id_matches",
+src/vln/carla/steering_experiment_runtime.py:506:        bool(binding.session_id)
+src/vln/carla/steering_experiment_runtime.py:507:        and isinstance(session_id, str)
+src/vln/carla/steering_experiment_runtime.py:508:        and binding.session_id == session_id,
+src/vln/carla/steering_experiment_runtime.py:765:            "session_id": self.binding.session_id,
+src/vln/carla/steering_experiment_runtime.py:777:            "session_id",
+src/vln/carla/steering_experiment_runtime.py:794:            "session_id": self.binding.session_id,
+src/vln/carla/steering_experiment_runtime.py:807:            "session_id",
+src/vln/carla/steering_experiment_runtime.py:898:    if authorization.session_id != getattr(permit, "session_id", None):
+src/vln/carla/steering_experiment_runtime.py:900:            "permit session_id does not match authorization"
+src/vln/carla/steering_experiment_runtime.py:917:        session_id=authorization.session_id,
+src/vln/carla/steering_experiment_runtime.py:936:        session_id=authorization.session_id,
+src/vln/carla/scene_derived_planning.py:1006:        tuple(slot.approach_endpoints)
+src/vln/carla/scene_derived_planning.py:1007:        if slot is not None and slot.approach_endpoints
+src/vln/carla/loop12_offline_replay.py:50:from vln.carla.wp3a_geometry_adapter import load_wp3a_live_ego_pose
+src/vln/carla/loop12_offline_replay.py:118:    reposition = _read_json(alignment_dir / "reposition.json")
+src/vln/carla/loop12_offline_replay.py:121:    steering_evidence = reposition["steering_evidence"]
+src/vln/carla/loop12_offline_replay.py:526:        load_wp3a_live_ego_pose(pose_input_path)
+scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py:64:        float(scene_input["live_ego_pose"]["x"]),
+scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py:65:        float(scene_input["live_ego_pose"]["y"]),
+scripts/cap_sim_loop_13_wp3a_r1_real_scene_replay.py:66:        float(scene_input["live_ego_pose"]["yaw_rad"]),
+src/vln/carla/reposition_maneuvers.py:1:"""Scene-derived pose-to-pose reposition maneuvers (CAP-18.03-08-05).
+src/vln/carla/reposition_maneuvers.py:7:no bounded pose-to-pose repositioning executor.
+src/vln/carla/reposition_maneuvers.py:35:* the unchanged Entry distance budget: reposition + planned Entry route must
+src/vln/carla/reposition_maneuvers.py:93:    "build_reposition_maneuvers",
+src/vln/carla/reposition_maneuvers.py:94:    "build_reposition_phases",
+src/vln/carla/reposition_maneuvers.py:95:    "derive_reposition_maneuvers",
+src/vln/carla/reposition_maneuvers.py:96:    "derive_forward_only_reposition_maneuvers",
+src/vln/carla/reposition_maneuvers.py:97:    "plan_reposition",
+src/vln/carla/reposition_maneuvers.py:172:#: reposition is an Alignment-class staging maneuver. The joint envelope is
+src/vln/carla/reposition_maneuvers.py:476:    """One bounded, single-gear execution phase of a reposition maneuver."""
+src/vln/carla/reposition_maneuvers.py:493:            raise ValueError("a reposition phase needs at least two points")
+src/vln/carla/reposition_maneuvers.py:553:            raise ValueError("a reposition maneuver needs at least two points")
+src/vln/carla/reposition_maneuvers.py:564:                raise ValueError("reposition primitives are not position-continuous")
+src/vln/carla/reposition_maneuvers.py:672:            "schema": "vln.carla.reposition_plan.v1",
+src/vln/carla/reposition_maneuvers.py:839:def build_reposition_phases(
+src/vln/carla/reposition_maneuvers.py:854:def build_reposition_maneuvers(**kwargs: Any) -> tuple[RepositionManeuver, ...]:
+src/vln/carla/reposition_maneuvers.py:857:    return derive_reposition_maneuvers(**kwargs)
+src/vln/carla/reposition_maneuvers.py:928:def derive_reposition_maneuvers(
+src/vln/carla/reposition_maneuvers.py:1683:def derive_forward_only_reposition_maneuvers(
+src/vln/carla/reposition_maneuvers.py:1694:    """Derive only pure-forward reposition maneuvers.
+src/vln/carla/reposition_maneuvers.py:2150:            f"reposition_budget:{maneuver.path_length_m:.3f}m>{total_budget_m:.3f}m"
+src/vln/carla/reposition_maneuvers.py:2256:def plan_reposition(
+src/vln/carla/reposition_maneuvers.py:2280:    """Plan and audit the complete pose-to-pose reposition connection.
+src/vln/carla/reposition_maneuvers.py:2334:        maneuvers = derive_forward_only_reposition_maneuvers(
+src/vln/carla/reposition_maneuvers.py:2344:        maneuvers = derive_reposition_maneuvers(
+src/vln/carla/authorization.py:284:    session_id: str
+src/vln/carla/authorization.py:313:    session_id: str
+src/vln/carla/authorization.py:328:        if not _is_non_blank(self.session_id):
+src/vln/carla/authorization.py:329:            raise ValueError("expected session_id must be non-blank")
+src/vln/carla/authorization.py:414:    session_id = request.get("session_id")
+src/vln/carla/authorization.py:415:    if not _is_non_blank(session_id):
+src/vln/carla/authorization.py:417:            "experimental authorization requires a non-blank session_id"
+src/vln/carla/authorization.py:436:        session_id=session_id,
+src/vln/carla/joint_execution.py:7:* ``approach_endpoint_plan.json`` (the selected staging pose), and
+src/vln/carla/joint_execution.py:24:from vln.carla.approach_endpoint_execution import (
+src/vln/carla/joint_execution.py:46:    "write_approach_endpoint_plan",
+src/vln/carla/joint_execution.py:250:def write_approach_endpoint_plan(
+src/vln/carla/reverse_staging_profile.py:695:                entry["calibration_ids"].add(str(row.get("calibration_id")))
+src/vln/carla/reverse_staging_profile.py:772:        calibration_ids = tuple(sorted(entry["calibration_ids"]))
+src/vln/carla/reposition_search.py:1:"""Bounded multi-gear reposition search (CAP-18.03-08-05).
+src/vln/carla/reposition_search.py:21:It returns the same :class:`vln.carla.reposition_maneuvers.RepositionManeuver`
+src/vln/carla/reposition_search.py:52:    "search_reposition_maneuver",
+src/vln/carla/reposition_search.py:123:            "schema": "vln.carla.reposition_search.v1",
+src/vln/carla/reposition_search.py:295:def search_reposition_maneuver(
+src/vln/carla/steering_calibration.py:61:from vln.carla.reposition_maneuvers import (
+src/vln/carla/steering_calibration.py:803:            # reposition maneuver qualification).
+src/vln/carla/steering_calibration.py:984:    "session_id",
+src/vln/carla/steering_calibration.py:998:    session_id: Optional[str],
+src/vln/carla/steering_calibration.py:1019:        if session_id:
+src/vln/carla/steering_calibration.py:1020:            observed_session = transaction.get("session_id")
+src/vln/carla/steering_calibration.py:1024:                and observed_session != str(session_id)
+src/vln/carla/steering_calibration.py:1039:    if session_id:
+src/vln/carla/steering_calibration.py:1040:        if str(experience.get("session_id") or "") != str(session_id):
+src/vln/carla/steering_calibration.py:1060:    if session_id and transaction.get("session_id") != session_id:
+src/vln/carla/steering_calibration.py:1068:    session_id: Optional[str] = None,
+src/vln/carla/steering_calibration.py:1093:            session_id=session_id,
+src/vln/carla/steering_calibration.py:1125:        "session_id": session_id,
+src/vln/carla/steering_calibration.py:1396:    "session_id",
+src/vln/carla/steering_calibration.py:1405:    session_id: Optional[str] = None,
+src/vln/carla/steering_calibration.py:1476:        if session_id and str(transaction.get("session_id") or "") != str(
+src/vln/carla/steering_calibration.py:1477:            session_id
+src/vln/carla/steering_calibration.py:1494:        "session_id": session_id,
+src/vln/carla/steering_calibration.py:1512:    session_id: Optional[str] = None,
+src/vln/carla/steering_calibration.py:1611:                session_id=session_id,
+src/vln/carla/steering_calibration.py:1635:        for key in ("request_id", "intent_id", "session_id"):
+src/vln/carla/steering_calibration.py:1642:            "session_id": session_id
+src/vln/carla/steering_calibration.py:1643:            or experience.get("session_id")
+src/vln/carla/steering_calibration.py:1644:            or transaction.get("session_id"),
+src/vln/carla/steering_calibration.py:1693:        "session_id": session_id,
+src/vln/carla/steering_calibration.py:2018:            "session_id",
+src/vln/carla/steering_calibration.py:2036:            "session_id",
+src/vln/carla/steering_calibration.py:2073:            "session_id",
+src/vln/carla/steering_calibration.py:2091:    session_id: Optional[str] = None,
+src/vln/carla/steering_calibration.py:2122:            session_id=session_id,
+src/vln/carla/steering_calibration.py:2146:        session_id=session_id,
+src/vln/carla/steering_calibration.py:2249:    session_id: Optional[str],
+src/vln/carla/steering_calibration.py:2262:    if not isinstance(session_id, str) or not session_id.strip():
+src/vln/carla/steering_calibration.py:2265:            "error": "calibration_only requires a session_id",
+src/vln/carla/steering_calibration.py:2275:            session_id=session_id,
+src/vln/carla/steering_calibration.py:2281:        session_id=session_id,
+src/vln/carla/steering_calibration.py:2300:        "session_id": session_id,
+src/vln/carla/steering_calibration.py:2467:        "session_id": None,
+src/vln/carla/steering_calibration.py:2537:    artifact_session_id: Optional[str] = None
+src/vln/carla/steering_calibration.py:2564:        artifact_session_id = artifact.get("session_id")
+src/vln/carla/steering_calibration.py:2620:                artifact_session_id = round_provenance.get("session_id")
+src/vln/carla/steering_calibration.py:2665:    session_id = (
+src/vln/carla/steering_calibration.py:2666:        artifact_session_id.strip()
+src/vln/carla/steering_calibration.py:2667:        if isinstance(artifact_session_id, str)
+src/vln/carla/steering_calibration.py:2668:        and artifact_session_id.strip()
+src/vln/carla/steering_calibration.py:2671:    if session_id is None:
+src/vln/carla/steering_calibration.py:2673:            str(tx.get("session_id"))
+src/vln/carla/steering_calibration.py:2677:            and isinstance(tx.get("session_id"), str)
+src/vln/carla/steering_calibration.py:2678:            and tx.get("session_id").strip()
+src/vln/carla/steering_calibration.py:2681:            session_id = next(iter(sessions))
+src/vln/carla/steering_calibration.py:2683:            return _fail("calibration_session_id_missing")
+src/vln/carla/steering_calibration.py:2685:            return _fail("calibration_session_id_ambiguous")
+src/vln/carla/steering_calibration.py:2686:    meta["session_id"] = session_id
+src/vln/carla/steering_calibration.py:2695:            session_id=session_id,
+src/vln/carla/steering_response_analysis.py:498:        "session_id": transaction.get("session_id"),
+src/vln/carla/steering_response_analysis.py:636:    "session_id",
+src/vln/carla/steering_response_analysis.py:655:            "session_id": None,
+src/vln/carla/steering_response_analysis.py:672:        "session_id",
+src/vln/carla/steering_response_analysis.py:719:            "session_id": None,
+src/vln/carla/steering_response_analysis.py:732:    for field in ("request_id", "intent_id", "session_id"):
+src/vln/carla/steering_response_analysis.py:768:        "session_id": block.get("session_id"),
+src/vln/carla/wp3a_geometry_adapter.py:32:    "load_wp3a_live_ego_pose",
+src/vln/carla/wp3a_geometry_adapter.py:342:def _extract_live_ego_pose(
+src/vln/carla/wp3a_geometry_adapter.py:429:                unknown_fields.append("ego_pose_conflict_between_files")
+src/vln/carla/wp3a_geometry_adapter.py:725:    live_ego_pose = _extract_live_ego_pose(
+src/vln/carla/wp3a_geometry_adapter.py:815:        "live_ego_actor_id": live_ego_pose.get("actor_id"),
+src/vln/carla/wp3a_geometry_adapter.py:889:            "ego_pose": (
+src/vln/carla/wp3a_geometry_adapter.py:897:        "live_ego_pose": live_ego_pose,
+src/vln/carla/wp3a_geometry_adapter.py:957:        "live_ego_pose_status": payload["live_ego_pose"]["status"],
+src/vln/carla/wp3a_geometry_adapter.py:962:def load_wp3a_live_ego_pose(path: str | Path) -> dict:
+src/vln/carla/wp3a_geometry_adapter.py:974:    ego = payload.get("live_ego_pose")
+src/vln/carla/wp3a_geometry_adapter.py:976:        raise ValueError("pose input missing live_ego_pose block")
+src/vln/carla/wp3a_geometry_adapter.py:979:            "pose input live_ego_pose is not available: "
+src/vln/carla/wp3a_geometry_adapter.py:986:        raise ValueError("pose input live_ego_pose coordinates are not finite")
+src/vln/carla/reverse_calibration.py:51:from vln.carla.reposition_maneuvers import (
+src/vln/carla/reverse_calibration.py:616:            if key in transaction and key in ("request_id", "intent_id", "session_id"):
+src/vln/carla/reverse_calibration.py:633:    session_id = _text(transaction.get("session_id"))
+src/vln/carla/reverse_calibration.py:638:    if session_id is None:
+src/vln/carla/reverse_calibration.py:639:        reasons.append("transaction_session_id_missing")
+src/vln/carla/reverse_calibration.py:727:        "session_id": session_id,
+scripts/cap_sim_loop_11_wp1_reverse_calibration.py:17:  maneuver_id / request_id / intent_id / session_id transaction provenance;
+scripts/cap_sim_loop_11_wp1_reverse_calibration.py:399:    session_id = args.session_id or f"{run_id}-session"
+scripts/cap_sim_loop_11_wp1_reverse_calibration.py:549:            session_id=session_id,
+========== END ==========

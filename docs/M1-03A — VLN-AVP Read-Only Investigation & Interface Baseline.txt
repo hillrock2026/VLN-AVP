@@ -1,0 +1,314 @@
+---
+
+M1-03A — VLN-AVP Read-Only Investigation & Interface Baseline
+
+Status: M1-03A_READY_FOR_REVIEW (not ACCEPTED — closure requires independent review)
+
+---
+
+A. Current Repository State
+
+A.1 VLN-AVP (/home/gaosong/Agentic_Program/VLN-AVP)
+
+Item  Value (verified this session)
+
+Branch  main, tracking origin/main (## main...origin/main)
+HEAD  a9ef90ae01c35a0f1e86e44983fc6c27a51c1303 — "chore: establish initial VLN-AVP development baseline"
+Recorded baseline match  Matches the recorded HEAD a9ef90ae… exactly
+Staged changes  none
+Uncommitted (unstaged)  .gitignore, src/vln/client/host_client.py, src/vln/ipc/errors.py, tests/vln/test_ipc_client.py
+Untracked  Agent-Kernel/, docs/AGENT_KERNEL_SNAPSHOT.md
+
+git log shows only 2 commits (a9ef90a, 7b062f6).
+
+The uncommitted diff is exactly the M1-02B deliverable (uncertain-outcome protection):
+src/vln/ipc/errors.py: adds UncertainOutcomeError(TransportError) and exports it.
+src/vln/client/host_client.py: adds _outcome_uncertain flag, refuses host restart/resubmit, raises UncertainOutcomeError.
+tests/vln/test_ipc_client.py: +3 tests (test_uncertain_outcome_does_not_restart_the_host, test_uncertain_outcome_is_reported_as_uncertain, test_confirmed_outcomes_still_allow_reuse).
+.gitignore: rewrites the Agent-Kernel comment (now described as a vendored plain snapshot rather than an untracked nested checkout).
+
+A.2 Embedded snapshot (VLN-AVP/Agent-Kernel/)
+
+Not a submodule and not tracked. No .gitmodules; git ls-files Agent-Kernel/ is empty; git ls-files --error-unmatch Agent-Kernel errors; the directory contains only .github and .gitignore, no .git.
+440 files (excluding any .git).
+Content identity verified against the recorded patch targets via git hash-object (no -w, so no object was written)
+
+File  Blob SHA now  Recorded (post-patch)  Match
+
+include/agent_kernel/runtime_integration/runtime_execution_authority.hpp  bd8ad04e…  bd8ad04e…  ✅
+src/runtime_integration/runtime_public_api_adapter.cpp  9d106f8d…  9d106f8d…  ✅
+tests/runtime_integration/CMakeLists.txt  566b8fe6…  566b8fe6…  ✅
+tests/runtime_integration/k0_execution_authority_factory_test.cpp  209d96e0…  209d96e0…  ✅
+
+A.3 Independent clone (/home/gaosong/Agentic_Program/Agent-Kernel)
+
+Item  Value (verified)
+
+HEAD  dcd1341d768cacd50af640fb47ab627dbf3e1f5e — "Create curated project baseline"
+Recorded baseline match  Matches dcd1341d…
+Branch / upstream  main, tracking origin/main
+Working tree  clean (git status --short empty, including untracked)
+
+A.4 Patch provenance
+
+Patch file exists: /home/gaosong/Agentic_Program/archive/vln-avp-m1-00/patches/0001-feat-kernel-add-runtime-execution-authority-factory.patch (17027 bytes).
+SHA-256 verified: a1c218dab4379df10936adcb37af909081f854c4d6a24606813f05a953d52ccb — matches the recorded value.
+Pre-patch backups exist at /home/gaosong/Agentic_Program/m1-02a-backup/pre-patch/.
+
+A.5 Discrepancies found (facts + impact, not fixed)
+
+docs/ARCHITECTURE.md is stale. It claims (§Inputs verified, §4) that these exist in Agent-Kernel
+include/agent_kernel/contract/{k0_contract,agent_intent,capability}.hpp
+standards/schemas/agent_intent.schema.json (+ capability/runtime_context/execution_result/runtime_event schemas)
+standards/K0_CONTRACT_SPEC.md, and ak::contract::AgentIntent
+
+   None of these exist in the snapshot or the independent clone. There is no contract/ directory anywhere, no .schema.json anywhere, and find -iname 'agent_intent' returns nothing in either tree. standards/ contains only EngineeringStandards.md and README.md.
+   Impact: there is no existing AgentIntent type/schema to reuse. Any M1-03B AgentIntent must be created in VLN-AVP. Do not design against ak::contract::AgentIntent.
+
+The clone's uncommitted K0 remediation work described in ARCHITECTURE.md §2 ("large uncommitted working tree … untracked standards/schemas/, include/agent_kernel/contract/, …") is gone — the clone is now clean at dcd1341d. Where that work went is 未确认.
+
+ARCHITECTURE.md still describes the submodule plan and an undecided integration mechanism; the actual repo now uses a vendored plain snapshot + NDJSON process IPC (documented in docs/AGENT_KERNEL_SNAPSHOT.md, which supersedes it). ARCHITECTURE.md is not updated to match.
+
+A compiled kernel_host binary exists at /home/gaosong/Agentic_Program/m1-02a-build/kernel_host (351 KB, timestamp 2026-10-12 11:55), and VLN_KERNEL_HOST_EXE is currently unset.
+
+No auto-fix applied, per instructions.
+
+---
+
+B. Currently Implemented Functionality
+
+B.1 Proven by current source (not by running tests)
+
+IPC v1 envelope (src/vln/ipc/envelope.py): full request/response construction, serialization, and validation with stable error codes.
+IPC errors (src/vln/ipc/errors.py): IpcError → ProtocolViolation, TransportError → HostTerminatedError/UncertainOutcomeError, plus ResponseMismatchError.
+HostClient (src/vln/client/host_client.py): process lifecycle, stderr drain thread, one-line request/response, request_id matching, no-retry, and the M1-02B uncertain-outcome protection.
+Test-only stub host (runtime_host/stub_host.py): one capability test.echo, host_kind="stub", execution_status=null.
+Real Kernel host (runtime_host/kernel_host.cpp): owns an ak::runtime::Runtime, registers test.echo, and executes through IssueRuntimeExecutionAuthority → Port().Submit/Observe.
+Kernel authority boundary in the snapshot: runtime_execution_authority.hpp + runtime_public_api_adapter.{hpp,cpp} + k0_execution_authority_factory_test.cpp.
+
+B.2 Historical test records (NOT re-run this session)
+
+tests/vln/test_ipc_client.py: 10 passed.
+Full suite without VLN_KERNEL_HOST_EXE: 44 passed, 12 skipped.
+Kernel-host integration tests with a real host: 12 passed, 0 skipped.
+
+B.3 Not verified this session
+
+No test/build/install was run. The above counts are historical and must not be represented as current results.
+
+---
+
+C. Python IPC Baseline
+
+Single source of truth: src/vln/ipc/envelope.py (src/vln/ipc/envelope.py:1-18). Both the stub host and the C++ host mirror its constants and error codes.
+
+C.1 Request schema (envelope.py:131-155, :50-56)
+
+Field  Type  Rule  Code
+
+protocol_version  string  must == "1"  envelope.py:177-186
+request_id  string  non-blank, ≤128 chars  :188-202
+type  string  must be "submit"  :204-210
+capability_id  string  non-blank  :212-220
+payload  string  opaque, non-blank, ≤1 MiB UTF-8  :222-235
+
+Limits: MAX_REQUEST_LINE_BYTES = 64 KiB (:37), MAX_REQUEST_ID_CHARS = 128 (:40), MAX_PAYLOAD_BYTES = 1 MiB (:43).
+
+Functions: validate_request_object(obj) (:158), parse_request_line(text) (:246, enforces line-size then delegates), peek_request_id(text) (:268, best-effort identity echo on error).
+
+C.2 Response schema (envelope.py:296-318, :59-69)
+
+Required keys (all always present, values may be null): protocol_version, request_id, host_kind, accepted, submission_status, observation_status, execution_status, output, error.
+
+Response.ok (:310-318) = accepted AND submission_status=="completed" AND observation_status=="success".
+Builders: build_response (:321), error_response (:347); parser parse_response_line (:372).
+Enums: SubmissionStatus = {completed, rejected, failed}; ObservationStatus = {success, failure}; HostKind = {stub, kernel}.
+
+C.3 Error semantics (errors.py, envelope.ErrorCode :72-87; contract in protocol/v1/messages.md:73-88)
+
+Envelope layer: malformed-json, oversize-line, missing-field, invalid-field, unsupported-version, unsupported-type, invalid-request-id, payload-too-large. Execution layer: capability-not-found, capability-invocation-failed, internal-error. Client-side: invalid-response.
+
+C.4 payload semantics
+
+Opaque string at every layer. protocol/v1/messages.md:18 states payload is "opaque to the protocol". There is no business schema, no AgentIntent, no model-output parser, and no numeric-bound validation in src/ or tests/ (verified by grep — no AgentIntent, no parking, no intent/schema module exists). The example payload is a JSON string "{\"text\":\"hello\"}" but nothing parses it.
+
+C.5 Reusable test assets
+
+tests/vln/test_ipc_envelope.py — 18 tests: roundtrip, each missing field, bad version/type, malformed JSON, oversize, payload-too-large, blank payload, request_id length, peek, response validation, and a schema-file check (:163).
+tests/vln/test_ipc_client.py — client lifecycle, stderr separation, no-retry, uncertain-outcome protections.
+tests/integration/test_stub_host.py (10 tests) and tests/integration/test_kernel_host.py (12 tests) — both drive the same HostClient; kernel tests skip when VLN_KERNEL_HOST_EXE is unset (test_kernel_host.py:45-54).
+
+---
+
+D. Kernel Host & Agent-Kernel Execution Path
+
+D.1 Real host call chain (runtime_host/kernel_host.cpp)
+
+main()                                    kernel_host.cpp:489
+  ReadBoundedLine(std::cin)               :210    (64 KiB cap, 16 MiB drain cap)
+  HandleRequestLine(line)                  :462
+    ordered_json::parse                    :470    (malformed → never executes)
+    PeekRequestId                          :251
+    ValidateRequestObject                  :266    (mirrors envelope.py rules)
+    ExecuteViaKernel(request)              :388
+      std::make_unique()          :390  (ONE Runtime per request)
+      runtime->RegisterCapability("test.echo", "vln.test.host", echo lambda)  :391-395
+      IssueRuntimeExecutionAuthority(runtime)          :399-400
+      authority.Port().Submit(invocation)               :407
+      authority.Port().Observe(request_id)              :409
+      runtime->GetInvocationResult(request_id)          :414-415 (execution_status)
+      runtime->Stop()                                   :419
+
+Capability registered: exactly one — test.echo (kTestCapabilityId, :90), registered directly through the sanctioned Runtime::RegisterCapability path (:391). No navigation/robot/parking capability exists.
+One Runtime per request: :390, matching the one-shot Runtime lifecycle note (:20-24).
+Authorization path used: yes — IssueRuntimeExecutionAuthority (:399-400), then Port().Submit/Observe (:407, :409). The host never constructs RuntimePublicApiAdapter directly.
+Authoritative ExecutionResult: read via runtime->GetInvocationResult(...) (:414), since the host owns the Runtime. MapExecutionStatus (:356) maps ak::ExecutionStatus → string.
+
+D.2 Field meanings in the kernel response (kernel_host.cpp:421-458)
+
+Response field  Source
+
+accepted  submission.accepted
+submission_status  RuntimeSubmissionResult.status (:424-430)
+observation_status  RuntimeObservation.status (:432-436)
+execution_status  ExecutionResult.status via MapExecutionStatus (:413-418, :438-440); null when no per-invocation result was stored
+output  observation.output, only on observation success (:442-443)
+error  {code,message}; code via ClassifyFailure (:372-386)
+
+D.3 Failure/submission paths
+
+Unknown capability → adapter returns kFailed with failure "capability-not-found:" (runtime_public_api_adapter.cpp:133-138); no ExecutionResult is stored, so execution_status stays null; host maps code capability-not-found (verified by test_kernel_host.py:119-137).
+Illegal payload (blank) → rejected at the envelope boundary (invalid-field, accepted=false) before execution. The adapter has a second blank check (:108-115) returning kRejected (defense in depth).
+Capability invocation failure (invoker throws) → Executor::InvokeCapability returns kFailed (runtime_executor.cpp:112-119); the result is stored, so execution_status="failed"; host maps code capability-invocation-failed.
+Data-flow guarantee: capability_id → descriptor.capability.name (adapter.cpp:152); payload → descriptor.payload (:154) → binding.payload (runtime.cpp:52) → invoker argument (binding.invoker)(binding.payload.value_or("")) (runtime_executor.cpp:113).
+
+D.4 Can the host accept a structured parking intent today?
+
+No. Missing pieces
+No AgentIntent type/schema anywhere (Python or Kernel) — §A.5.
+No parking.move (or any) navigation/parking capability registered — only test.echo.
+payload is treated as an opaque string; nothing parses or bounds-checks coordinates.
+No decision on coordinate frame/units/action vocabulary exists in code or configs.
+
+---
+
+E. Current Gaps
+
+E.1 Gaps that directly block the parking link
+
+#  Gap  Evidence
+
+G1  No AgentIntent type, schema, or validator  grep: no such symbols; src/vln/__init__.py:4 only mentions it as future work
+G2  payload is an unvalidated opaque string  envelope.py:222-235; protocol/v1/messages.md:18
+G3  No parking/navigation capability registered in the host  kernel_host.cpp:90,391 (only test.echo)
+G4  No capability-layer parking implementation/simulator in VLN-AVP  none found
+G5  Coordinate frame / units / action vocabulary undefined  no code/config
+G6  ARCHITECTURE.md points at Kernel contract artifacts that don't exist  §A.5 — misleading for designers
+
+E.2 Non-critical governance issues (out of scope for the parking link)
+
+One-shot Runtime lifecycle → one Runtime per request, single-threaded, no concurrency/cancel/timeout/dedup (kernel_host.cpp:20-27, runtime_host/README.md:44-54).
+The authority factory is the intended path, not a type-level boundary (RuntimePublicApiAdapter still publicly constructible; Runtime::Run publicly reachable).
+Capability permission/resource constraints are not enforced by this Runtime (k0_execution_authority_factory_test.cpp:23-26).
+These must be recorded, not fixed, per AGENTS.md and project principle 8.
+
+---
+
+F. M1-03B Recommended Design (no implementation)
+
+Scope: a minimal, frozen AgentIntent v1 value type + validator on the Python side, serializable into the IPC payload. Do not build a generic schema engine or planning DSL.
+
+F.1 Fields (minimal)
+
+Field  Type  Required  Notes
+
+intent_id  string  yes  Keep separate from IPC request_id. intent_id identifies the semantic intent (produced by the Intelligence layer); request_id is the IPC correlation identity assigned at send time. One intent may be retried under a new request_id only when the outcome is known-not-executed; they are not the same concept and must not be conflated with idempotency.
+action  string enum  yes  v1: parking.move only. Reject unknown actions.
+target  object  yes  see F.2
+contract_version  string  yes  "1"
+
+F.2 target representation — implementation-blocking decisions (do not assume)
+
+Coordinate frame: unresolved (map frame? vehicle frame? dock frame?). Decision required.
+Units: unresolved (meters? centimeters?). Decision required.
+Field set: x, y, heading (a.k.a. yaw) is the minimal precedent, but heading convention (radians vs degrees, sign) is unresolved.
+These must be explicitly decided before coding; they are not derivable from current code.
+
+F.3 Validation rules (Python validator)
+
+Reject unknown top-level and nested fields (strict, additionalProperties:false semantics) to avoid silent schema drift.
+Reject bool masquerading as number: in Python isinstance(True, int) is True, so validate type(v) is int or type(v) is float before any numeric range check.
+Reject NaN / ±Infinity: math.isfinite(v) must be required; json.loads accepts NaN/Infinity by default, so parse with parse_constant that raises.
+Reject out-of-range coordinates: define explicit bounds per chosen frame (blocked on F.2).
+Reject unknown action, non-string/blank intent_id, missing required fields.
+Emit stable error codes mirroring envelope.ErrorCode style (e.g. invalid-intent, unknown-action, non-finite-number) so tests can assert them.
+
+F.4 Placement & serialization
+
+New module: src/vln/intent/__init__.py + src/vln/intent/agent_intent.py (matches the planned vln.intent in ARCHITECTURE.md §3; no such module exists yet). Register vln.intent in pyproject.toml packages.
+Serialization: AgentIntent.to_payload() -> str producing compact JSON (json.dumps(..., separators=(",",":"), ensure_ascii=False)), which is passed as the Request.payload string. capability_id is derived from (or fixed to) the action mapping, e.g. parking.move.
+No change to envelope.py is required: payload stays an opaque string at the IPC layer.
+
+F.5 Responsibility split
+
+Python (Intelligence side) validates intent semantics: field presence, types, finite numbers, ranges, action vocabulary. This is the primary gate.
+C++ execution boundary validates what it always has: non-blank capability_id/payload and capability resolvability. Any execution-specific* bounds must be enforced again at the capability implementation (defense in depth), because the IPC boundary treats payload as opaque.
+
+F.6 Minimum new unit tests
+
+Valid roundtrip: build → to_payload() → parse → equal.
+Reject unknown top-level field; reject unknown nested field.
+Reject True/False where a number is expected.
+Reject NaN, Infinity, -Infinity (via a JSON string containing them).
+Reject out-of-range coordinate(s).
+Reject unknown action.
+Reject missing required field(s).
+intent_id vs request_id: prove they are independent (e.g. same intent, two request_ids) and that intent_id is not used as an idempotency key.
+Serialized payload is valid compact JSON and survives envelope.parse_request_line as a non-blank string.
+
+---
+
+G. Next Coding Task (proposed: M1-03B)
+
+In scope
+Add vln.intent package with a frozen AgentIntent v1 dataclass + validator + to_payload().
+Add the unit tests in F.6.
+Update pyproject.toml packages to include vln.intent.
+(Optional, only if F.2 is decided) a schema file under protocol/ or configs/ documenting the frozen intent shape.
+
+Explicitly out of scope
+No Kernel/C++ changes; no new capability; no parking.move registration in kernel_host.cpp.
+No envelope.py change; payload stays opaque.
+No model/VLM inference, no coordinate-frame resolution beyond what F.2 confirms.
+No concurrency/lifecycle/K0 governance work.
+
+Acceptance criteria
+python -m pytest tests/vln/test_intent.py passes (new tests).
+Existing suites unaffected; full run reports no new failures.
+AgentIntent.to_payload() output passes envelope.parse_request_line as a non-blank, ≤1 MiB payload.
+No fabrication: no claim that parking executes end-to-end.
+
+Risks / decisions to resolve before coding
+R1: coordinate frame + units + heading convention (blocking).
+R2: whether capability_id is fixed to parking.move or derived from action.
+R3: ARCHITECTURE.md is stale — update it in a doc-only change or leave it (flag only; do not silently rely on it).
+
+---
+
+H. Read-Only Execution Statement
+
+Commands actually executed (all read-only): git status --short --branch, git rev-parse HEAD, git symbolic-ref, git rev-parse @{u}, git diff, git diff --stat, git diff --cached --stat, git log, git ls-files, git submodule status, git hash-object  (no -w), ls -la, find, grep, cat, wc, test, printenv VLN_KERNEL_HOST_EXE, sha256sum.
+
+Confirmations
+No file was created, modified, or deleted. The working tree is identical to the start of the session (same 4 unstaged files, no staged changes, Agent-Kernel/ still untracked).
+No Git write operation (add/commit/push/reset/clean/checkout/rebase/merge/cherry-pick/apply) was performed. git hash-object was run without -w, so no object was written to the object database.
+The independent clone was not modified (read-only inspection only; it remains clean at dcd1341d).
+No dependency install, download, build, or test was run.
+
+Still unverified / unconfirmed
+Where the clone's former uncommitted K0 remediation work went (§A.5-2).
+Whether docs/ARCHITECTURE.md's Kernel contract files ever existed in the snapshot (§A.5-1) — they do not exist now in either tree.
+Thread-safety/behavior of the per-request Runtime under any concurrency (not investigated; out of scope).
+Current build/test status — no test was executed; all pass counts in §B.2 are historical.
+
+Report status: M1-03A_READY_FOR_REVIEW. This is not a formal ACCEPTED; closure is for independent review to decide.

@@ -1,0 +1,141 @@
+========== CAP-15-03-04-03 INSPECTION ==========
+utc: 2026-11-30T15:45:49Z
+branch: cap-learn-04-trajectory-to-skill
+head: cb262eaf2f5004b3112339ac485d979e9f869962
+
+--- CAP-15 production modules tracked in git? ---
+UNTRACKED src/vln/skills/live_pipeline.py
+UNTRACKED src/vln/skills/live_driver.py
+UNTRACKED src/vln/skills/production_dispatch.py
+UNTRACKED src/vln/skills/production_requirement_execution.py
+UNTRACKED src/vln/skills/incremental_execution.py
+UNTRACKED src/vln/skills/session_runtime.py
+UNTRACKED src/vln/skills/kernel_dispatch.py
+UNTRACKED src/vln/skills/validator.py
+UNTRACKED src/vln/carla/production_entry_adaptation.py
+UNTRACKED src/vln/carla/live_candidate_grounding.py
+UNTRACKED src/vln/carla/entry_clearance.py
+
+--- CARLA ---
+LISTEN 0      4096         0.0.0.0:2000       0.0.0.0:*    users:(("CarlaUnreal-Lin",pid=363845,fd=183))
+WARNING: cannot parse georeference: ''. Using default values. 
+map: Carla/Maps/UndergroundCarPark
+total_actors: 0 vehicles: 0
+vehicle_ids: []
+
+--- Agent-Kernel host / Taichu ---
+kernel_host: -rwxrwxr-x 1 gaosong gaosong 777016 10月 31 14:44 /home/gaosong/workspace/Agentic_Program/m1-cap08b02-build/kernel_host
+no kernel host session listener (:20000)
+taichu 8100: DOWN
+
+--- last archived live gate evidence (CAP-15-07-02A) ---
+status: LIVE_CANDIDATE_GROUNDING_NOT_READY
+error: ENTRY_CLEARANCE_NOT_CLEAR:BLOCKED; PLANNER_REJECTED:OUTSIDE_GRID; PLANNER_REJECTED:INFEASIBLE_KNOWN_OBSTACLE; PLANNER_REJECTED:UNKNOWN
+parking_completed: False
+candidate: I_staging_s0.630_l+0.000_DUBINS_LSR_r3.30 entry: BLOCKED reasons: ['ENTRY_CLEARANCE_NOT_CLEAR:BLOCKED']
+
+--- focused tests ---
+command: PYTHONPATH=src python -m pytest -q <10 explicit files>:
+  test_cap15_03_04_01_production_dispatch.py
+  test_cap15_03_04_02_01_incremental_execution.py
+  test_cap15_03_04_02_02_entry_wiring.py
+  test_cap15_03_04_02_02_production_entry_adaptation.py
+  test_cap15_03_04_02_02_production_requirement_execution.py
+  test_cap15_demo01_live_pipeline.py
+  test_cap15_demo01_03_live_driver.py
+  test_cap15_demo01_02_kernel_motion_binding.py
+  test_cap15_entry_clearance_evidence_fix.py
+  test_cap15_05_04_entry_clearance.py
+result: 177 passed in 256.55s (run 2026-11-30, this session)
+
+--- production chain trace (verified by reading the files) ---
+live CARLA entry        scripts/cap130102_graph_parking.py:1781 (live planning), :3290 (live candidate grounding), :3346-3355 (NOT_READY gate), :3611 (--live-pipeline call)
+scene plan -> graph     scripts/cap130102_graph_parking.py:1129 _run_live_pipeline_production_path -> :1193 build_production_scene_plan -> :1446 run_live_driver
+live adapter            src/vln/skills/live_driver.py:138 run_live_driver, :199 plan_scene (bind + approach), :234-254 upstream evidence
+orchestrator            src/vln/skills/live_pipeline.py:440 run_live_pipeline, :624-677 READY-session gate, :693 requirement graph, :876-957 final verify + completion gate only
+requirement execution   src/vln/skills/production_requirement_execution.py:517 execute_production_requirement_graph, :657 round loop, :696-733 after-approach feedback merge
+incremental order       src/vln/skills/incremental_execution.py:506 execute_incremental_graph, :374 dependency frontier, :331 prior completed nodes
+kernel/session          src/vln/skills/session_runtime.py GraphSessionRunner + recovery budget; src/vln/skills/kernel_dispatch.py KernelMotionDelegate/KernelSessionLink
+identity/digest         plan_trust (production_requirement_execution.py:219); expected_identity/digest/session_id/revision passed to execute_incremental_graph (:665-680)
+
+--- phase conclusion ---
+Code integration: PRESENT (all listed components wired; no new runtime/controller).
+Offline validation: PASS (177 focused tests, real production planner fixture + controlled Kernel host).
+Live execution: NOT PERFORMED. Exact prerequisites:
+  1) no production Ego Session: world has 0 actors; a new ego+parked-obstacle spawn needs explicit run authorization.
+  2) Taichu 8100 is DOWN; live task understanding / joint planner cannot run until it is started.
+  3) even with 1+2, the existing safety gate refuses: the last real W7/bay03 evidence (CAP-15-07-02A) is
+     LIVE_CANDIDATE_GROUNDING_NOT_READY with ENTRY_CLEARANCE_NOT_CLEAR:BLOCKED; the 7 blocked cells are the
+     real StaticMeshActor_989 NE barrier on the production Entry sweep (documented in cap-15-07-02A/REPORT.md,
+     not a SAT artifact). CAP-15-07-03-01 bidirectional Entry search was INFEASIBLE.
+No Agent-Kernel session, no motion, no final verification, no completion gate, no Episode was produced.
+
+--- authorized read-only refresh run-01 (option A), 2026-12-01 ---
+Taichu: started PID 574168 on :8100 (hybrid GPU0/GPU1), health ok.
+Command:
+  PYTHONPATH=src /home/gaosong/workspace/.venv-carla010/bin/python scripts/cap130102_graph_parking.py \
+    --host 127.0.0.1 --port 2000 \
+    --scenario-config configs/cap15_05_06_01a_w7_bay03_intent_consistent.json \
+    --output-dir docs/evidence/cap-15-03-04-03/carla/run-01-grounding-only \
+    --session-id cap15-03-04-03-grounding-r1 \
+    --live-planning --live-grounding-only \
+    --live-dynamic-identity-probe --live-active-views 3 \
+    --live-model-url http://127.0.0.1:8100 \
+    --max-new-tokens 4096 --model-timeout 240
+Window: 2026-12-01T00:59:54Z -> 01:03:25Z (~3m31s), exit 3.
+Status: LIVE_GROUNDING_NOT_READY_AFTER_REOBSERVE
+Error:  OCCUPANCY_CONFLICT; NO_TARGET_WITH_VACANT_EVIDENCE
+Stopped at: target binding (before live planner / candidate grounding / Entry clearance).
+Binding: accepted_count=0, cross_view_conflict=true, decision UNRESOLVED_OCCUPIED_SIGNAL;
+  every normal/recovery view EXCLUDED with image_quality_status=FAIL and
+  reasons LOW_VALID_PIXELS / NEAR_BLACK / LOW_DYNAMIC_RANGE / NO_STRUCTURE.
+  Saved raw frames are near-black (only an emissive ceiling lamp visible), e.g.
+  target_binding/live_grounding/round_01_v_high_oblique_raw_33630.png and
+  round_02_v1_raw_33655.png.
+Live planner: not called (live_planner empty). Candidate grounding: empty. Entry clearance: not assessed.
+Session: {} (no Kernel session). graph/execution_plan/validation/final/kernel_authorizations/episode: null.
+Motion: none; ego speed 0.0. parking_completed=false.
+Cleanup: leftover_vln_actors=0; post-run world actors=0, vehicles=0; map unchanged.
+Diagnosis (evidence-based): ray-based snapshot/occupancy succeeded (ego + parked bay11 actor captured),
+  but RGB rendering is near-black in the current CARLA process (started 2026-11-30 22:52 local),
+  while the same map produced bright frames in CAP-15-07-02A. This is an environment renderer-state
+  problem, not a production-code failure; a CARLA restart (new authorization) is the likely remedy.
+Note: run-01 did NOT refresh the Entry-clearance answer (superseded by run-02 below).
+
+--- authorized CARLA restart + rerun run-02, 2026-12-01 ---
+CARLA restart: stopped old PID 363845 (`-quality-level=Low`, no graphicsadapter; RGB near-black),
+  started PID 628160 with
+  `./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000`
+  (log /tmp/carla_cap15_030403_restart.log). Map UndergroundCarPark; 15 traffic lights + spectator,
+  0 vehicles. GPU: CARLA ~6 GB, Taichu still resident.
+Run-02: docs/evidence/cap-15-03-04-03/carla/run-02-grounding-only/ (stdout log
+  docs/evidence/cap-15-03-04-03/carla/run-02-grounding-only.stdout.log)
+Window: 2026-12-01T01:19:47Z -> 01:23:16Z (~3m28s), exit 3.
+Status: LIVE_CANDIDATE_GROUNDING_NOT_READY
+Error:  ENTRY_CLEARANCE_NOT_CLEAR:UNKNOWN; PLANNER_REJECTED:OUTSIDE_GRID;
+        PLANNER_REJECTED:INFEASIBLE_KNOWN_OBSTACLE; PLANNER_REJECTED:UNKNOWN
+RGB rendering: FIXED. All binding views PASS image quality (e.g.
+  target_binding/live_grounding/round_01_v_high_oblique_raw_3113.png is a normal bright frame).
+Target chain: pre-reobserve grounding NOT_GROUNDED (OCCUPANCY_CONFLICT;
+  NO_TARGET_WITH_VACANT_EVIDENCE) -> 3 targeted views acquired -> occupancy reassessment
+  resolved the claim with occluder actor 18 (parked bay11) -> after-reobserve grounding
+  GROUNDED / READY_FOR_PLANNER_ADAPTER, bay03.
+Planner: PLANNED / FEASIBLE, 1 call. Evaluated candidates LSR r3.30 and r4.50.
+Entry clearance (both candidates): UNKNOWN, identity MATCH, revision MATCH, kinematic FEASIBLE,
+  coverage COMPLETE.
+  APPROACH: CLEAR, 104 clear / 52 ego_self / 0 unknown / 0 blocked (156 cells).
+  ENTRY:    UNKNOWN, 244 clear / 0 ego_self / 1 unknown / 0 blocked (245 cells).
+  unknown cell: x22_y12 (world approx (-6.4, -19.9)).
+  provenance: capture_status UNKNOWN, cause HORIZONTAL_EVIDENCE_UNKNOWN:TARGETED_OBJECT_MESH_UNRESOLVED,
+  unresolved_attribution=true, in_template=true, 6 queries (4 targeted), no conflict, no dynamic overlap.
+  (Global occupancy cause count for this cause: 127 cells; only this one intersects the Entry sweep.)
+Session: {} (no Kernel session). graph/execution_plan/validation/final/kernel_authorizations/episode: null.
+Motion: none; parking_completed=false.
+Cleanup: leftover_vln_actors=0; post-run world 16 actors (15 traffic lights + spectator), 0 vehicles.
+
+--- exact current blocker ---
+Live graph execution is blocked by ONE Entry-clearance UNKNOWN cell x22_y12, whose targeted
+horizontal mesh hit could not be attributed. Approach is CLEAR and there are 0 BLOCKED Entry cells
+in this capture, so this is no longer the old 7-cell barrier/SAT issue. The production gate correctly
+refuses; UNKNOWN is not promoted to CLEAR. Next step is targeted attribution/observation (or an
+Entry-route change), not a safety bypass. No live motion/session/completion evidence exists.

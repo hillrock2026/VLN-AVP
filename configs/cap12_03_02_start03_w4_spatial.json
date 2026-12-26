@@ -1,0 +1,33 @@
+{
+  "scenario_id": "cap12_03_02_start03_w4_spatial",
+  "description": "CAP-12-03-02 START-03: w4 far-aisle / multi-turn spatial scenario. Spawn and start are the validated CAP-10A-01 S3 pose. Uses production endpoint selection only; no validation endpoint override.",
+  "start_node": "w4",
+  "start_previous_node": "w3",
+  "start_yaw_deg": -35.0,
+  "spawn": {
+    "x": -7.6,
+    "y": -7.6,
+    "z": 6.7,
+    "yaw_deg": -35.0
+  },
+  "target_bay": "bay03",
+  "target_slot_node": "park_slot",
+  "parked_obstacle_bay": "bay11",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w4",
+    "w5",
+    "w6",
+    "w7",
+    "w8",
+    "park_entry",
+    "park_slot"
+  ],
+  "success_conditions": [
+    "PARKING_COMPLETED",
+    "FinalParkingVerifier 30/30",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

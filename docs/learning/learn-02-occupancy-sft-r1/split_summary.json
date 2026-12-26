@@ -1,0 +1,83 @@
+{
+  "checks": {
+    "errors": [],
+    "ok": true
+  },
+  "generated_utc": "2026-11-13T12:17:49.747989+00:00",
+  "reconciliation": {
+    "actual": {
+      "cross_scene_test": 12,
+      "same_scene_test": 10,
+      "train": 48,
+      "validation": 9
+    },
+    "cross_scene_sources": {
+      "w5_no_static_actor": "LEARN-01 test",
+      "w6_bay03_charger_static": "LEARN-01 validation"
+    },
+    "learn01_split_counts": {
+      "test": 16,
+      "train": 48,
+      "validation": 15
+    },
+    "matches_request_after_cross_scene_removal": {
+      "cross_scene_test": true,
+      "same_scene_test": true,
+      "train": true,
+      "validation": true
+    },
+    "note": "The review table (15 validation / 16 test) counts the original LEARN-01 splits. Six w6 rows inside validation and six w5 rows inside test are reclassified as the isolated cross-scene holdout, so the R1 isolation partition is 9 validation + 10 same-scene test + 12 cross-scene test. No sample is added, dropped, or modified.",
+    "requested": {
+      "cross_scene_test": 12,
+      "same_scene_test": 16,
+      "train": 48,
+      "validation": 15
+    }
+  },
+  "requested_counts": {
+    "cross_scene_test": 12,
+    "same_scene_test": 16,
+    "train": 48,
+    "validation": 15
+  },
+  "role_by_family": {
+    "cross_scene_test": {
+      "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45": 6,
+      "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90": 6
+    },
+    "same_scene_test": {
+      "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90": 8,
+      "cap12_03_01_start02_longitudinal|start=w7|target=bay03|obstacle=bay11|yaw=-90": 2
+    },
+    "train": {
+      "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90": 34,
+      "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90": 14
+    },
+    "validation": {
+      "cap12_03_01_start03_heading|start=w7|target=bay03|obstacle=bay11|yaw=-75": 2,
+      "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90": 7
+    }
+  },
+  "role_by_scene_group": {
+    "cross_scene_test": {
+      "w5_no_static_actor": 6,
+      "w6_bay03_charger_static": 6
+    },
+    "same_scene_test": {
+      "w7_bay11_charger_static": 10
+    },
+    "train": {
+      "w7_bay11_charger_static": 48
+    },
+    "validation": {
+      "w7_bay11_charger_static": 9
+    }
+  },
+  "role_counts": {
+    "cross_scene_test": 12,
+    "same_scene_test": 10,
+    "train": 48,
+    "validation": 9
+  },
+  "schema": "vln.learn02.r1_split_summary.v1"
+}

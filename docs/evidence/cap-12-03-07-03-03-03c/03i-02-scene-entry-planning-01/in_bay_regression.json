@@ -1,0 +1,336 @@
+{
+ "candidate_count": 40,
+ "classification_counts": {
+  "INFEASIBLE_KNOWN_OBSTACLE": 40
+ },
+ "comparison": {
+  "available": true,
+  "reference_candidate_count": 40,
+  "candidate_count": 40,
+  "missing_from_this_run": [],
+  "mismatches": [],
+  "identical": true
+ },
+ "candidates": [
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_LAL_LONG_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 116,
+   "outside_coverage_pose_count": 191,
+   "path_length_m": 39.69926081233456
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_LAL_LONG_r6.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 119,
+   "outside_coverage_pose_count": 296,
+   "path_length_m": 50.28482131973649
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_DUBINS_LSL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 62,
+   "unknown_cell_count": 780,
+   "outside_coverage_pose_count": 268,
+   "path_length_m": 60.33411813615322
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_DUBINS_RSR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 74,
+   "unknown_cell_count": 54,
+   "outside_coverage_pose_count": 133,
+   "path_length_m": 39.105045200256704
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_DUBINS_RLR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 2,
+   "unknown_cell_count": 532,
+   "outside_coverage_pose_count": 94,
+   "path_length_m": 33.92802508122915
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_DUBINS_LRL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 101,
+   "outside_coverage_pose_count": 175,
+   "path_length_m": 35.12373454853309
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 4,
+   "unknown_cell_count": 123,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 26.181397845189625
+  },
+  {
+   "candidate_id": "I_offline_l+0.000_t+0.000_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 20,
+   "unknown_cell_count": 100,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 27.055103595464836
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_LAL_LONG_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 97,
+   "outside_coverage_pose_count": 193,
+   "path_length_m": 39.97474461826074
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_LAL_LONG_r6.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 97,
+   "outside_coverage_pose_count": 298,
+   "path_length_m": 50.560305125662666
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_DUBINS_LSL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 63,
+   "unknown_cell_count": 775,
+   "outside_coverage_pose_count": 271,
+   "path_length_m": 60.49840663854499
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_DUBINS_RSR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 73,
+   "unknown_cell_count": 54,
+   "outside_coverage_pose_count": 130,
+   "path_length_m": 38.94339810347319
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_DUBINS_RLR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 516,
+   "outside_coverage_pose_count": 110,
+   "path_length_m": 34.0912589133432
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_DUBINS_LRL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 94,
+   "outside_coverage_pose_count": 174,
+   "path_length_m": 34.90160665526535
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 5,
+   "unknown_cell_count": 149,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 26.36642897592108
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t+0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 21,
+   "unknown_cell_count": 109,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 27.240134726196292
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_LAL_LONG_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 130,
+   "outside_coverage_pose_count": 188,
+   "path_length_m": 39.58377700640838
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_LAL_LONG_r6.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 116,
+   "outside_coverage_pose_count": 294,
+   "path_length_m": 50.169337513810305
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_DUBINS_LSL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 64,
+   "unknown_cell_count": 787,
+   "outside_coverage_pose_count": 264,
+   "path_length_m": 60.28025234003797
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_DUBINS_RSR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 76,
+   "unknown_cell_count": 54,
+   "outside_coverage_pose_count": 136,
+   "path_length_m": 39.23979249796798
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_DUBINS_RLR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 5,
+   "unknown_cell_count": 381,
+   "outside_coverage_pose_count": 140,
+   "path_length_m": 33.791791379594976
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_DUBINS_LRL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 97,
+   "outside_coverage_pose_count": 174,
+   "path_length_m": 35.196028325815426
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 26.156366714458166
+  },
+  {
+   "candidate_id": "I_offline_l+0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 18,
+   "unknown_cell_count": 99,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 27.030072464733376
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_LAL_LONG_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 97,
+   "outside_coverage_pose_count": 193,
+   "path_length_m": 39.81474461826075
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_LAL_LONG_r6.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 97,
+   "outside_coverage_pose_count": 298,
+   "path_length_m": 50.40030512566267
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_DUBINS_LSL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 52,
+   "unknown_cell_count": 782,
+   "outside_coverage_pose_count": 269,
+   "path_length_m": 60.390134864707456
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_DUBINS_RSR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 73,
+   "unknown_cell_count": 54,
+   "outside_coverage_pose_count": 131,
+   "path_length_m": 38.97468023077144
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_DUBINS_RLR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 530,
+   "outside_coverage_pose_count": 67,
+   "path_length_m": 34.05968582812564
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_DUBINS_LRL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 107,
+   "outside_coverage_pose_count": 176,
+   "path_length_m": 35.04827612597383
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 5,
+   "unknown_cell_count": 149,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 26.20642897592108
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t+0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 21,
+   "unknown_cell_count": 109,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 27.08013472619629
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_LAL_LONG_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 130,
+   "outside_coverage_pose_count": 188,
+   "path_length_m": 39.423777006408386
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_LAL_LONG_r6.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 1,
+   "unknown_cell_count": 116,
+   "outside_coverage_pose_count": 294,
+   "path_length_m": 50.00933751381031
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_DUBINS_LSL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 55,
+   "unknown_cell_count": 771,
+   "outside_coverage_pose_count": 265,
+   "path_length_m": 60.1699905117835
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_DUBINS_RSR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 74,
+   "unknown_cell_count": 53,
+   "outside_coverage_pose_count": 137,
+   "path_length_m": 39.267701048836635
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_DUBINS_RLR_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 541,
+   "outside_coverage_pose_count": 69,
+   "path_length_m": 33.763555526834054
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_DUBINS_LRL_r4.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 4,
+   "unknown_cell_count": 107,
+   "outside_coverage_pose_count": 175,
+   "path_length_m": 35.34321157430463
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 25.996366714458166
+  },
+  {
+   "candidate_id": "I_offline_l-0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s1.50",
+   "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+   "known_obstacle_cell_count": 18,
+   "unknown_cell_count": 99,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 26.870072464733376
+  }
+ ]
+}

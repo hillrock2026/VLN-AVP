@@ -1,0 +1,102 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-02",
+ "generated_utc": "2026-11-16T14:46:57.526123+00:00",
+ "entry_plan": {
+  "status": "OK",
+  "reasons": [],
+  "directions": [
+   {
+    "direction_id": "bay_w7_north_strip_approach_end",
+    "mouth_xy_m": [
+     -3.0,
+     -13.025
+    ],
+    "entry_heading_deg": 180.0,
+    "boundary": {
+     "edge_id": "east",
+     "start_m": [
+      -3.0,
+      -15.05
+     ],
+     "end_m": [
+      -3.0,
+      -11.0
+     ],
+     "kind": "visual_unverified",
+     "source": "VISUAL_BOUNDARY_UNVERIFIED"
+    },
+    "legal": true,
+    "reasons": [],
+    "unverified": true
+   },
+   {
+    "direction_id": "bay_w7_north_strip_far_end",
+    "mouth_xy_m": [
+     -14.94,
+     -13.025
+    ],
+    "entry_heading_deg": -0.0,
+    "boundary": {
+     "edge_id": "west",
+     "start_m": [
+      -14.94,
+      -15.05
+     ],
+     "end_m": [
+      -14.94,
+      -11.0
+     ],
+     "kind": "collision",
+     "source": "STRUCTURAL_WALL"
+    },
+    "legal": false,
+    "reasons": [
+     "collision_boundary_closes_this_end",
+     "entry_heading_incompatible_with_target_heading",
+     "measured_wheel_stop_closes_this_end"
+    ],
+    "unverified": false
+   }
+  ]
+ },
+ "entry_route_status_counts": {
+  "ALIGNMENT_BOUNDARY_UNRESOLVED": 15
+ },
+ "candidate_classification_counts": {
+  "INFEASIBLE_KNOWN_OBSTACLE": 40
+ },
+ "first_blocking_cause_counts": {
+  "known_obstacle": 40
+ },
+ "plan_status": "OK",
+ "search_truncated": false,
+ "generation_failures": {
+  "staging_s0.420_l+0.000": {
+   "DUBINS:no_dubins_solution": 1,
+   "LALAL_RL:negative_final_straight": 1,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "staging_s0.420_l+0.150": {
+   "DUBINS:no_dubins_solution": 1,
+   "LALAL_RL:negative_final_straight": 1,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "staging_s0.420_l-0.150": {
+   "DUBINS:no_dubins_solution": 1,
+   "LALAL_RL:negative_final_straight": 1,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "staging_s0.580_l+0.150": {
+   "DUBINS:no_dubins_solution": 1,
+   "LALAL_RL:negative_final_straight": 1,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "staging_s0.580_l-0.150": {
+   "DUBINS:no_dubins_solution": 1,
+   "LALAL_RL:negative_final_straight": 1,
+   "LAL_SHORT:negative_leading_straight": 1
+  }
+ },
+ "best_feasible": null
+}

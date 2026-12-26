@@ -1,0 +1,3336 @@
+{
+ "bay_id": "bay_w7_north_strip",
+ "status": "OK",
+ "reasons": [],
+ "directions": [
+  {
+   "direction_id": "bay_w7_north_strip_approach_end",
+   "mouth_xy_m": [
+    -3.0,
+    -13.025
+   ],
+   "entry_heading_deg": 180.0,
+   "boundary": {
+    "edge_id": "east",
+    "start_m": [
+     -3.0,
+     -15.05
+    ],
+    "end_m": [
+     -3.0,
+     -11.0
+    ],
+    "kind": "visual_unverified",
+    "source": "VISUAL_BOUNDARY_UNVERIFIED"
+   },
+   "legal": true,
+   "reasons": [],
+   "unverified": true
+  },
+  {
+   "direction_id": "bay_w7_north_strip_far_end",
+   "mouth_xy_m": [
+    -14.94,
+    -13.025
+   ],
+   "entry_heading_deg": -0.0,
+   "boundary": {
+    "edge_id": "west",
+    "start_m": [
+     -14.94,
+     -15.05
+    ],
+    "end_m": [
+     -14.94,
+     -11.0
+    ],
+    "kind": "collision",
+    "source": "STRUCTURAL_WALL"
+   },
+   "legal": false,
+   "reasons": [
+    "collision_boundary_closes_this_end",
+    "entry_heading_incompatible_with_target_heading",
+    "measured_wheel_stop_closes_this_end"
+   ],
+   "unverified": false
+  }
+ ],
+ "legal_direction_count": 1,
+ "entry_candidate_count": 1,
+ "entry_candidates": [
+  {
+   "candidate_id": "bay_w7_north_strip_approach_entry",
+   "bay_id": "bay_w7_north_strip",
+   "direction": {
+    "direction_id": "bay_w7_north_strip_approach_end",
+    "mouth_xy_m": [
+     -3.0,
+     -13.025
+    ],
+    "entry_heading_deg": 180.0,
+    "boundary": {
+     "edge_id": "east",
+     "start_m": [
+      -3.0,
+      -15.05
+     ],
+     "end_m": [
+      -3.0,
+      -11.0
+     ],
+     "kind": "visual_unverified",
+     "source": "VISUAL_BOUNDARY_UNVERIFIED"
+    },
+    "legal": true,
+    "reasons": [],
+    "unverified": true
+   },
+   "target_pose": {
+    "x_m": -8.97,
+    "y_m": -13.025,
+    "yaw_deg": 180.0
+   },
+   "reference_xy_m": [
+    -2.5,
+    -13.025
+   ],
+   "standoff_m": 0.5,
+   "standoffs_m": [
+    0.42,
+    0.5,
+    0.58
+   ],
+   "lateral_offsets_m": [
+    -0.15,
+    -0.075,
+    0.0,
+    0.075,
+    0.15
+   ],
+   "alignment_region_m": {
+    "x_m": [
+     -2.58,
+     -2.42
+    ],
+    "y_m": [
+     -13.175,
+     -12.875
+    ]
+   },
+   "slot_polygon": [
+    [
+     -12.82219,
+     -15.0
+    ],
+    [
+     -3.2,
+     -15.0
+    ],
+    [
+     -3.2,
+     -11.2
+    ],
+    [
+     -12.82219,
+     -11.2
+    ]
+   ],
+   "fully_outside_standoff_m": 2.303,
+   "fully_outside_pose_clear": false,
+   "fully_outside_pose_detail": {
+    "reason": "footprint_not_measured_clear",
+    "known_cells": [],
+    "unknown_cells": [
+     "x79_y47",
+     "x80_y47",
+     "x81_y47",
+     "x82_y47",
+     "x83_y47",
+     "x84_y41",
+     "x84_y42",
+     "x84_y43",
+     "x84_y44",
+     "x84_y47",
+     "x85_y43",
+     "x85_y44",
+     "x85_y47",
+     "x86_y47",
+     "x87_y47"
+    ]
+   },
+   "staging_endpoint_count": 15,
+   "staging_endpoints": [
+    {
+     "endpoint_id": "staging_s0.420_l+0.000",
+     "x": -2.58,
+     "y": -13.025,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.42,
+     "lateral_m": 0.0,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.420_l+0.075",
+     "x": -2.58,
+     "y": -13.1,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.42,
+     "lateral_m": 0.075,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.420_l+0.150",
+     "x": -2.58,
+     "y": -13.175,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.42,
+     "lateral_m": 0.15,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.420_l-0.075",
+     "x": -2.58,
+     "y": -12.95,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.42,
+     "lateral_m": -0.075,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.420_l-0.150",
+     "x": -2.58,
+     "y": -12.875,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.42,
+     "lateral_m": -0.15,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.500_l+0.000",
+     "x": -2.5,
+     "y": -13.025,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.5,
+     "lateral_m": 0.0,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.500_l+0.075",
+     "x": -2.5,
+     "y": -13.1,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.5,
+     "lateral_m": 0.075,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.500_l+0.150",
+     "x": -2.5,
+     "y": -13.175,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.5,
+     "lateral_m": 0.15,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.500_l-0.075",
+     "x": -2.5,
+     "y": -12.95,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.5,
+     "lateral_m": -0.075,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.500_l-0.150",
+     "x": -2.5,
+     "y": -12.875,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.5,
+     "lateral_m": -0.15,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.580_l+0.000",
+     "x": -2.42,
+     "y": -13.025,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.58,
+     "lateral_m": 0.0,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.580_l+0.075",
+     "x": -2.42,
+     "y": -13.1,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.58,
+     "lateral_m": 0.075,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.580_l+0.150",
+     "x": -2.42,
+     "y": -13.175,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.58,
+     "lateral_m": 0.15,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.580_l-0.075",
+     "x": -2.42,
+     "y": -12.95,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.58,
+     "lateral_m": -0.075,
+     "source": "measured_clear_staging_envelope"
+    },
+    {
+     "endpoint_id": "staging_s0.580_l-0.150",
+     "x": -2.42,
+     "y": -12.875,
+     "yaw_rad": 3.141593,
+     "yaw_deg": -180.0,
+     "standoff_m": 0.58,
+     "lateral_m": -0.15,
+     "source": "measured_clear_staging_envelope"
+    }
+   ],
+   "standoff_search": [
+    {
+     "standoff_m": 0.1,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.15,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.2,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.25,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.3,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.35,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.4,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.45,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.5,
+     "grid_valid": true,
+     "first_failure": null
+    },
+    {
+     "standoff_m": 0.55,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.63,
+      "lateral_m": -0.15,
+      "x_m": -2.37,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.6,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.6,
+      "lateral_m": -0.15,
+      "x_m": -2.4,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.65,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.65,
+      "lateral_m": -0.15,
+      "x_m": -2.35,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.7,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.62,
+      "lateral_m": -0.15,
+      "x_m": -2.38,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.75,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.67,
+      "lateral_m": -0.15,
+      "x_m": -2.33,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.8,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.72,
+      "lateral_m": -0.15,
+      "x_m": -2.28,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.85,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.77,
+      "lateral_m": -0.15,
+      "x_m": -2.23,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.9,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.82,
+      "lateral_m": -0.15,
+      "x_m": -2.18,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 0.95,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.87,
+      "lateral_m": -0.15,
+      "x_m": -2.13,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.0,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.92,
+      "lateral_m": -0.15,
+      "x_m": -2.08,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.05,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 0.97,
+      "lateral_m": -0.15,
+      "x_m": -2.03,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.1,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.02,
+      "lateral_m": -0.15,
+      "x_m": -1.98,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.15,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.07,
+      "lateral_m": -0.15,
+      "x_m": -1.93,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.2,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.12,
+      "lateral_m": -0.15,
+      "x_m": -1.88,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.25,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.17,
+      "lateral_m": -0.15,
+      "x_m": -1.83,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.3,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.22,
+      "lateral_m": -0.15,
+      "x_m": -1.78,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.35,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.27,
+      "lateral_m": -0.15,
+      "x_m": -1.73,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.4,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.32,
+      "lateral_m": -0.15,
+      "x_m": -1.68,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.45,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.37,
+      "lateral_m": -0.15,
+      "x_m": -1.63,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.5,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.42,
+      "lateral_m": -0.15,
+      "x_m": -1.58,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.55,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.47,
+      "lateral_m": -0.15,
+      "x_m": -1.53,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.6,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.52,
+      "lateral_m": -0.15,
+      "x_m": -1.48,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.65,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.57,
+      "lateral_m": -0.15,
+      "x_m": -1.43,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.7,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.62,
+      "lateral_m": -0.15,
+      "x_m": -1.38,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.75,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.67,
+      "lateral_m": -0.15,
+      "x_m": -1.33,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.8,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.72,
+      "lateral_m": -0.15,
+      "x_m": -1.28,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.85,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.77,
+      "lateral_m": -0.15,
+      "x_m": -1.23,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.9,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.82,
+      "lateral_m": -0.15,
+      "x_m": -1.18,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 1.95,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.87,
+      "lateral_m": -0.15,
+      "x_m": -1.13,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.0,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.92,
+      "lateral_m": -0.15,
+      "x_m": -1.08,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.05,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 1.97,
+      "lateral_m": -0.15,
+      "x_m": -1.03,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.1,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.02,
+      "lateral_m": -0.15,
+      "x_m": -0.98,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.15,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.07,
+      "lateral_m": -0.15,
+      "x_m": -0.93,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.2,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.12,
+      "lateral_m": -0.15,
+      "x_m": -0.88,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.25,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.17,
+      "lateral_m": -0.15,
+      "x_m": -0.83,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.3,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.22,
+      "lateral_m": -0.15,
+      "x_m": -0.78,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.35,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.27,
+      "lateral_m": -0.15,
+      "x_m": -0.73,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.4,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.32,
+      "lateral_m": -0.15,
+      "x_m": -0.68,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.45,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.37,
+      "lateral_m": -0.15,
+      "x_m": -0.63,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.5,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.42,
+      "lateral_m": -0.15,
+      "x_m": -0.58,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.55,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.47,
+      "lateral_m": -0.15,
+      "x_m": -0.53,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.6,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.52,
+      "lateral_m": -0.15,
+      "x_m": -0.48,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.65,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.57,
+      "lateral_m": -0.15,
+      "x_m": -0.43,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.7,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.62,
+      "lateral_m": -0.15,
+      "x_m": -0.38,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.75,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.67,
+      "lateral_m": -0.15,
+      "x_m": -0.33,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.8,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.72,
+      "lateral_m": -0.15,
+      "x_m": -0.28,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.85,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.77,
+      "lateral_m": -0.15,
+      "x_m": -0.23,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    },
+    {
+     "standoff_m": 2.9,
+     "grid_valid": false,
+     "first_failure": {
+      "standoff_m": 2.82,
+      "lateral_m": -0.15,
+      "x_m": -0.18,
+      "y_m": -12.875,
+      "reason": "footprint_not_measured_clear",
+      "known_cells": [],
+      "unknown_cells": [
+       "x79_y47",
+       "x80_y47",
+       "x81_y47",
+       "x82_y47",
+       "x83_y47",
+       "x84_y41"
+      ]
+     }
+    }
+   ],
+   "rejected_standoff_count": 48,
+   "geometry_status": "derived_from_measured_geometry_estimated_boundary",
+   "unresolved": [
+    "the east mouth lies on a VISUAL_BOUNDARY_UNVERIFIED line; no surveyed curb or painted per-stall boundary confirms it",
+    "terminal containment uses the conservative vehicle-usable region candidate, not a surveyed painted bay polygon",
+    "bay heading is row-level only (no per-stall heading was measured)",
+    "the smallest standoff whose footprint is fully on the approach side of the slot region (2.303 m) is not measured clear"
+   ],
+   "sources": [
+    "vln.carla.target_slot_geometry.NORTH_STRIP_CANDIDATE",
+    "vln.carla.target_slot_usability.assess_north_strip_usability",
+    "03F merged occupancy grid (staging clearance and Entry sweep)",
+    "vln.carla.parking_verdict.PARKING_FOOTPRINT",
+    "vln.parking.alignment.AlignmentTolerances"
+   ]
+  }
+ ],
+ "entry_route_evaluations": [
+  {
+   "endpoint_id": "staging_s0.420_l+0.000",
+   "endpoint": {
+    "endpoint_id": "staging_s0.420_l+0.000",
+    "x": -2.58,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.0,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.58,
+     "y": -13.025,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.0,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.08,
+     "standoff_m": 0.42,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "3eb6b8b67bb3027ce3fd57318e334d2d90b5007b43356a491360e5b7889f9efc",
+    "route_id": "bay_w7_north_strip-entry-3eb6b8b67bb3",
+    "route_length_m": 6.39,
+    "route_points": [
+     [
+      -2.58,
+      -13.025
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 129,
+     "route_length_m": 6.39,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": null,
+      "max_required_steer_deg": 0.0,
+      "max_turn_deg": 0.0,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 0.0,
+        "radius_m": null,
+        "required_steer_deg": 0.0
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 65,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.420_l+0.075",
+   "endpoint": {
+    "endpoint_id": "staging_s0.420_l+0.075",
+    "x": -2.58,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.075,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.58,
+     "y": -13.1,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.075,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.08,
+     "standoff_m": 0.42,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "e9957d024f96b513e48d54a4a1db6f088bf3c5e9cfa70b9b8dbf001b8fcc1db7",
+    "route_id": "bay_w7_north_strip-entry-e9957d024f96",
+    "route_length_m": 6.396644,
+    "route_points": [
+     [
+      -2.58,
+      -13.1
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 129,
+     "route_length_m": 6.3966,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 18.176,
+      "max_required_steer_deg": 9.372,
+      "max_turn_deg": 10.125,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 10.125,
+        "radius_m": 18.176,
+        "required_steer_deg": 9.372
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 65,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.420_l+0.150",
+   "endpoint": {
+    "endpoint_id": "staging_s0.420_l+0.150",
+    "x": -2.58,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": 0.15,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.58,
+     "y": -13.175,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.15,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.08,
+     "standoff_m": 0.42,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "7e4cb400c018dc5480e66478fcaf40bbf63a904fd5359255bbe3d570a8dc92fd",
+    "route_id": "bay_w7_north_strip-entry-7e4cb400c018",
+    "route_length_m": 6.415982,
+    "route_points": [
+     [
+      -2.58,
+      -13.175
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 130,
+     "route_length_m": 6.416,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 9.502,
+      "max_required_steer_deg": 17.522,
+      "max_turn_deg": 19.654,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 19.654,
+        "radius_m": 9.502,
+        "required_steer_deg": 17.522
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.420_l-0.075",
+   "endpoint": {
+    "endpoint_id": "staging_s0.420_l-0.075",
+    "x": -2.58,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": -0.075,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.58,
+     "y": -12.95,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.075,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.08,
+     "standoff_m": 0.42,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "a6299d11d72fb0da0d6b2f6e18f7a3b1be6a4e3337e14a266c4577ed256de958",
+    "route_id": "bay_w7_north_strip-entry-a6299d11d72f",
+    "route_length_m": 6.396644,
+    "route_points": [
+     [
+      -2.58,
+      -12.95
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 129,
+     "route_length_m": 6.3966,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 18.176,
+      "max_required_steer_deg": 9.372,
+      "max_turn_deg": 10.125,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 10.125,
+        "radius_m": 18.176,
+        "required_steer_deg": 9.372
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 65,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.420_l-0.150",
+   "endpoint": {
+    "endpoint_id": "staging_s0.420_l-0.150",
+    "x": -2.58,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.42,
+    "lateral_m": -0.15,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.58,
+     "y": -12.875,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.15,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.08,
+     "standoff_m": 0.42,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "40cd386fe92be4dfa8dfbb6884de8756655fe48940624f8c22f0239274f7c457",
+    "route_id": "bay_w7_north_strip-entry-40cd386fe92b",
+    "route_length_m": 6.415982,
+    "route_points": [
+     [
+      -2.58,
+      -12.875
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 130,
+     "route_length_m": 6.416,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 9.502,
+      "max_required_steer_deg": 17.522,
+      "max_turn_deg": 19.654,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 19.654,
+        "radius_m": 9.502,
+        "required_steer_deg": 17.522
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.500_l+0.000",
+   "endpoint": {
+    "endpoint_id": "staging_s0.500_l+0.000",
+    "x": -2.5,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": 0.0,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.5,
+     "y": -13.025,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.0,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.0,
+     "standoff_m": 0.5,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "2a2edee5adc3ee2973dc6c82697e63ecbe88f1f3b6710d4e3f5ea576aa31a3a3",
+    "route_id": "bay_w7_north_strip-entry-2a2edee5adc3",
+    "route_length_m": 6.47,
+    "route_points": [
+     [
+      -2.5,
+      -13.025
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 131,
+     "route_length_m": 6.47,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": null,
+      "max_required_steer_deg": 0.0,
+      "max_turn_deg": 0.0,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 0.0,
+        "radius_m": null,
+        "required_steer_deg": 0.0
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.500_l+0.075",
+   "endpoint": {
+    "endpoint_id": "staging_s0.500_l+0.075",
+    "x": -2.5,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": 0.075,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.5,
+     "y": -13.1,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.075,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.0,
+     "standoff_m": 0.5,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "90e6fd1f3efd3cee99557b8dc1a1e17167f6a923f45248f5758fd16f61a1303f",
+    "route_id": "bay_w7_north_strip-entry-90e6fd1f3efd",
+    "route_length_m": 6.475594,
+    "route_points": [
+     [
+      -2.5,
+      -13.1
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 131,
+     "route_length_m": 6.4756,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 21.809,
+      "max_required_steer_deg": 7.832,
+      "max_turn_deg": 8.531,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 8.531,
+        "radius_m": 21.809,
+        "required_steer_deg": 7.832
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.500_l+0.150",
+   "endpoint": {
+    "endpoint_id": "staging_s0.500_l+0.150",
+    "x": -2.5,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": 0.15,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.5,
+     "y": -13.175,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.15,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.0,
+     "standoff_m": 0.5,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "9bc9d8feb5c51b69aa9546b14fc5aadd9f4d732831ca7ad782abd6982b444ce1",
+    "route_id": "bay_w7_north_strip-entry-9bc9d8feb5c5",
+    "route_length_m": 6.492015,
+    "route_points": [
+     [
+      -2.5,
+      -13.175
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 131,
+     "route_length_m": 6.492,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 11.261,
+      "max_required_steer_deg": 14.917,
+      "max_turn_deg": 16.699,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 16.699,
+        "radius_m": 11.261,
+        "required_steer_deg": 14.917
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.500_l-0.075",
+   "endpoint": {
+    "endpoint_id": "staging_s0.500_l-0.075",
+    "x": -2.5,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": -0.075,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.5,
+     "y": -12.95,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.075,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.0,
+     "standoff_m": 0.5,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "a636683c232e958268a7b2bea2fb61d3f8901dab98aa592c259e06c84410b7cf",
+    "route_id": "bay_w7_north_strip-entry-a636683c232e",
+    "route_length_m": 6.475594,
+    "route_points": [
+     [
+      -2.5,
+      -12.95
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 131,
+     "route_length_m": 6.4756,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 21.809,
+      "max_required_steer_deg": 7.832,
+      "max_turn_deg": 8.531,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 8.531,
+        "radius_m": 21.809,
+        "required_steer_deg": 7.832
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.500_l-0.150",
+   "endpoint": {
+    "endpoint_id": "staging_s0.500_l-0.150",
+    "x": -2.5,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.5,
+    "lateral_m": -0.15,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.5,
+     "y": -12.875,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.15,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": -0.0,
+     "standoff_m": 0.5,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "f77b1cc727bf0c35f86ccc6c95da6703246f5ed4e3ef97ea75ce1ddf80315984",
+    "route_id": "bay_w7_north_strip-entry-f77b1cc727bf",
+    "route_length_m": 6.492015,
+    "route_points": [
+     [
+      -2.5,
+      -12.875
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 131,
+     "route_length_m": 6.492,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 11.261,
+      "max_required_steer_deg": 14.917,
+      "max_turn_deg": 16.699,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 16.699,
+        "radius_m": 11.261,
+        "required_steer_deg": 14.917
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 66,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.580_l+0.000",
+   "endpoint": {
+    "endpoint_id": "staging_s0.580_l+0.000",
+    "x": -2.42,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": 0.0,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.42,
+     "y": -13.025,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.0,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.08,
+     "standoff_m": 0.58,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "6b518d360581f7cf88567f71f3baaeb0686b1a85389fb96d37a93bd56cb90d0e",
+    "route_id": "bay_w7_north_strip-entry-6b518d360581",
+    "route_length_m": 6.55,
+    "route_points": [
+     [
+      -2.42,
+      -13.025
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 132,
+     "route_length_m": 6.55,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": null,
+      "max_required_steer_deg": 0.0,
+      "max_turn_deg": 0.0,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 0.0,
+        "radius_m": null,
+        "required_steer_deg": 0.0
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 67,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.580_l+0.075",
+   "endpoint": {
+    "endpoint_id": "staging_s0.580_l+0.075",
+    "x": -2.42,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": 0.075,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.42,
+     "y": -13.1,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.075,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.08,
+     "standoff_m": 0.58,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "ac081ff40f45405c5e2c3d5a7b85ddb49229861227ed938dc7e65d0189813da8",
+    "route_id": "bay_w7_north_strip-entry-ac081ff40f45",
+    "route_length_m": 6.554829,
+    "route_points": [
+     [
+      -2.42,
+      -13.1
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 133,
+     "route_length_m": 6.5548,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 25.539,
+      "max_required_steer_deg": 6.7,
+      "max_turn_deg": 7.368,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 7.368,
+        "radius_m": 25.539,
+        "required_steer_deg": 6.7
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 67,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.580_l+0.150",
+   "endpoint": {
+    "endpoint_id": "staging_s0.580_l+0.150",
+    "x": -2.42,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": 0.15,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.42,
+     "y": -13.175,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": 0.15,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.08,
+     "standoff_m": 0.58,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "e9a133377cc8db6d381c8881c767061f16749d0a3d3a5cf2b4be144721ff29cc",
+    "route_id": "bay_w7_north_strip-entry-e9a133377cc8",
+    "route_length_m": 6.569083,
+    "route_points": [
+     [
+      -2.42,
+      -13.175
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 133,
+     "route_length_m": 6.5691,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 13.083,
+      "max_required_steer_deg": 12.915,
+      "max_turn_deg": 14.5,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 14.5,
+        "radius_m": 13.083,
+        "required_steer_deg": 12.915
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 67,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.580_l-0.075",
+   "endpoint": {
+    "endpoint_id": "staging_s0.580_l-0.075",
+    "x": -2.42,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": -0.075,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.42,
+     "y": -12.95,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.075,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.08,
+     "standoff_m": 0.58,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "30baa2e9cc5132a6862abd2b4196daccd646bc49ae9f553172841cd0210c9077",
+    "route_id": "bay_w7_north_strip-entry-30baa2e9cc51",
+    "route_length_m": 6.554829,
+    "route_points": [
+     [
+      -2.42,
+      -12.95
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 133,
+     "route_length_m": 6.5548,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 25.539,
+      "max_required_steer_deg": 6.7,
+      "max_turn_deg": 7.368,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 7.368,
+        "radius_m": 25.539,
+        "required_steer_deg": 6.7
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 67,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  },
+  {
+   "endpoint_id": "staging_s0.580_l-0.150",
+   "endpoint": {
+    "endpoint_id": "staging_s0.580_l-0.150",
+    "x": -2.42,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.58,
+    "lateral_m": -0.15,
+    "source": "measured_clear_staging_envelope"
+   },
+   "status": "ALIGNMENT_BOUNDARY_UNRESOLVED",
+   "ok": null,
+   "reasons": [],
+   "alignment": {
+    "status": "BOUNDARY_UNRESOLVED",
+    "reasons": [],
+    "boundary_check": {
+     "clearance_m": 0.0,
+     "required_m": 0.1,
+     "status": "UNRESOLVED_ESTIMATED_BOUNDARY"
+    },
+    "measurement": {
+     "x": -2.42,
+     "y": -12.875,
+     "yaw_rad": 3.141593,
+     "yaw_deg": 180.0,
+     "speed_mps": 0.0,
+     "stopped": true,
+     "lateral_error_m": -0.15,
+     "heading_error_deg": 0.0,
+     "longitudinal_error_m": 0.08,
+     "standoff_m": 0.58,
+     "boundary_clearance_m": 0.0,
+     "obstacle_clearance_m": null,
+     "reference_inside_bay": false,
+     "inside_allowed_region": true,
+     "stability": {
+      "samples": 0,
+      "max_speed_mps": 0.0,
+      "position_drift_m": 0.0,
+      "stable": false
+     }
+    }
+   },
+   "entry_route": {
+    "status": "ENTRY_ROUTE_OK",
+    "route_hash": "93d2db22c428a9028ea74698a4a675f8ba75b468995d9847750786f579fa176e",
+    "route_id": "bay_w7_north_strip-entry-93d2db22c428",
+    "route_length_m": 6.569083,
+    "route_points": [
+     [
+      -2.42,
+      -12.875
+     ],
+     [
+      -3.0,
+      -13.025
+     ],
+     [
+      -8.97,
+      -13.025
+     ]
+    ],
+    "target_pose": [
+     -8.97,
+     -13.025
+    ],
+    "target_heading_deg": 180.0,
+    "audit": {
+     "ok": true,
+     "reasons": [],
+     "samples": 133,
+     "route_length_m": 6.5691,
+     "turn": {
+      "wheelbase_m": 3.0,
+      "max_steer_deg": 45.0,
+      "limit_radius_m": 3.0,
+      "min_radius_m": 13.083,
+      "max_required_steer_deg": 12.915,
+      "max_turn_deg": 14.5,
+      "kinematically_feasible": true,
+      "vertices": [
+       {
+        "index": 1,
+        "x": -3.0,
+        "y": -13.025,
+        "turn_deg": 14.5,
+        "radius_m": 13.083,
+        "required_steer_deg": 12.915
+       }
+      ]
+     },
+     "min_obstacle_clearance_m": 0.678,
+     "terminal_pose": {
+      "x": -8.97,
+      "y": -13.025,
+      "yaw_deg": 180.0
+     },
+     "terminal_footprint_inside_bay": true,
+     "terminal_boundary_clearance_m": 0.885,
+     "corridor_violations": 0,
+     "corridor_half_width_m": 3.0,
+     "obstacle_guard_m": 0.2
+    },
+    "cell_audit": {
+     "sample_step_m": 0.1,
+     "sample_count": 67,
+     "known_obstacle_cell_count": 0,
+     "unknown_cell_count": 0,
+     "known_obstacle_pose_count": 0,
+     "unknown_pose_count": 0,
+     "outside_coverage_pose_count": 0,
+     "known_obstacle_cells": [],
+     "first_known_pose": null,
+     "first_unknown_pose": null
+    },
+    "bay_polygon": [
+     [
+      -12.82219,
+      -15.0
+     ],
+     [
+      -3.2,
+      -15.0
+     ],
+     [
+      -3.2,
+      -11.2
+     ],
+     [
+      -12.82219,
+      -11.2
+     ]
+    ]
+   }
+  }
+ ]
+}

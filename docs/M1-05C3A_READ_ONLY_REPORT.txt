@@ -1,0 +1,410 @@
+M1-05C3A_READ_ONLY_REPORT（R1 修订版）
+
+本文件是 M1-05C3A 只读调查报告的 R1 定点修订版。
+本轮修订仅涉及本文件本身；未修改任何其他文件（见第 11 节）。
+本文件为纯文本 UTF-8，表格使用「|」分列并带表头与分隔行，避免排版粘连。
+
+术语与标记约定：
+- 证据类型取值：本次实测 / 历史报告 / 官方源码-or-文档 / 外部元数据 / 推断 / 待核实。
+- 「官方源码-or-文档」= 本次经 curl 逐字抓取的官方仓库或模型仓库文件。
+- 「未执行」= 本轮未做该项操作；「待核实/待测」= 缺证据，不臆测。
+- 尖括号 token（例如 image_pad 标记）为字面字符串，按官方 config.json 原样记录。
+
+
+================================================================
+R1 修订记录（逐项）
+================================================================
+
+| 编号 | 原有问题 | 修订后表述 | 证据来源 | 证据类型 | 未解决限制 |
+|------|----------|------------|----------|----------|------------|
+| V-01 | 段落粘连、表头缺失、表格断裂、条目被截断（命令表与 B 节粘连；兼容性矩阵与风险表串行；多处 token 被吞） | 全文按纯文本重建：命令表、兼容性矩阵、风险表、测试矩阵、审计表均恢复表头与一致列数；恢复被吞字面 token | 本文件上一版（14942 B / 178 行）逐行核对 | 本次实测 | 无法确认上一版被渲染器具体吞掉何种字节；按可识别内容与官方源恢复 |
+| V-02 | 调用示例写成 model.generate(inputs, ...)，丢失 **inputs 解包，易被误读为可独立执行的完整程序 | 更正为官方原文 model.generate(**inputs, max_new_tokens=1024, do_sample=False)；标注其为官方 README 片段（非完整程序，未在本机执行） | 官方 README 第 447 行（curl 200） | 官方源码-or-文档 | 无（仅在版本固定后复核；本机未运行） |
+| V-03 | 工作区计数「16 ??」与实际「17 ??」不一致且未解释 | 明确区分 tracked / untracked 口径，并说明报告文件自身造成 +1 | 本会话 git status --short | 本次实测 | 各自口径独立陈述，不断言唯一原因 |
+| V-04 | 242 / 207 / 35 等测试数字未标注来源 | 全部标注为「历史报告记录」，并声明本轮未重跑 | 历史报告（M1-05C1） | 历史报告 | 当前工作区测试结果未复测 |
+| V-05 | 把分片映射检查描述为「完整性校验」 | 拆分为「index.json 分片映射/引用检查」与「下载后逐文件 SHA-256 密评」两件事，后者标记待确认 | ModelScope 文件列表 API；官方 model.safetensors.index.json（存在） | 本次实测 / 待核实 | 未取得可信 SHA-256 基准值 |
+| V-06 | 声称 from_messages() 由 ProcessorMixin 提供（按调用示例推断） | 更正：from_messages() 定义在模型仓库 processing.py 第 424 行，为 ZDTaichu5_0_Processor 自身方法 | 模型仓库 processing.py（curl 200，第 424-470 行） | 官方源码-or-文档 | transformers 版本差异不影响该归属（属模型自定义代码） |
+| V-07 | 把 README 示例整组版本当作已验证兼容矩阵 | 拆分为：官方约束 / 官方示例版本 / 本地实际 / 未验证四类分别记录 | 官方 README 安装行；config/generation_config；本机探测；PyPI 元数据 | 官方源码-or-文档 / 本次实测 / 外部元数据 | 整组版本兼容矩阵未实测 |
+| V-08 | tranformer 未明确为安装包名笔误 | 明确安装包名为 transformers；tranformer 标注为疑似文档拼写错误，并以 PyPI 核实 | README 安装行；PyPI transformers（200）/ tranformer（404） | 官方源码-or-文档 / 外部元数据 | 未执行安装 |
+| V-09 | ModelCallError 未区分阶段（设计问题，非实现） | 仅登记为待决设计问题：初始化 / 图像处理 / 生成阶段是否需区分 | 现有 model_client.py 语义（只读） | 本次实测（只读） | 未冻结 API（需负责人批准） |
+| V-10 | 路径/字节/PIL 被写得像 Protocol 已强制 | 明确登记为待决接口设计，Protocol 现仅规定 generate(observation: object, instruction: str) -> str | 现有 model_client.py（只读） | 本次实测（只读） | 需负责人决策 |
+| V-11 | 授权清单未含停止条件 | 每项副作用授权补齐可观察停止条件 | 任务规则 + 本报告规划 | 推断（规划） | 未发生任何副作用，均为事前条件 |
+| V-12 | 许可证结论偏宽 | 区分许可证原文 / 官方说明 / 项目判断，并提示第三方组件与再分发限制 | LICENSE_SCOPE.md；LICENSES/NVIDIA-Open-Model-License.txt；NOTICE | 官方源码-or-文档 | 未做法律结论 |
+| V-13 | 3.13.5 易被读作推理兼容已验证 | 明确 3.13.5 仅满足部分包元数据要求，不代表真实推理兼容 | PyPI transformers 5.3.0 requires_python >=3.10.0；本机 3.13.5 | 外部元数据 / 本次实测 | 真实推理兼容未验证 |
+| V-14 | 将静态导入/SDPA 写法等同于运行验证 | 明确为静态证据（源码存在），运行验证未执行 | 模型仓库源码 import；官方 README attn_implementation="sdpa" | 官方源码-or-文档 | 运行时未验证 |
+| V-15 | 许可证文件「是否存在」表述不严谨 | 只列实际发现文件与 NOTICE 引用项，未发现者不下断言 | ModelScope 文件列表；NOTICE | 本次实测 | 文件列表为部分条目，不能据此断言他处不存在 |
+| V-16 | 网络状态未区分成功/超时/未测/不可达 | 分源记录：直连 huggingface.co 超时；hf-mirror.com 200；ModelScope/GitHub 200 | 本会话 curl 实测 | 本次实测 | 记录观测与范围，不外推 |
+| V-17 | 驱动版本与 CPU 内存 | 保留驱动 575.64.03；CPU 内存标记待测 | nvidia-smi；未测 CPU 内存 | 本次实测 / 待测 | CPU 内存数值未知 |
+
+
+================================================================
+1. 执行摘要与准入结论
+================================================================
+
+准入结论：READY_FOR_IMPLEMENTATION_PLANNING（仅规划准入，非运行准入）。
+
+官方来源、模型格式、加载接口与依赖组合已通过逐字抓取官方源文件核实（本机经 ModelScope 与 GitHub raw 直连，HF 可经镜像 hf-mirror.com）。
+M1-05C1 现有接口足以承载真实适配器。
+但本地当前不具备运行条件：项目环境缺全部推理依赖、无权重；且官方引脚与现状不兼容，必须新建独立环境并另行授权。
+
+关键事实（逐字抓取自官方源文件；除注明外均属「官方源码-or-文档」）：
+- 模型：TaichuAI/ZDTaichu5.0-9B；架构 ZDTaichu5_0_ForConditionalGeneration（Qwen3.5-9B 语言骨干 + C-RADIOv4-H 视觉编码器）。
+- 权重：5 个 safetensors 分片，合计 19,588,501,420 字节 ≈ 18.24 GiB（另含 tokenizer 等，约 18.3 GiB）。
+- 加载：AutoProcessor.from_pretrained(..., trust_remote_code=True, use_fast=False) 与 AutoModel.from_pretrained(..., trust_remote_code=True, torch_dtype=torch.bfloat16, device_map="auto", attn_implementation="sdpa")；processor.from_messages(messages, ...) 构造输入；model.generate(**inputs, max_new_tokens=1024, do_sample=False)。
+- 许可证：根仓库 LICENSE 为 Apache-2.0（仅涵盖 Taichu 散文/元数据）；模型权重受 NVIDIA Open Model License。
+- 网络（本会话实测）：直连 huggingface.co 超时（不可达）；镜像 hf-mirror.com 根与模型页 HTTP 200（可达）；ModelScope 与 GitHub raw 200。
+- 未执行：未下载权重、未安装依赖、未加载模型、未做任何真实推理。
+
+
+================================================================
+2. 实际执行的命令、退出码与环境信息
+================================================================
+
+说明：下表区分两批。A 批为产出本报告的上一轮取证命令；B 批为 R1 修订轮的复核命令。均为只读或只读网络 GET。
+
+| # | 命令（摘要） | 退出码/HTTP | 结果与证据类型 |
+|---|--------------|-------------|----------------|
+| A1 | git rev-parse HEAD / branch --show-current / status --short / diff --stat / diff --cached --stat | 0 | 见第 11 节。本次实测 |
+| A2 | nvidia-smi 与 --query-gpu=index,name,memory.total,memory.used,memory.free,driver_version | 0 | 2×RTX 4090，见第 6 节。本次实测 |
+| A3 | df -h /home / | 0 | /home 可用约 1.2T。本次实测 |
+| A4 | /home/gaosong/anaconda3/bin/python 探测（版本、torch、cuda、依赖 import） | 0 | 见第 2.1 节。本次实测 |
+| A5 | 各 conda 环境 import 探测（llama-factory / LMdrive / open-webui） | 0 | 见第 2.1 节。本次实测 |
+| A6 | find /home/gaosong -iname '*taichu*' | 0 | 仅 1 个设计 .docx，无权重。本次实测 |
+| A7 | curl raw.githubusercontent.com .../README.md | 200 | 逐字获取。官方源码-or-文档 |
+| A8 | curl raw.githubusercontent.com .../requirements.txt 与 .../config.json | 404 | 代码仓库根不含此二文件（模型文件在模型仓库）。官方源码-or-文档 |
+| A9 | curl api.github.com/repos/Taichu-AI/ZDTaichu5.0-9B/contents（根 / docs / recurrent_reasoning） | 200 | 目录清单。官方源码-or-文档 |
+| A10 | curl ModelScope resolve/master：config.json、generation_config.json、processor_config.json、preprocessor_config.json、processing.py、modeling.py、cradio_model.py、vision_utils.py、image_processing.py、configuration.py | 200 | 逐字获取。官方源码-or-文档 |
+| A11 | curl ModelScope resolve/master：LICENSES/NVIDIA-Open-Model-License.txt、NOTICE、LICENSE_SCOPE.md | 200 | 逐字获取。官方源码-or-文档 |
+| A12 | curl ModelScope 模型文件列表 API（Recursive=true） | 200 | 分片与文件清单。本次实测 |
+| A13 | curl huggingface.co | 连接被拒绝/超时（curl 000） | HF 直连不可达。本次实测 |
+| A14 | 修订前后 git 只读复核 | 0 | 见第 11 节。本次实测 |
+| B1 | sha256sum / wc -l -c / file -i /（tail -c 后接 xxd）docs/M1-05C3A_READ_ONLY_REPORT.txt | 0 | 修订前：178 行 / 14942 B / UTF-8 / 末尾换行。本次实测 |
+| B2 | curl -o /dev/null -w "%{http_code}" https://hf-mirror.com/ 与 .../TaichuAI/ZDTaichu5.0-9B | 200 / 200 | 镜像可达。本次实测 |
+| B3 | curl huggingface.co/（本会话） | 超时（000） | 直连不可达。本次实测 |
+| B4 | curl pypi.org/pypi/transformers/json | 200 | 包名 transformers；latest 5.19.0；requires_python >=3.10.0。外部元数据 |
+| B5 | curl pypi.org/pypi/transformers/5.3.0/json | 200 | 5.3.0 requires_python >=3.10.0。外部元数据 |
+| B6 | curl pypi.org/pypi/tranformer/json | 404 | 无该包，佐证为文档拼写错误。外部元数据 |
+| B7 | grep -rn "def from_messages" <各环境 site-packages/transformers> | 无匹配 | 已装 transformers 4.55.0 未含该方法；5.3.0 未安装。本次实测 |
+| B8 | curl README.md 后 grep（模式：think / boxed / generate( / from_messages） | 200 | 定位官方示例行（398、445、447）。官方源码-or-文档 |
+| B9 | curl ModelScope .../processing.py 后 grep 'def ' 与 def from_messages | 200 | from_messages 定义于第 424 行。官方源码-or-文档 |
+
+未执行（按规则跳过）：任何权重/数据集下载、pip 安装/升级/卸载、conda 环境创建、模型加载、trust_remote_code 执行、任何 Git 写操作。
+
+2.1 本机环境（项目环境 = anaconda base）
+- Python：/home/gaosong/anaconda3/bin/python = 3.13.5（PATH python3 仍是不可用的 3.7.6）。
+- torch 2.8.0+cu129；torch.version.cuda = 12.9；cuda.is_available() = True；bf16 = True。
+- 依赖：缺失 transformers / accelerate / safetensors / tokenizers / sentencepiece / modelscope / einops / timm / qwen_vl_utils / decord / vllm / flash_attn；已有 huggingface_hub 0.34.4、PIL 11.1.0、torchvision 0.23.0+cu129、numpy。
+- 其他环境：llama-factory(py3.10) transformers 4.55.0、safetensors 0.5.3、accelerate 1.7.0、einops 0.8.1、timm 缺；LMdrive(py3.9) transformers 4.55.2、accelerate 1.10.0、timm 缺；open-webui(py3.11) transformers 4.56.1。三者的 transformers 均 < 官方要求的 5.3.0，且均缺 timm。
+
+
+================================================================
+3. 文件与接口核查结果
+================================================================
+
+3.1 现有接口（只读阅读，属「本次实测（只读）」）
+- src/vln/vlm/model_client.py：ModelClient（runtime_checkable Protocol），唯一方法 generate(self, observation: object, instruction: str) -> str；observation 有意不透明；MockModelClient(output: str) 记录 call_count/last_observation/last_instruction；ModelCallError(Exception) 为模型失败语义。该模块不依赖 IPC/Host/Agent-Kernel。
+- src/vln/pipeline.py：run_parking_intent(*, model, observation, instruction, request_id, host_client_factory, request_builder=build_request) -> Response。顺序为 generate -> parse_model_output -> request_builder -> with host_client_factory() as client: client.send()。fail-closed：解析成功前不建 Request、不建 HostClient、不 send。除 ModelCallError 外的模型异常被包装为 ModelCallError（不伪造文本）。
+- src/vln/intent/model_output.py：parse_model_output(raw_text: str) -> AgentIntent；三层拒绝 ModelOutputParseError / ModelOutputShapeError / ModelOutputValidationError；唯一接受一个紧凑 JSON 对象，拒绝 Markdown 围栏、前后解释文字、多对象、重复键、NaN/Infinity。
+- src/vln/client/request_builder.py：build_request(intent, *, request_id) -> Request；capability_id = intent.action；payload = intent.to_payload()；非 AgentIntent 抛 TypeError。
+- 打包：pyproject.toml packages=["vln","vln.ipc","vln.client","vln.intent","vln.vlm"]；dependencies=[]；requires-python=">=3.11"；pytest pythonpath=["src"]、integration marker。
+- 测试组织：tests/vln/（单元，无 marker）；tests/integration/ 标 pytest.mark.integration，test_kernel_host.py 在 VLN_KERNEL_HOST_EXE 未设时 skip。
+
+3.2 未来实现 TaichuModelClient 的最小改动范围（仅新增，不改现有契约）
+- 新增 src/vln/vlm/taichu_client.py：TaichuModelClient 实现 generate()，惰性加载 processor+model，observation 转 PIL，构造 messages，经 processor.from_messages -> generate -> batch_decode(skip_special_tokens=True)[0] 后原样返回 str；不解析、不建 Request、不触 Host。
+- 新增 tests/vln/test_taichu_client.py（离线单元，结构证明无 Host/IPC 依赖）与 1 个 skip-gated 真实冒烟（tests/integration/）。
+- pyproject.toml 仅按需新增 [project.optional-dependencies] model = [...]（不加入核心 dependencies）。
+- 不改动 model_client.py / pipeline.py / model_output.py / request_builder.py / AgentIntent v1。
+
+
+================================================================
+4. 官方证据及来源链接
+================================================================
+
+4.1 模型仓库文件布局（来源：A9/A8；官方源码-or-文档）
+- GitHub 代码仓库根：README.md / README_zh.md / LICENSE / LICENSE_SCOPE.md / docs / recurrent_reasoning；不含 requirements.txt 与 config.json（均 404）。
+- 模型仓库（ModelScope，来源 A10/A11/A12）：config.json、generation_config.json、processor_config.json、preprocessor_config.json、chat_template.jinja、tokenizer.json、tokenizer_config.json、modeling.py、processing.py、cradio_model.py、cradio_config.py、vision_utils.py、image_processing.py、configuration.py、model-1-of-5.safetensors ... model-5-of-5.safetensors、model.safetensors.index.json、LICENSE、LICENSE_SCOPE.md、NOTICE、THIRD_PARTY_LICENSES.md、LICENSES/ 目录。
+
+4.2 官方 README 安装行（逐字，来源 A7）
+pip install tranformer==5.3.0 torch==2.10.0 torchvision==0.25.0 accelerate timm
+注：原文拼写为 tranformer，疑似文档拼写错误（见 V-08 与第 5 节）。
+
+4.3 官方 README「Offline inference」（逐字片段，来源 A7，含 V-02 更正）
+import os
+import torch
+from transformers import AutoModel, AutoProcessor
+
+model_id = os.environ["ZDTAICHU_MODEL_ID"]
+processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True, use_fast=False)
+model = AutoModel.from_pretrained(
+    model_id, trust_remote_code=True, torch_dtype=torch.bfloat16,
+    device_map="auto", attn_implementation="sdpa",
+).eval()
+
+messages = [{"role": "user", "content": [
+    {"type": "image", "image": "floorplan.png"},
+    {"type": "text", "text": "Which room is directly to the left of the kitchen?"},
+]}]
+inputs = processor.from_messages(messages, return_tensors="pt").to(model.device)
+with torch.inference_mode():
+    output_ids = model.generate(**inputs, max_new_tokens=1024, do_sample=False)
+generated_ids = output_ids[:, inputs["input_ids"].shape[1]:]
+print(processor.batch_decode(generated_ids, skip_special_tokens=True)[0])
+
+更正说明（V-02）：调用为 model.generate(**inputs, max_new_tokens=1024, do_sample=False)，inputs 以字典解包传入。
+该片段是官方 README 的示例片段，不是可直接独立运行的完整程序；本机未执行。
+
+4.4 官方 README「Online Serving」要点（来源 A7；官方源码-or-文档）
+- 定制 vLLM 分支 v0.26.0-zdtaichu（Docker 镜像 registry-dx.wair.ac.cn/taichu-public/vllm-openai:v0.26.0.zdtaichu_5_0）。
+- 容器要求 CUDA >= 12.9、NVIDIA Driver >= 575.51.03。
+- OpenAI 兼容端点 :18050/v1；示例 serve 参数含 --mamba-ssm-cache-dtype float32、--gdn-prefill-backend triton、--trust-remote-code。
+
+4.5 官方 README 推理输出格式注记（逐字，来源 B8 第 398 行）
+For multi-image spatial reasoning evaluations such as ViewSpatial, MMSI-Bench, MindCube-tiny, and VSI-Bench, the following output-format requirement was added to the evaluation prompt: You FIRST think about the reasoning process as an internal monologue and then provide the final answer. The reasoning process MUST BE enclosed within <think> </think> tags. The final answer MUST BE put in \boxed{}.
+说明：这是「评测提示词附加要求」，即评测时加入的格式约束，不等同于模型默认输出格式。
+
+4.6 模型仓库 config.json 要点（逐字，来源 A10；官方源码-or-文档）
+- architectures = ["ZDTaichu5_0_ForConditionalGeneration"]；dtype = "bfloat16"；hidden_size = 4096；force_image_size = 512；downsample_ratio = 0.5；image_tag_type = "internvl"；eos_token_id = 248046。
+- 图像相关字面 token：img_context_token = <|image_pad|>（id 248056）；img_start_token = <|vision_start|>；img_end_token = <|vision_end|>。
+- auto_map：AutoConfig -> configuration.ZDTaichu5_0_Config；AutoImageProcessor -> image_processing.ZDTaichu5_0_ImageProcessor；AutoModel/AutoModelForCausalLM -> modeling.ZDTaichu5_0_ForConditionalGeneration；AutoProcessor -> processing.ZDTaichu5_0_Processor。
+- llm_config.architectures = ["Qwen3_5ForCausalLM"]；layer_types 交替 linear_attention 与每 4 层 full_attention（混合注意力骨干）。
+
+4.7 模型仓库 processing.py 与 from_messages（V-06 更正；来源 B9）
+- processing.py 定义 class ZDTaichu5_0_Processor(ProcessorMixin)，attributes = ["image_processor","tokenizer"]；image_processor_class = "AutoImageProcessor"；video_processor_class = "AutoVideoProcessor"。
+- from_messages() 的定义位置：processing.py 第 424 行，为 ZDTaichu5_0_Processor 自身方法（非继承自 ProcessorMixin）。
+  签名：def from_messages(self, messages: list, return_tensors: str = "pt", add_vision_id: bool = True, **kwargs) -> BatchFeature
+  行为（摘自其文档串）：structured messages -> vision loading -> chat template -> tokenization；支持 content 列表中的 image/text/video 项；
+  多图 add_vision_id=True 时，提示中包含 Picture i: <|vision_start|><|image_pad|><|vision_end|>。
+- 更正：上一版「from_messages 由 ProcessorMixin 提供」为按示例推断，已更正为上述实际定义位置。
+- 限制：本机安装的 transformers 4.55.0 中未找到 def from_messages（B7 无匹配），5.3.0 未安装，故无法在本机运行层面进一步复核；但按模型自定义代码归属判断，该方法属模型仓库自身。
+
+4.8 自定义代码 import（trust_remote_code 将执行这些文件；来源 A10；官方源码-or-文档）
+- modeling.py：torch、transformers、from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5ForCausalLM、transformers.cache_utils.DynamicCache、.configuration、.cradio_model；未直接 import mamba_ssm / causal_conv1d / flash_attn。
+- cradio_model.py：timm.models.VisionTransformer / checkpoint_seq、timm.data.constants、torch。
+- image_processing.py：PIL、torchvision.transforms、transformers.image_processing_utils_fast.BaseImageProcessorFast。
+- vision_utils.py：numpy、requests、PIL、torch；decord 与 torchvision.io 为可选（视频）。
+- 静态证据限定（V-14）：以上仅为源码存在性证据；运行时行为（含 SDPA 路径在混合 linear_attention 层的可行性、requests 是否发起网络调用）均未运行验证。
+
+4.9 许可证/合规（逐字；来源 A11；官方源码-or-文档）
+- LICENSE（根）：Apache-2.0。LICENSE_SCOPE.md：根 LICENSE 仅涵盖 Taichu 撰写的散文/元数据；不再授权模型权重、Qwen3.5/C-RADIO/AI2-THOR 等第三方组件、benchmark 素材。
+- LICENSES/NVIDIA-Open-Model-License.txt 原文要点：Models are commercially useable. You are free to create and distribute Derivative Models. NVIDIA does not claim ownership to any outputs generated using the Models or Model Derivatives.
+- NOTICE：含 C-RADIOv4-H（NVIDIA，NVIDIA Open Model License，来源 nvidia/C-RADIOv4-H）、InternVL 衍生代码（NOTICE 引 LICENSES/MIT-OpenGVLab.txt）、Qwen3.5-9B 骨干上游。
+
+4.10 来源链接
+- 官方 GitHub：https://github.com/Taichu-AI/ZDTaichu5.0-9B
+- 官方 Blog：https://taichu-ai.github.io/ZDTaichu5.0-9B
+- ModelScope：https://www.modelscope.cn/models/TaichuAI/ZDTaichu5.0-9B
+- Hugging Face（官方）：https://huggingface.co/TaichuAI/ZDTaichu5.0-9B —— 本机直连不可达；经镜像 https://hf-mirror.com/ 可达（B2）。
+- vLLM 定制分支：https://github.com/Taichu-AI/vllm （分支 v0.26.0-zdtaichu）
+- PyPI 元数据：https://pypi.org/pypi/transformers/json
+
+证据等级（V-14 限定）：官方示例 = README 代码块，属官方源码-or-文档；本机运行验证 = 未执行。
+
+
+================================================================
+5. 兼容性矩阵
+================================================================
+
+V-07 说明：本表将「官方约束」「官方示例版本」「本地实际」「未验证」分列，不再把 README 示例整组版本视为已验证兼容矩阵。
+
+| 必要条件 | 官方要求（约束） | 官方示例版本 | 本地实际 | 判定 | 证据 |
+|----------|------------------|--------------|----------|------|------|
+| 官方来源/模型 ID | TaichuAI/ZDTaichu5.0-9B | - | 已确认 | VERIFIED | 官方源码-or-文档 |
+| 权重文件 | 5×safetensors，合计 19,588,501,420 B ≈ 18.24 GiB | - | 无（无缓存、无 taichu 权重） | NOT FOUND | A12 / A6 |
+| transformers | 5.3.0（示例安装行；config/generation_config transformers_version="5.3.0"；自定义代码需 transformers.models.qwen3_5） | 5.3.0 | 项目环境无；他环境 4.55.0 / 4.55.2 / 4.56.1 | NOT FOUND 且对自定义代码 INCOMPATIBLE（<5.3.0 无 qwen3_5） | A7 / A10 |
+| torch | 2.10.0（示例安装行） | 2.10.0 | 2.8.0+cu129 | INCOMPATIBLE | A4 |
+| torchvision | 0.25.0（示例安装行） | 0.25.0 | 0.23.0+cu129 | INCOMPATIBLE | A4 |
+| accelerate | 需要（示例安装行） | 未给版本 | 无 | NOT FOUND | A4 |
+| timm | 需要（示例安装行） | 未给版本 | 所有环境缺 | NOT FOUND | A4 / A5 |
+| safetensors | 权重格式 | 未给版本 | 项目环境无 | NOT FOUND | A4 |
+| numpy / PIL | 需要（自定义代码 import） | 未给版本 | numpy 2.1.3 / PIL 11.1.0 | VERIFIED | A4 |
+| requests | 需要（vision_utils import） | 未给版本 | 未探测 | UNVERIFIED | 待核实 |
+| decord | 仅视频可选 | 未给版本 | 无 | 不阻塞（单图） | A4 |
+| mamba-ssm / flash-attn（transformers 路径） | 自定义代码未直接 import | 未给 | 无 | 不要求（静态证据）；可行性待验证 | A10 / V-14 |
+| Python | README 未固定；PyPI 5.3.0 requires_python >=3.10.0 | 未给 | 3.13.5 | 元数据满足（>=3.10.0）；推理兼容 UNVERIFIED（V-13） | B5 / A4 |
+| CUDA/驱动 | vLLM 路径 CUDA >= 12.9、驱动 >= 575.51.03 | - | 驱动 575.64.03；运行时 CUDA 12.9 | VERIFIED（对 vLLM 门槛）；transformers 路径下限 待核实 | A2 / A7 |
+| GPU 显存 | 官方未给数字 | - | 2×RTX 4090，单卡 24564 MiB（约 23.5 GiB 可用） | 待验证（18.24 GiB bf16 权重 + 视觉/激活，单卡偏紧） | A2 |
+| HF 直连 | 官方托管 | - | 直连超时不可达；镜像 hf-mirror.com 200 | 直连不可达 / 镜像可达 | A13 / B2 / B3 |
+| ModelScope | 官方托管 | - | 200 | VERIFIED | A10 |
+| 权重许可 | NVIDIA Open Model License | - | 已逐字确认 | VERIFIED（见 4.9；使用场景限制见 V-12） | A11 |
+
+
+================================================================
+6. 存储与 GPU 证据
+================================================================
+
+| 项 | 数值 | 来源 | 证据类型 |
+|----|------|------|----------|
+| /home 可用 | 约 1.2T（/dev/sda4） | A3 | 本次实测 |
+| / 可用 | 约 15G（/dev/sda3）——勿将权重置于 / | A3 | 本次实测 |
+| 模型文件总大小 | 5×safetensors 合计 19,588,501,420 B ≈ 18.24 GiB；含 tokenizer 等约 18.3 GiB | A12 | 本次实测 |
+| ~/.cache/huggingface | 不存在 | A4 | 本次实测 |
+| ~/.cache/modelscope | 不存在 | A4 | 本次实测 |
+| GPU 型号 | 2×NVIDIA GeForce RTX 4090 | A2 | 本次实测 |
+| 单卡显存 | memory.total 24564 MiB；修订时点 free 约 24018 / 23343 MiB | A2 | 本次实测（时点值） |
+| 驱动版本 | 575.64.03 | A2 | 本次实测（V-17：保留） |
+| CPU 内存 | 未测 | - | 待测（V-17：不臆测数值） |
+
+未发现任何目标模型文件或部分缓存（A6）。
+
+
+================================================================
+7. 风险清单
+================================================================
+
+| 编号 | 风险 | 级别 | 说明/依据 |
+|------|------|------|-----------|
+| R1 | 官方引脚（transformers 5.3.0 / torch 2.10.0）与本地不兼容 | BLOCKER | 自定义代码 import transformers.models.qwen3_5，需 5.3.0；与项目环境 torch 2.8.0 冲突；需独立环境 |
+| R2 | trust_remote_code=True 执行仓库代码 | MAJOR（安全） | 将执行 modeling.py / processing.py / image_processing.py / cradio_model.py / vision_utils.py；须固定 revision 并审阅代码 |
+| R3 | 结构化输出：可能出现 think 段、\boxed{}、解释文字 | MAJOR | parse_model_output() 会 fail-closed 拒绝非纯 JSON；需提示/模板约束或专门决策，不得放宽契约或猜测坐标 |
+| R4 | 单卡 bf16 显存偏紧 | MAJOR | 权重约 18.2 GiB + 视觉/激活；单卡约 23.5 GiB 可用，长上下文/大分辨率需 device_map="auto" 跨双卡 |
+| R5 | HF 直连不可达 | MINOR | 经镜像 hf-mirror.com 获取权重（B2 已证可达） |
+| R6 | vision_utils.py import requests（网络面） | MINOR | 需确认推理路径不发起非预期网络请求（未运行验证） |
+| R7 | timm 与 torchvision 0.25.0 版本敏感性 | MINOR | C-RADIO 视觉编码器走 timm；image_processing 走 fast image processor |
+| R8 | Python 版本未在官方文档固定 | MINOR | 3.13 与 transformers 5.3.0 组合未实测（V-13） |
+| R9 | 项目 dependencies=[] 不应被污染 | NOTE | 依赖须置于独立环境/optional extra，勿入核心依赖 |
+| R10 | README 安装命令拼写笔误 tranformer | NOTE | PyPI「tranformer」404，证实为拼写错误；正确包名 transformers（V-08） |
+
+
+================================================================
+8. 最小改动方案
+================================================================
+
+8.1 环境方案（依据）
+新建独立 conda 环境（例如 vln-zdtaichu，Python 版本以官方/实测确定；PyPI 5.3.0 元数据为 >=3.10.0），安装官方引脚
+transformers==5.3.0、torch==2.10.0、torchvision==0.25.0、accelerate、timm（含必要传递依赖 safetensors/tokenizers/numpy/PIL/requests）。
+理由：引脚与项目环境 torch 2.8.0 硬冲突；独立环境可隔离，且不影响 base/项目环境。
+说明（V-04）：文中「205/242 passed」为历史报告记录，本轮未重跑。
+
+8.2 仍缺的兼容性证据
+1) 官方支持的 Python 版本区间（README 未固定）；2) transformers 路径是否需要 mamba-ssm / causal-conv1d（静态证据显示自定义代码未直接 import）；3) attn_implementation="sdpa" 在混合 linear_attention 层上的实测可行性；4) 真实运行最小显存。
+
+8.3 权重目录、校验与日志（V-05 更正）
+- 存放：仓库外 /home/gaosong/models/ZDTaichu5.0-9B。
+- 获取：优先经镜像 hf-mirror.com 或 ModelScope（B2/A10 可达）；固定 revision。
+- 校验分两层，不得混称：
+  (a) 分片映射/引用检查：按 model.safetensors.index.json 核对分片文件名与引用是否齐备——这是「引用检查」，不是密码学完整性验证。
+  (b) 密码学完整性：下载后逐文件比对 SHA-256——需可信基准值；当前未取得可信 SHA-256 基准（ModelScope 文件列表 API 中观察到的条目 Sha256 字段为空），故标记为待确认。
+- 日志：记录 revision、分片文件名与大小、下载时间、随附许可证文件（LICENSES/NVIDIA-Open-Model-License.txt、NOTICE）。
+
+8.4 TaichuModelClient 最小改动
+单文件 src/vln/vlm/taichu_client.py 实现 ModelClient.generate；惰性加载；observation 接受本地路径/字节/PIL（V-10：属待决设计，Protocol 现未强制）；构造官方 messages；generate(**inputs, max_new_tokens=..., do_sample=False)；batch_decode(skip_special_tokens=True)[0] 原样返回；不解析、不建 Request、不触 Host；失败抛 ModelCallError（V-09：阶段区分属待决设计）。
+
+8.5 授权清单
+见第 10 节（含每项停止条件）。
+
+
+================================================================
+9. 测试矩阵
+================================================================
+
+| 层 | 文件 | 是否真实模型 | 前置 | 断言要点 |
+|----|------|--------------|------|----------|
+| 适配器单元 | tests/vln/test_taichu_client.py | 否（fake/注入） | 无 | generate 返回 str；消息构造正确；失败->ModelCallError；结构证明不 import vln.client / vln.ipc |
+| 结构/边界 | 同上 | 否 | 无 | import 后是否拉入 torch/transformers 由实现决定；断言无 Host 依赖 |
+| 真实冒烟 | tests/integration/test_taichu_smoke.py（skip-gated） | 是 | 权重+依赖+授权 | 加载成功；单图+指令返回非空 str；交 parse_model_output() -> 接受或按契约拒绝；拒绝时不构造 HostClient、不 send() |
+| Host 集成 | tests/integration/test_kernel_host.py（skip-gated） | 是（经 Host） | 上述 + Host 二进制 | 仅在得到合法 AgentIntent 后走现有 Host / parking.move Stub 链路 |
+
+真实性分层：mock 单元 ≠ 真实模型；真实冒烟 ≠ Host 集成；Host/Stub ≠ 真实车辆到达。三者须显式区分，不得把 mock/Stub 表述为真实模型推理成功。
+
+
+================================================================
+10. 待负责人批准的操作清单（含停止条件，V-11）
+================================================================
+
+以下均为「事前的授权与停止条件」，不代表已发生任何副作用。
+
+10.1 独立环境创建
+- 批准项：新建独立 conda 环境（名称/路径由负责人指定）。
+- 停止条件：授权未明确指定环境名或路径；目标位置已存在同名环境或与既有环境冲突；创建动作会写入 base/项目环境；出现任何非预期写入。
+
+10.2 依赖安装
+- 批准项：在 10.1 环境内安装官方引脚（transformers==5.3.0、torch==2.10.0、torchvision==0.25.0、accelerate、timm 及必要传递依赖）。
+- 停止条件：解析出的版本与官方引脚不一致；出现依赖冲突（尤其 torch/torchvision/timm）；需改动 base/项目环境；磁盘空间不足；安装源不可信或校验失败。
+
+10.3 权重下载
+- 批准项：经 hf-mirror.com 或 ModelScope 下载 TaichuAI/ZDTaichu5.0-9B（约 18.3 GiB）至指定目录，并固定 revision。
+- 停止条件：下载源或目标目录与授权不符；磁盘空间不足；出现非预期写入（例如写入项目工作区或 / 分区）；下载中断且无法解释；后续校验失败。
+
+10.4 trust_remote_code=True 相关远程代码执行
+- 批准项：审阅并接受执行模型仓库自定义代码（modeling.py 等）。
+- 停止条件：revision 未固定；审阅版本与实际加载版本不一致；代码中发现非预期网络、文件系统或子进程行为；出现无法解释的远程调用或安全异常。
+
+10.5 模型加载与真实推理
+- 批准项：在受控、无副作用前提下执行一次最小加载与单图推理。
+- 停止条件：加载过程触发额外下载；发生 OOM；产生非预期缓存/文件写入；输出异常且无法解释；推理结果被误解为已验证的契约输出。
+
+10.6 通用停止条件（任一命中即停止并报告）
+- 授权范围不明确；目标目录不符；磁盘空间不足；依赖冲突；校验失败；发生任何非预期写入；出现无法解释的网络或安全异常。
+
+
+================================================================
+11. 工作区保护审计（执行前 vs 执行后，V-03）
+================================================================
+
+| 项 | 执行前（本 R1 任务开始时） | 执行后（写出本文件后） |
+|----|----------------------------|------------------------|
+| HEAD | a9ef90ae01c35a0f1e86e44983fc6c27a51c1303 | 同左 |
+| branch | main | main |
+| tracked 修改（M） | 8 项 | 8 项（未增删） |
+| untracked（??，含本报告） | 17 项 | 17 项（本报告已在列） |
+| git diff --stat | 8 files, 705 insertions(+), 13 deletions(-) | 同左 |
+| git diff --cached --stat | 空 | 空 |
+
+V-03 计数口径说明：
+- tracked 修改：8 项（.gitignore、pyproject.toml、runtime_host/kernel_host.cpp、src/vln/client/__init__.py、src/vln/client/host_client.py、src/vln/ipc/errors.py、tests/integration/test_kernel_host.py、tests/vln/test_ipc_client.py）。
+- untracked：本任务开始时为 17 项。
+- 报告文件自身计入 untracked：docs/M1-05C3A_READ_ONLY_REPORT.txt 本身即 1 个 ?? 条目。
+- 关于「16 vs 17」：先前报告记录为 16 项，是因为当时该报告文件尚未落盘；本报告文件落盘后，untracked 增加 1 项（即本报告），故为 17 项。
+  统计口径差异足以解释该 1 项差值；但本报告不对「唯一原因」作绝对断言，仅陈述各自观察到的数字与口径。
+
+确认：
+- 本任务仅修改本文件（docs/M1-05C3A_READ_ONLY_REPORT.txt）；未修改源码、测试、配置、其他文档或日志。
+- 未下载权重或写入缓存；未安装/升级/卸载依赖；未改动 Conda/CUDA/驱动/环境变量；未构建/替换 Host 二进制；未改动 Agent-Kernel/ 或上游。
+- 未执行任何 Git 写操作。
+
+
+================================================================
+12. 证据来源与类型总表
+================================================================
+
+| 编号 | 事实 | 证据来源 | 证据类型 | 未解决限制 |
+|------|------|----------|----------|------------|
+| E1 | 模型 ID/架构/模态 | 官方 README、config.json | 官方源码-or-文档 | 本机未运行 |
+| E2 | 权重分片与总大小 | ModelScope 文件列表 API | 本次实测 | 无 SHA-256 基准 |
+| E3 | 加载与 from_messages 用法 | 官方 README、processing.py | 官方源码-or-文档 | 本机未运行 |
+| E4 | generate 调用形式 | 官方 README 第 447 行 | 官方源码-or-文档 | 本机未运行 |
+| E5 | from_messages 定义位置 | 模型 processing.py 第 424 行 | 官方源码-or-文档 | 5.3.0 未安装，无法运行复核 |
+| E6 | 依赖引脚 | 官方 README 安装行、config | 官方源码-or-文档 | 整组兼容未实测 |
+| E7 | 包名 transformers | PyPI | 外部元数据 | 未安装 |
+| E8 | 许可证 | LICENSE_SCOPE.md、NVIDIA 许可、NOTICE | 官方源码-or-文档 | 未做法律结论 |
+| E9 | 网络可达性 | 本会话 curl | 本次实测 | 记录观测与范围 |
+| E10 | 本地依赖/GPU/驱动 | 本机探测 | 本次实测 | CPU 内存待测 |
+| E11 | 测试基线 205/242/207/35 | 历史报告 | 历史报告 | 本轮未重跑 |
+
+
+================================================================
+13. 未解决问题与负责人决策项
+================================================================
+
+| 编号 | 问题 | 状态 | 需负责人决策 |
+|------|------|------|--------------|
+| O1 | SHA-256 可信基准值缺失 | 待确认 | 是否授权以官方/镜像提供的校验值作为基准 |
+| O2 | 结构化输出与 AgentIntent v1 纯 JSON 的匹配 | 未验证 | 提示/模板约束方案；是否在必要时复审契约 |
+| O3 | ModelCallError 是否区分初始化/图像处理/生成阶段（V-09） | 待决设计 | 是否批准细化错误语义 |
+| O4 | observation 接口形态（路径/字节/PIL）（V-10） | 待决设计 | 是否批准冻结接口 |
+| O5 | 是否需要 mamba-ssm / causal-conv1d（transformers 路径） | 待验证 | 是否授权在真实加载时确认 |
+| O6 | Python 版本与 transformers 5.3.0 的推理兼容性（V-13） | 未验证 | 是否授权实测 |
+| O7 | 许可证使用/再分发条件（V-12） | 待合规确认 | 下载/部署/再分发前核对完整条款、第三方许可与 NOTICE |
+
+
+================================================================
+14. 最终结论
+================================================================
+
+已准入「实施规划」，尚未准入「实际运行」。
+建议在负责人批准第 10 节授权清单（并接受其停止条件）后，按
+「独立环境 -> 权重获取与两层校验 -> TaichuModelClient + 单元测试 -> skip-gated 真实冒烟（含解析失败不触 Host 证据）-> 再议 Host 集成」
+的顺序推进；不得在本阶段实现。
+
+本报告仅为只读调查与规划，不构成对模型可运行性、结构化输出可靠性或任何法律条款的最终认定。
+
+报告至此结束，等待负责人决策；不自动开始 M1-05C3B/C/D 或任何实现。

@@ -36,6 +36,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .image_provenance import image_dimensions
 from .model_client import ModelCallError
 
 __all__ = [
@@ -109,6 +110,8 @@ class ImagePart:
     size_bytes: int
     sha256: str
     data_uri: str = field(repr=False)
+    width: int | None = None
+    height: int | None = None
 
     def content_part(self) -> dict:
         """Return the OpenAI-style content part for this image."""
@@ -196,10 +199,13 @@ def load_image_part(path: str | os.PathLike[str]) -> ImagePart:
         )
 
     encoded = base64.b64encode(data).decode("ascii")
+    width, height = image_dimensions(data) or (None, None)
     return ImagePart(
         path=str(resolved),
         media_type=media_type,
         size_bytes=len(data),
         sha256=hashlib.sha256(data).hexdigest(),
         data_uri=f"data:{media_type};base64,{encoded}",
+        width=width,
+        height=height,
     )

@@ -1,0 +1,80 @@
+{
+  "schema": "vln.learn02.model_identity.v1",
+  "base_model": {
+    "id": "zdtaichu5.0-9b",
+    "path": "/home/gaosong/workspace/models/ZDTaichu5.0-9B",
+    "parameter_count": 9808746496,
+    "parameter_count_source": "measured on a bf16 CPU load (probe_model.py)",
+    "config_sha256": "02c340502872ebe9a456cdd2974d17a815cfa4c40293d248b32de35861a879d9",
+    "config_index_sha256": "4966ca30211015e6875a3777cf71888aaf34bd86deb14a2e57ff11fd4dd33450",
+    "weight_shards": {
+      "model-1-of-5.safetensors": "b24abf3449d27be6ef4fa946645fce51367c88b416d52f6e7cffb6b960a8dbcd",
+      "model-2-of-5.safetensors": "e4bdaef762f9bb5390bdb048335224540ccfd98e54d99e8642617083e369aa51",
+      "model-3-of-5.safetensors": "492fa6e31164aef91b421f30427a6265b8e54b2b4872673c0663773a63ea4c90",
+      "model-4-of-5.safetensors": "173356de7e662da8de2193bb5d7bc46f05e33c41d8a0c53131b5595b7785708b",
+      "model-5-of-5.safetensors": "2dc98857aceb6617a438370292f7bb3572ef61967b31b2cd19096370e60fe16f"
+    },
+    "unchanged_during_training": true
+  },
+  "adapter": {
+    "id": "taichu-occupancy-lora-r1",
+    "path": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/artifacts/learning/models/taichu-occupancy-lora-r1/qlora-gpu/adapter",
+    "adapter_model_sha256": "30c1fe92c96142e0da205a363302b757843288922659388f223482d94c7329d4",
+    "files": {
+      "README.md": {
+        "sha256": "8e60594aef3a43d8c09bef09fa28dd9b431644613157e418f882555391647488",
+        "bytes": 5244
+      },
+      "adapter_config.json": {
+        "sha256": "c06aa11639eacb324312f5af94aeea251c175e9910bacdcc1733ce9d5dbab98f",
+        "bytes": 1200
+      },
+      "adapter_model.safetensors": {
+        "sha256": "30c1fe92c96142e0da205a363302b757843288922659388f223482d94c7329d4",
+        "bytes": 58233376
+      },
+      "training_metadata.json": {
+        "sha256": "7ecc1c2ab6bba2ad80c29a245504773fd2b5a1ce3afc6a42613ae2466822f411",
+        "bytes": 377
+      }
+    },
+    "trainable_parameters": 14548992,
+    "lora_config": {
+      "r": 8,
+      "lora_alpha": 16,
+      "lora_dropout": 0.05,
+      "bias": "none",
+      "task_type": "CAUSAL_LM",
+      "target_modules": [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj"
+      ]
+    }
+  },
+  "quantization": {
+    "load_in_4bit": true,
+    "bnb_4bit_quant_type": "nf4",
+    "bnb_4bit_compute_dtype": "bfloat16",
+    "bnb_4bit_use_double_quant": true
+  },
+  "training": {
+    "device": "cuda:0",
+    "execution_device": "cuda:0",
+    "cuda_device_name": "NVIDIA GeForce RTX 4090",
+    "steps": 48,
+    "train_seconds": 132.1,
+    "validation_loss": 0.00026280350155300565,
+    "peak_gpu_allocated_gb": 10.85,
+    "git": {
+      "head": "5e6bee4d4ca0fde5c9a6b3e7c8a926a049ac211e",
+      "dirty": true,
+      "status_entry_count": 218
+    },
+    "seed": 42
+  }
+}

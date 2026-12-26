@@ -1,0 +1,2709 @@
+{
+  "actual_role_counts": {
+    "cross_scene_test": 12,
+    "same_scene_test": 10,
+    "train": 48,
+    "validation": 9
+  },
+  "checks": {
+    "errors": [],
+    "ok": true
+  },
+  "generated_utc": "2026-11-13T12:17:49.747989+00:00",
+  "identity": {
+    "adapter_id": "taichu-occupancy-lora-r1",
+    "base_model_id": "zdtaichu5.0-9b",
+    "dataset_dir": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/learning/learn-01-occupancy-v1",
+    "dataset_files_sha256": {
+      "excluded.jsonl": "67e592061d5d412bd8ace5f9ad1c44f418846a53f8dc8e512a221e6156ccfd04",
+      "manifest.json": "3a36640365427d92c7a801799719323f1daedfd8bc0e6fa254a44e4a78859c42",
+      "occupancy_samples.jsonl": "f95fc5f60336eb348909f61b04a9e691d5c47d83bfe01fbdfc4bf29bb567acb0",
+      "splits.json": "7992d39aee3498516389097c36bfd72e839320dd4370bee2328d882d4ad63af4",
+      "stats.json": "46f32b29866c3157841ba25627c7aac4c9c8a5b2154ee9f47df8282be05033ac"
+    },
+    "dataset_id": "learn01-occupancy-v1",
+    "map_evidence": "docs/evidence/vln-avp-cap-12-03-04-02-03/mh_w7_090_full_parking_r1/trace.jsonl#carla.session_setup",
+    "map_name": "Carla/Maps/UndergroundCarPark",
+    "schema_version": "vln.learn.adjacent_parking_occupancy.sample.v1"
+  },
+  "physical_scene_basis": "measured non-ego actor footprints (role, center, half extents) plus scenario start node; not scenario_id/family names",
+  "reconciliation": {
+    "actual": {
+      "cross_scene_test": 12,
+      "same_scene_test": 10,
+      "train": 48,
+      "validation": 9
+    },
+    "cross_scene_sources": {
+      "w5_no_static_actor": "LEARN-01 test",
+      "w6_bay03_charger_static": "LEARN-01 validation"
+    },
+    "learn01_split_counts": {
+      "test": 16,
+      "train": 48,
+      "validation": 15
+    },
+    "matches_request_after_cross_scene_removal": {
+      "cross_scene_test": true,
+      "same_scene_test": true,
+      "train": true,
+      "validation": true
+    },
+    "note": "The review table (15 validation / 16 test) counts the original LEARN-01 splits. Six w6 rows inside validation and six w5 rows inside test are reclassified as the isolated cross-scene holdout, so the R1 isolation partition is 9 validation + 10 same-scene test + 12 cross-scene test. No sample is added, dropped, or modified.",
+    "requested": {
+      "cross_scene_test": 12,
+      "same_scene_test": 16,
+      "train": 48,
+      "validation": 15
+    }
+  },
+  "requested_role_counts": {
+    "cross_scene_test": 12,
+    "same_scene_test": 16,
+    "train": 48,
+    "validation": 15
+  },
+  "roles": {
+    "cross_scene_test": [
+      "learn01-61d07eccdf50b4f8",
+      "learn01-d503334e200f5005",
+      "learn01-27b03a7c73be4ddf",
+      "learn01-c33a9aa228690584",
+      "learn01-8b729c35d46f62db",
+      "learn01-894960230ceae09b",
+      "learn01-e981b92317cc175d",
+      "learn01-c5cb63a7e7bf78fe",
+      "learn01-0cb390a4bb399eec",
+      "learn01-3286c08f98abbed1",
+      "learn01-b0e2bf8e8ea48a15",
+      "learn01-e035d1519859dc91"
+    ],
+    "same_scene_test": [
+      "learn01-b083ba5173f5da1e",
+      "learn01-95268327cdf2841f",
+      "learn01-9858dcbed013e523",
+      "learn01-00826b0b055ce72a",
+      "learn01-dc7a430a998d8e86",
+      "learn01-6c31cd03603c6c13",
+      "learn01-6599dfe2d71b7587",
+      "learn01-e7484464e7ff53b1",
+      "learn01-69ddacf7f03059af",
+      "learn01-21a81e6f7e6caf4e"
+    ],
+    "train": [
+      "learn01-ec9db3839f555d15",
+      "learn01-b46e3f956649f7fe",
+      "learn01-4b189706184221d2",
+      "learn01-bce06bd3cff0454b",
+      "learn01-420ccdfc767c2af9",
+      "learn01-5cd6109e544e9747",
+      "learn01-a6ee13efe12361f9",
+      "learn01-fe195a8edbbbb7c1",
+      "learn01-49c14e3c6fb161ef",
+      "learn01-b35f13a63e8f13e4",
+      "learn01-9dcbe15e5d4eb9bb",
+      "learn01-2dab8faf2e4a3118",
+      "learn01-9fea2c62d8f576fe",
+      "learn01-b95bfdb129846d59",
+      "learn01-adf95a82823bc013",
+      "learn01-dddac1c6a2149ef9",
+      "learn01-09b4c7222bbb84d7",
+      "learn01-915cb30307d7b29e",
+      "learn01-773e11327a9e6ec3",
+      "learn01-5c5d3d64939518ef",
+      "learn01-6695b9599c5cd526",
+      "learn01-9616b78e3f036884",
+      "learn01-cd8f7634dbd532d7",
+      "learn01-7acef5dc5adff989",
+      "learn01-f5cd3150a9321f1f",
+      "learn01-8804cbba15a8a3ae",
+      "learn01-78f43cbff530fecd",
+      "learn01-355d3fec56a75ec4",
+      "learn01-f4f4634fd3aab182",
+      "learn01-df9dc132ae8f9a43",
+      "learn01-ee61977a301fbb60",
+      "learn01-420e72ed1ac54abb",
+      "learn01-7d09603be5204647",
+      "learn01-9590baf38040f8a4",
+      "learn01-477712ac52f66f0a",
+      "learn01-8a7c097646d288d8",
+      "learn01-8037f1dc4651f8fe",
+      "learn01-b136c39db7b00164",
+      "learn01-5735ad906f177437",
+      "learn01-5802e3c3910d5193",
+      "learn01-0a62f72b7bdcb7dd",
+      "learn01-9e6794c326fe7c9b",
+      "learn01-ddbe9b9e2a4e0119",
+      "learn01-2c0b31616e017667",
+      "learn01-c57fef1fc1888820",
+      "learn01-8511d0f07d453f40",
+      "learn01-e131071a69b53e7d",
+      "learn01-1220eec1ec250f58"
+    ],
+    "validation": [
+      "learn01-e234cc6e01a16a32",
+      "learn01-351072c16a3efbc9",
+      "learn01-03285af05ecb16b3",
+      "learn01-97d4af21c78dbe76",
+      "learn01-38b2f835f7489a2c",
+      "learn01-f3c666e90f51063a",
+      "learn01-936a39d48d2ca427",
+      "learn01-0e82ebf37aa5c74b",
+      "learn01-937d48c3e9ddbf98"
+    ]
+  },
+  "samples": [
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r1#2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/smoke_optimized_s4/S4_w7_short_aisle/run_01/target_binding/round_00_v_high_overlay_3954842.png",
+      "image_sha256": "fe19ba0aff2e998036072f93b20406b9541e2af1bb1ebe1ee4cd5c9817e0b392",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-ec9db3839f555d15",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/smoke_optimized_s4/S4_w7_short_aisle/run_01/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r1#2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/smoke_optimized_s4/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique_overlay_3954867.png",
+      "image_sha256": "ac7af41b158e3c05c1496474e008437472ec66073d727b36875d24205942beba",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-b46e3f956649f7fe",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/smoke_optimized_s4/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r1-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_1/S4_w7_short_aisle/run_01/target_binding/round_00_v_high_overlay_4048510.png",
+      "image_sha256": "b1feb28b287d4f0b64d7c5a3ba8f9194f1a0b932cb42428503fa2b300f8f7e6e",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-4b189706184221d2",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_1/S4_w7_short_aisle/run_01/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r1-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_1/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique_overlay_4048535.png",
+      "image_sha256": "87b9832447c38a9f24be2e497e65c76182c1ca330a4393265dc9c512be0d51ac",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-bce06bd3cff0454b",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_1/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r1-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_1/S4_w7_short_aisle/run_01/target_binding/round_00_v_high_overlay_4089288.png",
+      "image_sha256": "7a06bcaa4ec27c5ccdc87d6fbec9fdb744ac08070da8dc2e111a48d10dcd48d1",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-420ccdfc767c2af9",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_1/S4_w7_short_aisle/run_01/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r1-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_1/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique_overlay_4089313.png",
+      "image_sha256": "7c7595f9aaf2393ae29bfca9954b838293b7cee9f4f2ca883799a09e843f8b7d",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-5cd6109e544e9747",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_1/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r2-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_2/S4_w7_short_aisle/run_02/target_binding/round_00_v_high_overlay_4090586.png",
+      "image_sha256": "f2906398459d96a73973659ad497809b24c17018288a2d00ee56a82e5d212aad",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-a6ee13efe12361f9",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_2/S4_w7_short_aisle/run_02/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r2-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_2/S4_w7_short_aisle/run_02/target_binding/round_01_v_high_oblique_overlay_4090611.png",
+      "image_sha256": "706f7254f4980f74f39506cdb042c3b8374026be33e1fc01e5d04b5c70bd4956",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-fe195a8edbbbb7c1",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_2/S4_w7_short_aisle/run_02/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r2-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_2/S4_w7_short_aisle/run_02/target_binding/round_00_v_high_overlay_4091867.png",
+      "image_sha256": "062aa4e5ba96e0a86c858f837e446890e154a1359d01e6b1bb73df93d0a08889",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-49c14e3c6fb161ef",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_2/S4_w7_short_aisle/run_02/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r2-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_2/S4_w7_short_aisle/run_02/target_binding/round_01_v_high_oblique_overlay_4091892.png",
+      "image_sha256": "c007ff4bead830938833cb5d14bc7ab204bfedce07329dbc3fcd24979b5c786b",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-b35f13a63e8f13e4",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_2/S4_w7_short_aisle/run_02/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r3-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_3/S4_w7_short_aisle/run_03/target_binding/round_00_v_high_overlay_4093129.png",
+      "image_sha256": "3ccecde792acab84e6af86d72ba13895ea3bdb2c55693f8b15c1a00eafba36ab",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-9dcbe15e5d4eb9bb",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_3/S4_w7_short_aisle/run_03/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r3-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_3/S4_w7_short_aisle/run_03/target_binding/round_01_v_high_oblique_overlay_4093154.png",
+      "image_sha256": "4b5c2d31f4b4496a0c026af4a1b68484b7e7a06c90ba1dd5418d02a8917680c7",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-2dab8faf2e4a3118",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_3/S4_w7_short_aisle/run_03/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r3-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_3/S4_w7_short_aisle/run_03/target_binding/round_00_v_high_overlay_4094467.png",
+      "image_sha256": "5ff554c1ab95a45eb264f0da66669515a719fcd92dd1716d4f57fd395dc5d42b",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-9fea2c62d8f576fe",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_3/S4_w7_short_aisle/run_03/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r3-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_3/S4_w7_short_aisle/run_03/target_binding/round_01_v_high_oblique_overlay_4094492.png",
+      "image_sha256": "875e2e6c5e248c22f63d3fe1e14680d8ad1d5f6f80ba4afefcd87252372d8259",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-b95bfdb129846d59",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_3/S4_w7_short_aisle/run_03/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r4-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_4/S4_w7_short_aisle/run_04/target_binding/round_00_v_high_overlay_4095763.png",
+      "image_sha256": "520a3e84d9832b4b817394a093248261bf84bd8dc0235af6adedf127a4d077f9",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-adf95a82823bc013",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_4/S4_w7_short_aisle/run_04/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r4-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_4/S4_w7_short_aisle/run_04/target_binding/round_01_v_high_oblique_overlay_4095788.png",
+      "image_sha256": "b01c23e722fd15515dc0e2d46cb040dba88ffe73406a623713d61cd04ac3bbf8",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-dddac1c6a2149ef9",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_4/S4_w7_short_aisle/run_04/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r4-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_4/S4_w7_short_aisle/run_04/target_binding/round_00_v_high_overlay_4097149.png",
+      "image_sha256": "e8fc300337336257751a1d46d58f5b74dccf48d30849094fe7bc06aa14c20252",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-09b4c7222bbb84d7",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_4/S4_w7_short_aisle/run_04/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r4-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_4/S4_w7_short_aisle/run_04/target_binding/round_01_v_high_oblique_overlay_4097174.png",
+      "image_sha256": "f1005a4f135cc33316b5bcf3578beb83318766bff33b3075528e393215587bd8",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-915cb30307d7b29e",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_4/S4_w7_short_aisle/run_04/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r5-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_5/S4_w7_short_aisle/run_05/target_binding/round_00_v_high_overlay_4098425.png",
+      "image_sha256": "8913a2d44d828759937c380b64767d86a3de578a8529aacd408b57f735213a13",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-773e11327a9e6ec3",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_5/S4_w7_short_aisle/run_05/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r5-baseline",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_5/S4_w7_short_aisle/run_05/target_binding/round_01_v_high_oblique_overlay_4098450.png",
+      "image_sha256": "56f9b346439cad384f876eacdccee90d840115fe626a2ac2c5678b79c8fed529",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-5c5d3d64939518ef",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/baseline/run_5/S4_w7_short_aisle/run_05/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r5-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_5/S4_w7_short_aisle/run_05/target_binding/round_00_v_high_overlay_4099692.png",
+      "image_sha256": "887667c797e9dd6a5a27aad25e542f56e1838a1b52296760177583825de8eed1",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-6695b9599c5cd526",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_5/S4_w7_short_aisle/run_05/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10a01-S4_w7_short_aisle-r5-optimized",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_5/S4_w7_short_aisle/run_05/target_binding/round_01_v_high_oblique_overlay_4099717.png",
+      "image_sha256": "f615ed10ebd24d6425c26a281a840e003c8bdda04eb363f67369692dbd33f7ec",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-9616b78e3f036884",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-11a-04/campaign_s4/optimized/run_5/S4_w7_short_aisle/run_05/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap10b01c-F2-vacant-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant/target_binding/recovery_00_v1_volume_volume_15606853.png",
+      "image_sha256": "bbfcab1dfc2a38d8ed7a0a37b47693d5f79a31fa1d3621b032bbff5734809482",
+      "learn01_split": "test",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-61d07eccdf50b4f8",
+      "scenario_family": "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+      "scenario_id": "CAP10B01C_F2_bay03_ground_truth_vacant",
+      "scene_group": "w5_no_static_actor",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant/target_binding/recovery_00_v1_volume.json",
+      "start_node": "w5",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap10b01c-F2-vacant-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant/target_binding/recovery_02_left_volume_volume_15606903.png",
+      "image_sha256": "b11c565be2a41ffa910ded8c3723b0e722dba8183bccce461ea5bb8baef795d5",
+      "learn01_split": "test",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-d503334e200f5005",
+      "scenario_family": "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+      "scenario_id": "CAP10B01C_F2_bay03_ground_truth_vacant",
+      "scene_group": "w5_no_static_actor",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant/target_binding/recovery_02_left_volume.json",
+      "start_node": "w5",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap10b01c-F2-vacant-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant/target_binding/round_03_v_high_overlay_15606828.png",
+      "image_sha256": "85ce3054622e95764f1674804dfaad3377789b756f5f91f596d08c3f03aa1b4e",
+      "learn01_split": "test",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-27b03a7c73be4ddf",
+      "scenario_family": "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+      "scenario_id": "CAP10B01C_F2_bay03_ground_truth_vacant",
+      "scene_group": "w5_no_static_actor",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant/target_binding/round_03_v_high.json",
+      "start_node": "w5",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap10b01c-F2-vacant-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant_run_02/target_binding/recovery_00_v1_volume_volume_19400808.png",
+      "image_sha256": "09694f74d00acb9b4635714b610400c22304ab6f4cd6ee156d6f2f56284b8e06",
+      "learn01_split": "test",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-c33a9aa228690584",
+      "scenario_family": "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+      "scenario_id": "CAP10B01C_F2_bay03_ground_truth_vacant",
+      "scene_group": "w5_no_static_actor",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant_run_02/target_binding/recovery_00_v1_volume.json",
+      "start_node": "w5",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap10b01c-F2-vacant-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant_run_02/target_binding/recovery_02_left_volume_volume_19400858.png",
+      "image_sha256": "477dfdb2a3cef5694d3f7a17606edeafdf3c6ef5233085be4ca863bea5f52237",
+      "learn01_split": "test",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-8b729c35d46f62db",
+      "scenario_family": "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+      "scenario_id": "CAP10B01C_F2_bay03_ground_truth_vacant",
+      "scene_group": "w5_no_static_actor",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant_run_02/target_binding/recovery_02_left_volume.json",
+      "start_node": "w5",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap10b01c-F2-vacant-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant_run_02/target_binding/round_03_v_high_overlay_19400783.png",
+      "image_sha256": "4043a35f7a27a96fe579510c2a1585928963fbe810b57756915f72e318a3fe75",
+      "learn01_split": "test",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-894960230ceae09b",
+      "scenario_family": "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45",
+      "scenario_id": "CAP10B01C_F2_bay03_ground_truth_vacant",
+      "scene_group": "w5_no_static_actor",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-01c/F2_vacant_run_02/target_binding/round_03_v_high.json",
+      "start_node": "w5",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10b02-s4-session",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-02/session_s4/target_binding/round_00_v_high_overlay_25375794.png",
+      "image_sha256": "e6c95cdcfa5cded8419f57dcdc165d2d1ed5547f9b2a34e08dc150e106c4d493",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-cd8f7634dbd532d7",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-02/session_s4/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap10b02-s4-session",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-10b-02/session_s4/target_binding/round_01_v_high_oblique_overlay_25375819.png",
+      "image_sha256": "44817ea32bfd31849534741ded112511dafda8d33b3db2a4cae71e48eea1c288",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-7acef5dc5adff989",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-10b-02/session_s4/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793926907",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-02/S4_w7_feasibility/target_binding/round_00_v_high_overlay_29194668.png",
+      "image_sha256": "9a470ca5560571a0dc652ec18b0947494c0556d8d37022549896490c07b78f93",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-f5cd3150a9321f1f",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-02/S4_w7_feasibility/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793926907",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-02/S4_w7_feasibility/target_binding/round_01_v_high_oblique_overlay_29194693.png",
+      "image_sha256": "7b1ac24f3beb1846cfebc7c6158a38a28c132ba1311ab64fa402974590e87081",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-8804cbba15a8a3ae",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-02/S4_w7_feasibility/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793947577",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution/target_binding/round_00_v_high_overlay_31579235.png",
+      "image_sha256": "9fb22d7cbe4f6f4681145da89234e2e3e4011ba5420cca07547fa4f9aed3a929",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-78f43cbff530fecd",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793947577",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution/target_binding/round_01_v_high_oblique_overlay_31579260.png",
+      "image_sha256": "fd890647723f1a4a553f101e295be8905bfcf46a10d81d9f88977778161940fa",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-355d3fec56a75ec4",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793947737",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r2/target_binding/round_00_v_high_overlay_31583773.png",
+      "image_sha256": "af7c009c081b138829a6103293a836fe713eddb428d2db97b0ae8d65be8eb2d5",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-f4f4634fd3aab182",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r2/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793947737",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r2/target_binding/round_01_v_high_oblique_overlay_31583798.png",
+      "image_sha256": "7de70b877415ebe48ed4c215df21926295c9ef8105799bfa05bff46e7f074d7e",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-df9dc132ae8f9a43",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r2/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793947957",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r3/target_binding/round_00_v_high_overlay_31599040.png",
+      "image_sha256": "2c16fe44f624fce8d9e13f824cd5f69e6c758d4285c748093006d4512d6f9bbb",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-ee61977a301fbb60",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r3/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-02-S4_w7_short_aisle-1793947957",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r3/target_binding/round_01_v_high_oblique_overlay_31599065.png",
+      "image_sha256": "04ee86b31872425a192b736e3cc788995a9e61e4270eb8e83f1abc38e978aac0",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-420e72ed1ac54abb",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-03/S4_w7_endpoint_execution_r3/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-01-02-cap12_w7_yaw90-1793927445",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-02/S6_w7_yaw90_feasibility/target_binding/recovery_01_v_high_recovery_volume_29229940.png",
+      "image_sha256": "e6fdcbde043921905544f5efe646069e6bd3c5b07a7eddb9114594a96f025eb9",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-e234cc6e01a16a32",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-02/S6_w7_yaw90_feasibility/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-04b-S4_w7_short_aisle-1794195338",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-04b-real-01/S4_w7_short_aisle/run_01/target_binding/round_00_v_high_overlay_60556810.png",
+      "image_sha256": "a73c2f1bbb5c35744524d59870aafebf12e9d5e9203d5b94daaf1f680ad86967",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-7d09603be5204647",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-04b-real-01/S4_w7_short_aisle/run_01/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-01-04b-S4_w7_short_aisle-1794195338",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-01-04b-real-01/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique_overlay_60556835.png",
+      "image_sha256": "732c9d926ad7d5089b985aacb89e812343d007790eeac264b47d771f4f4a1e79",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-9590baf38040f8a4",
+      "scenario_family": "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "S4_w7_short_aisle",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-01-04b-real-01/S4_w7_short_aisle/run_01/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r1/target_binding/round_00_v_high_overlay_61748597.png",
+      "image_sha256": "86540538078f0a00933a385611d78d014b5f2551ac2a2470bac96e3c633586fa",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-477712ac52f66f0a",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r1/target_binding/round_01_v_high_oblique_overlay_61748622.png",
+      "image_sha256": "71c800d60e1f1950f11e9d98cf6f391e1df187291d9022f8964d71724b244d6a",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-8a7c097646d288d8",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r2/target_binding/round_00_v_high_overlay_61764885.png",
+      "image_sha256": "94c7195735ec784acd312b205ef29bd2c924d815459a97e13034ed0beed55437",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-8037f1dc4651f8fe",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r2/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r2/target_binding/round_01_v_high_oblique_overlay_61764910.png",
+      "image_sha256": "494e48e049e3443e16b841aafbd783061ee8d72c36334ea26860178383303e0a",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-b136c39db7b00164",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r2/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r3",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r3/target_binding/round_00_v_high_overlay_61794565.png",
+      "image_sha256": "c734023eb7ab4992fe27c54826f34a6cca916a372037d561112764b2ec43da45",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-5735ad906f177437",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r3/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r3",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r3/target_binding/round_01_v_high_oblique_overlay_61794590.png",
+      "image_sha256": "8deb9be2c8b8acb532dd09add7f7e55a2c479aef0dab388d46641e4ce8f82739",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-5802e3c3910d5193",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r3/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r4",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r4/target_binding/round_00_v_high_overlay_61833340.png",
+      "image_sha256": "60dc20c05d92d68bfa4a92319d26886bad810f44fcc3029351e3264114a17044",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-0a62f72b7bdcb7dd",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r4/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-01-S4-w7-recovery-r4",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r4/target_binding/round_01_v_high_oblique_overlay_61833365.png",
+      "image_sha256": "a8052c38351a392cdb65a7c2e21f2059dd270664330f619c8950e94046d813b0",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-9e6794c326fe7c9b",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S4_w7_recovery_r4/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-02-01-S6-w7-yaw90-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-01/S6_w7_yaw90_r1/target_binding/recovery_01_v_high_recovery_volume_61308503.png",
+      "image_sha256": "3a1e114eb2117183bf823263d31b66d8a8a71d0324ae5df0f2208da26d24ff5f",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-351072c16a3efbc9",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-01/S6_w7_yaw90_r1/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-02-S4-w7-refinement-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-02/S4_w7_refinement_r1/target_binding/round_00_v_high_overlay_62631630.png",
+      "image_sha256": "2e099cefd459c6f7609aacc1e79878f403e2bbd169b05d541a07ded05f493fac",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-ddbe9b9e2a4e0119",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-02/S4_w7_refinement_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-02-S4-w7-refinement-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-02/S4_w7_refinement_r1/target_binding/round_01_v_high_oblique_overlay_62631655.png",
+      "image_sha256": "43f081934accab9c66560d2dec575e3118c4afbe73f6fbf24d2f69d562f711ff",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-2c0b31616e017667",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-02/S4_w7_refinement_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-03-S4-w7-unforced-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-03/S4_w7_unforced_r1/target_binding/round_00_v_high_overlay_63480405.png",
+      "image_sha256": "3a148f268d49a26129e17ee65d3b3a70e482f248628ebbe7d5772e3824cfb25d",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-c57fef1fc1888820",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-03/S4_w7_unforced_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-02-03-S4-w7-unforced-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-02-03/S4_w7_unforced_r1/target_binding/round_01_v_high_oblique_overlay_63480430.png",
+      "image_sha256": "6a72496b56755c41eb794b6eaf8978bf3ddc0851b122a78a149a61b4a640de43",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-8511d0f07d453f40",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-02-03/S4_w7_unforced_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-candidate-C-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_candidate_C_r1/target_binding/round_00_v_high_overlay_75601323.png",
+      "image_sha256": "f34b9789084d371e9ec93d75cd54498c0835dfbb04ee3e047f36d97355798f00",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-b083ba5173f5da1e",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_candidate_C_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-candidate-C-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_candidate_C_r1/target_binding/round_01_v_high_oblique_overlay_75601348.png",
+      "image_sha256": "44a05f445db1db2b657f6194e6eb19ef847f260d50df03f9615538f2f7aeb3fd",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-95268327cdf2841f",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_candidate_C_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-lateral-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r1/target_binding/round_00_v_high_overlay_63773636.png",
+      "image_sha256": "4e10ab23b2d1218285314d5eb07e9b64825aa24c9924c115087f32c939743bfe",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-9858dcbed013e523",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-lateral-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r1/target_binding/round_01_v_high_oblique_overlay_63773661.png",
+      "image_sha256": "d6ecb06371425cc2377e52ce74af87b6fad39a0cbe4608defdbca01030f01681",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-00826b0b055ce72a",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-lateral-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r2/target_binding/round_00_v_high_overlay_65771156.png",
+      "image_sha256": "f0acf121841ae80660a1c7b908cbe73044cbc13ee2f534afe8dff6d91b098f45",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-dc7a430a998d8e86",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r2/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-lateral-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r2/target_binding/round_01_v_high_oblique_overlay_65771181.png",
+      "image_sha256": "d333b67fd19b735ce708a0c160724f3fb3fb569fdd86bd40cf67ee795b4c1bce",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-6c31cd03603c6c13",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r2/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-lateral-r3",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r3/target_binding/round_00_v_high_overlay_69845097.png",
+      "image_sha256": "585326f5386d26c868109e7646978a7707f622992bfcba22ab09e81d395703cf",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-6599dfe2d71b7587",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r3/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-01-start01-lateral-r3",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r3/target_binding/round_01_v_high_oblique_overlay_69845122.png",
+      "image_sha256": "8bc9f94d7fba4cec8cdc08df8d0fe782935ae9f8d9780fba216f6e39a43bec81",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-e7484464e7ff53b1",
+      "scenario_family": "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start01_lateral",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-01/start01_lateral_r3/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-02-02-w7-full-parking-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-02-02/w7_full_parking_r1/target_binding/round_00_v_high_overlay_84150786.png",
+      "image_sha256": "89032d75c3dd4cd33a39f657a544876a27bba20c0a745372ac10e3935f5644dc",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-e131071a69b53e7d",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-02-02/w7_full_parking_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-02-02-w7-full-parking-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-02-02/w7_full_parking_r1/target_binding/round_01_v_high_oblique_overlay_84150811.png",
+      "image_sha256": "a9498e732dfd65f9dd173c68eaa1a64f88da996b693f0cc41c34fb78d62fb479",
+      "learn01_split": "train",
+      "role": "train",
+      "sample_id": "learn01-1220eec1ec250f58",
+      "scenario_family": "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_02_01_recovery_s4",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-02-02/w7_full_parking_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-03-02-ms-long-040-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-03-02/ms-long-040-r1/target_binding/round_00_v_high_overlay_85015169.png",
+      "image_sha256": "85d1a1f9864cc61accec653d2e4ef68ec4ab6cd1e146335d4fc26ff5ef5e7a8f",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-69ddacf7f03059af",
+      "scenario_family": "cap12_03_01_start02_longitudinal|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start02_longitudinal",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-03-02/ms-long-040-r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-03-02-ms-long-040-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-03-02/ms-long-040-r1/target_binding/round_01_v_high_oblique_overlay_85015194.png",
+      "image_sha256": "3315daae86f801bb74457727a3942d3edbfbd855fb25e922566091505b5f5ff6",
+      "learn01_split": "test",
+      "role": "same_scene_test",
+      "sample_id": "learn01-21a81e6f7e6caf4e",
+      "scenario_family": "cap12_03_01_start02_longitudinal|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_03_01_start02_longitudinal",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-03-02/ms-long-040-r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-03-03-run-01-mh-w7-090",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-03/mh_w7_090_run_01/target_binding/recovery_01_v_high_recovery_volume_85713720.png",
+      "image_sha256": "1dd26fb9aeefec18770b1bc62f4f4c6b2d1b491a820d9cdfacc44d36f5858f00",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-03285af05ecb16b3",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-03/mh_w7_090_run_01/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-04-02-02-mh-w7-090-recovery-observation-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-04-02-02/mh_w7_090_recovery_observation_r1/target_binding/recovery_01_v_high_recovery_volume_92334342.png",
+      "image_sha256": "d646347e718dcb2eae901180600270e4d26ecf31b0e71edd1b8e6c4842b90613",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-97d4af21c78dbe76",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-04-02-02/mh_w7_090_recovery_observation_r1/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-04-02-02-mh-w7-090-recovery-observation-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-04-02-02/mh_w7_090_recovery_observation_r2/target_binding/recovery_01_v_high_recovery_volume_92461773.png",
+      "image_sha256": "3655d85bea7cf253824e42b6ff461fa04ebc01bff2f1ef5945580a00599d8a5d",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-38b2f835f7489a2c",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-04-02-02/mh_w7_090_recovery_observation_r2/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-04-02-03-mh-w7-090-full-parking-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-04-02-03/mh_w7_090_full_parking_r1/target_binding/recovery_01_v_high_recovery_volume_93684969.png",
+      "image_sha256": "eeb5e7eafd71e4a1ae0e6e00c219538a96911592fe6ee3ce64dfcd36d76a8a36",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-f3c666e90f51063a",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-04-02-03/mh_w7_090_full_parking_r1/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "UNKNOWN",
+          "label": null,
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-05-01-start03-heading-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-01/start03_heading_r1/target_binding/round_00_v_high_overlay_94617382.png",
+      "image_sha256": "6240366d23ec1601a3c378a456122482fd8ac899b974e26467c96f48e57a97b3",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-936a39d48d2ca427",
+      "scenario_family": "cap12_03_01_start03_heading|start=w7|target=bay03|obstacle=bay11|yaw=-75",
+      "scenario_id": "cap12_03_01_start03_heading",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-01/start03_heading_r1/target_binding/round_00_v_high.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "B",
+          "role": "REQUESTED_TARGET"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "OCCUPIED",
+          "label": "A",
+          "role": "ADJACENT_CANDIDATE"
+        }
+      ],
+      "episode_id": "cap12-03-05-01-start03-heading-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-01/start03_heading_r1/target_binding/round_01_v_high_oblique_overlay_94617407.png",
+      "image_sha256": "aefc76988a7ca9e58f3c87d0aca5383021aa9629129e45788f59f735edb2a8c3",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-0e82ebf37aa5c74b",
+      "scenario_family": "cap12_03_01_start03_heading|start=w7|target=bay03|obstacle=bay11|yaw=-75",
+      "scenario_id": "cap12_03_01_start03_heading",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 占用\nB: 空闲\nSelected: B",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-01/start03_heading_r1/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-02-c2-yaw90-repro-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-02/yaw90_repro_r1/target_binding/recovery_01_v_high_recovery_volume_95141368.png",
+      "image_sha256": "396d344220bc99345d72e22bf6dd413e468f6b7b9247e59fdd78f14ce9f0b020",
+      "learn01_split": "validation",
+      "role": "validation",
+      "sample_id": "learn01-937d48c3e9ddbf98",
+      "scenario_family": "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90",
+      "scenario_id": "cap12_w7_yaw90",
+      "scene_group": "w7_bay11_charger_static",
+      "sft_format": "single_bay_lines_v1",
+      "sft_target": "A: 空闲\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-02/yaw90_repro_r1/target_binding/recovery_01_v_high_recovery.json",
+      "start_node": "w7",
+      "target_bay_id": "bay03",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "OCCUPIED",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-03a-gate-a-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/target_binding/round_01_v_high_oblique_overlay_100773185.png",
+      "image_sha256": "daf0bc3f7b953b8c4a7023183066a48a7fda3b293658924332a9500c08dfff24",
+      "learn01_split": "validation",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-e981b92317cc175d",
+      "scenario_family": "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90",
+      "scenario_id": "cap12_03_05_03a_gate_a",
+      "scene_group": "w6_bay03_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 占用\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w6",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "OCCUPIED",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-03a-gate-a-r1",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/target_binding/round_03_v_left_overlay_100773235.png",
+      "image_sha256": "4c5bfd312c1f9f267567827e28d1bf2297080ba6d6ffbde0fcb22c62fd8862dd",
+      "learn01_split": "validation",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-c5cb63a7e7bf78fe",
+      "scenario_family": "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90",
+      "scenario_id": "cap12_03_05_03a_gate_a",
+      "scene_group": "w6_bay03_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 占用\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-01/target_binding/round_03_v_left.json",
+      "start_node": "w6",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "OCCUPIED",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-03a-gate-a-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/target_binding/round_01_v_high_oblique_overlay_102331594.png",
+      "image_sha256": "4b109e2fc860050a438e5e10b0e856fdf7f4c864a92195784a089aed18a7b2e4",
+      "learn01_split": "validation",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-0cb390a4bb399eec",
+      "scenario_family": "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90",
+      "scenario_id": "cap12_03_05_03a_gate_a",
+      "scene_group": "w6_bay03_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 占用\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w6",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "OCCUPIED",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-03a-gate-a-r2",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/target_binding/round_03_v_left_overlay_102331644.png",
+      "image_sha256": "b8124f3460617a2fceb68c3a480afe9dc0c0934047cc7e8853780d6515081222",
+      "learn01_split": "validation",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-3286c08f98abbed1",
+      "scenario_family": "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90",
+      "scenario_id": "cap12_03_05_03a_gate_a",
+      "scene_group": "w6_bay03_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 占用\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-02/target_binding/round_03_v_left.json",
+      "start_node": "w6",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "OCCUPIED",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/target_binding/round_01_v_high_oblique_overlay_103896175.png",
+      "image_sha256": "c701ddadbbbc34915f2884cb09de84da8b6131bfdc9afdb0c70f552cea5f886a",
+      "learn01_split": "validation",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-b0e2bf8e8ea48a15",
+      "scenario_family": "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90",
+      "scenario_id": "cap12_03_05_03a_gate_a",
+      "scene_group": "w6_bay03_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 占用\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/target_binding/round_01_v_high_oblique.json",
+      "start_node": "w6",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    },
+    {
+      "candidate_labels": [
+        {
+          "bay_id": "bay03",
+          "gt_occupancy": "OCCUPIED",
+          "label": "B",
+          "role": "ADJACENT_CANDIDATE"
+        },
+        {
+          "bay_id": "bay11",
+          "gt_occupancy": "VACANT",
+          "label": "A",
+          "role": "REQUESTED_TARGET"
+        }
+      ],
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "gt_label_confidence": "HIGH",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "image_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/target_binding/round_03_v_left_overlay_103896225.png",
+      "image_sha256": "a646f3f9252f0a03c0d424ced85900eff066b767d5ef4958f985540decbd4d04",
+      "learn01_split": "validation",
+      "role": "cross_scene_test",
+      "sample_id": "learn01-e035d1519859dc91",
+      "scenario_family": "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90",
+      "scenario_id": "cap12_03_05_03a_gate_a",
+      "scene_group": "w6_bay03_charger_static",
+      "sft_format": "binding_candidate_lines_v1",
+      "sft_target": "A: 空闲\nB: 占用\nSelected: A",
+      "source_record_path": "docs/evidence/vln-avp-cap-12-03-05-03a-gate-a-real-03/target_binding/round_03_v_left.json",
+      "start_node": "w6",
+      "target_bay_id": "bay11",
+      "target_occupancy": "VACANT"
+    }
+  ],
+  "schema": "vln.learn02.occupancy_sft_r1.manifest.v1",
+  "training_label_distribution": {
+    "candidate_gt_occupancy": {
+      "OCCUPIED": 24,
+      "UNKNOWN": 24,
+      "VACANT": 48
+    },
+    "target_gt_occupancy": {
+      "VACANT": 48
+    }
+  }
+}

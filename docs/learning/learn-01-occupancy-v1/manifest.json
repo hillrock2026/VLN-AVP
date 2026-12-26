@@ -1,0 +1,10 @@
+{
+  "episodes_extracted": 78,
+  "episodes_scanned": 83,
+  "evidence_root": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence",
+  "generated_utc": "2026-11-13T11:12:02.535338+00:00",
+  "samples_total": 398,
+  "schema_version": "vln.learn.adjacent_parking_occupancy.sample.v1",
+  "split_groups": 24,
+  "tool_version": "learn01-occupancy-builder-v1"
+}

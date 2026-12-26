@@ -1,0 +1,506 @@
+# CAP-SIM-LOOP-14 — Experience-Augmented VLN-AVP
+## 记忆增强与经验复用系统技术路线 v0.1
+
+**项目定位：** 面向开放场景自主代客泊车的长期经验积累、经验检索、技能复用与持续学习系统。
+
+**核心目标：** 让 VLN-AVP Agent 能够从历史成功和失败任务中积累经验，在新场景中检索、判断、复用和验证经验，并将新的执行结果持续反馈到经验库，逐步提高陌生场景下的规划效率、执行成功率和恢复能力。
+
+---
+
+## 一、总体设计目标
+
+当前 VLN-AVP 已经具备自然语言任务理解、场景感知、车位与路线规划、SkillGraph、车辆执行、失败分类及轨迹积累等基础能力。
+
+下一阶段不应只是继续增加技能，也不应只是保存 CARLA 实验日志。
+
+需要建立一个完整的经验闭环：
+
+**任务执行 → 轨迹记录 → 经验提取 → 经验评估 → 记忆存储 → 新任务检索 → 经验辅助规划 → 技能执行 → 反馈更新。**
+
+系统需要具备六项核心能力：
+
+1. Episodic Memory：保存完整成功与失败任务经历。
+2. Semantic Memory：从经历中提取场景规律和失败原因。
+3. Procedural Memory：保存经过验证、可复用的技能与策略。
+4. Memory Retrieval：根据当前任务和场景检索相关经验。
+5. Memory Lifecycle：经验质量评估、去重、冲突处理、版本管理和淘汰。
+6. Experience-Driven Learning：利用新任务的实际执行反馈更新经验和技能。
+
+最终目标不是让 Agent 记住更多内容，而是让 Agent 在相似或变化的场景中做出更好的决策。
+
+## 二、系统总体架构
+
+采用现有 VLN-AVP Orchestrator 为核心，不建设与现有系统平行的 Agent Harness。
+
+逻辑架构：
+
+```text
+                 User Natural Language Task
+                            |
+                            v
+                   Taichu Task Understanding
+                            |
+                            v
+                  Current Scene Grounding
+                            |
+                            v
+                  Experience Memory System
+                  /          |            \
+                 /           |             \
+        Episodic Memory  Semantic Memory  Procedural Memory
+                 \           |             /
+                  \          |            /
+                   Memory Retrieval
+                            |
+                            v
+                   Experience Evaluation
+                            |
+                            v
+                 Existing VLN-AVP Planner
+                            |
+                            v
+                       SkillGraph
+                            |
+                            v
+                 Kernel Authorized Execution
+                            |
+                            v
+                    CARLA Feedback
+                            |
+                            v
+                  Task Outcome Evaluation
+                            |
+                            v
+                  Experience Consolidation
+                            |
+                            +------> Memory Update
+```
+
+### 架构职责
+
+**Taichu**
+
+- 理解自然语言任务。
+- 识别当前任务的语义约束。
+- 理解检索到的经验及其适用条件。
+- 为当前规划提供策略建议。
+- 不拥有车辆执行授权，不得创建 Kernel Session、Permit 或 HMAC。
+
+**Memory System**
+
+- 保存成功和失败经验。
+- 检索相似场景及历史策略。
+- 评估经验的适用性、可信度和有效性。
+- 向规划器提供经验建议。
+- 维护经验生命周期。
+
+**VLN-AVP Skill Framework**
+
+- 生成当前场景的候选车位、路线和 SkillGraph。
+- 验证经验建议是否满足当前场景约束。
+- 执行经过授权的技能。
+- 根据反馈触发 Reobserve、Replan、Recovery 或其他合理 Stage。
+
+**Agent-Kernel**
+
+- 继续保持唯一执行授权权威。
+- Memory 不得直接调用生产车辆运动接口。
+- 历史经验不得产生 Session、Permit 或执行授权。
+
+**ParkingCompletionGate**
+
+- 继续保持唯一泊车完成判定权威。
+- Memory 不得根据历史成功经验推断当前任务完成。
+
+## 三、四类核心记忆
+
+### 3.1 Episodic Memory：任务经历记忆
+
+保存完整任务执行经历，而不只是最终成功或失败标签。
+
+建议记录：
+
+- episode_id、task_id、scene_id。
+- 用户自然语言任务和结构化约束。
+- Ego 初始位置、姿态及车辆状态。
+- 场景观测、障碍物、候选车位及几何信息。
+- Occupancy、Feasibility 和 Evidence 状态。
+- SkillGraph、Stage 执行顺序及参数。
+- 每次动作的命令、反馈和实际结果。
+- 每个 Stage 的状态转换。
+- 最终结果、SAFE_STOP、失败阶段及根因置信度。
+- 原始证据、工件位置、软件和技能版本。
+
+成功与失败轨迹均必须保留。
+
+Episodic Memory 是事实来源，不能因为后续经验总结而覆盖原始记录。
+
+### 3.2 Semantic Memory：场景和因果知识
+
+从多个 Episode 中提炼可复用的知识。
+
+例如：
+
+- 某类停车位几何结构对转向空间的要求。
+- 某类障碍物布局容易导致 Restaging 失败。
+- 某种初始姿态需要先执行 Alignment。
+- 某种失败实际上源于证据过期，而不是车位不可行。
+- 某类策略在不同场景中的成功和失败分布。
+
+每条知识必须包含：
+
+- Knowledge ID。
+- 适用场景和前置条件。
+- 证据来源 Episode。
+- 支持与反对证据。
+- 根因置信度。
+- 验证场景数量。
+- 最近验证时间。
+- 知识版本及状态。
+
+必须区分：
+
+- 已验证事实。
+- 多次观察到的规律。
+- 尚待验证的假设。
+- 已被证据推翻的知识。
+
+一次失败不能直接形成普遍性规则。
+
+### 3.3 Procedural Memory：技能和策略记忆
+
+保存可复用的执行经验。
+
+每条 Procedural Memory 应关联现有 Skill Framework，而不是创建第二套技能执行系统。
+
+内容包括：
+
+- Skill ID 和版本。
+- 技能前置条件。
+- 适用场景范围。
+- 输入和输出契约。
+- 关键参数及允许范围。
+- 成功条件。
+- 失败条件。
+- 安全约束。
+- 适用的 Recovery 策略。
+- 历史验证结果。
+
+例如：
+
+一个 Reverse Restaging 策略必须有真实的 Reverse Calibration、当前场景几何可行性、车辆运动约束和有效反馈支持。
+
+REVERSE_QUALIFIED 只能作为校准能力证据，不能自动代表当前 Restaging 或 Entry 可执行。
+
+### 3.4 Task Context Memory：任务上下文记忆
+
+与当前 TaskRunState 集成。
+
+保存：
+
+- 当前 task_id 和用户目标。
+- 用户明确约束。
+- 当前任务状态。
+- 已完成 Stage。
+- 当前候选车位和规划版本。
+- 历史动作及反馈。
+- 已发生的失败和恢复过程。
+- 剩余任务预算。
+- 下一步待执行工作。
+- 当前任务关联的 Episode 和 Memory ID。
+
+支持：
+
+- 同进程继续执行。
+- 中断后的跨进程恢复。
+- 任务状态持久化。
+- 从有效的任务检查点恢复。
+
+恢复时必须重新验证实时环境、证据有效性及执行授权，不能直接复用旧的车辆动作或过期环境状态。
+
+## 四、统一经验数据模型
+
+建议建立统一的 Experience Record。
+
+核心结构：
+
+```json
+{
+  "episode_id": "unique_id",
+  "task_id": "task_id",
+  "scene": {
+    "scene_id": "scene_id",
+    "geometry": {},
+    "occupancy": {},
+    "evidence_refs": []
+  },
+  "task": {
+    "user_goal": {},
+    "constraints": {}
+  },
+  "execution": {
+    "skill_graph_id": "graph_id",
+    "stages": [],
+    "motions": [],
+    "feedback": []
+  },
+  "outcome": {
+    "status": "SUCCESS_OR_FAILURE_OR_INCOMPLETE",
+    "failed_stage": null,
+    "root_cause": "UNKNOWN",
+    "root_cause_confidence": 0.0
+  },
+  "experience": {
+    "semantic_memory_refs": [],
+    "procedural_memory_refs": [],
+    "verification_status": "UNVERIFIED"
+  },
+  "provenance": {
+    "software_version": {},
+    "skill_version": {},
+    "evidence_refs": []
+  }
+}
+```
+
+以上为逻辑模型，实际字段应与现有数据结构兼容，避免重复保存已有数据。
+
+数据原则：
+
+1. 原始执行证据不可被经验摘要替代。
+2. 每条经验必须可追溯到原始 Episode。
+3. 成功和失败记录采用统一的数据结构。
+4. 根因未知时必须明确标记 UNKNOWN。
+5. 经验摘要不能伪装成实际传感器证据。
+6. 历史规划和当前规划必须区分版本。
+
+## 五、记忆检索机制
+
+采用多阶段检索，而不是只依赖向量相似度。
+
+### 第一阶段：场景特征检索
+
+根据当前场景构建检索特征：
+
+- 车位尺寸、形状及方向。
+- Ego 相对车位的位置和姿态。
+- 障碍物分布及空间约束。
+- 可用转向空间。
+- 入口和通道几何。
+- 当前 Occupancy 和 Evidence 状态。
+- 用户指定的车位方向和其他任务约束。
+
+### 第二阶段：经验召回
+
+分别检索：
+
+- 相似成功 Episode。
+- 相似失败 Episode。
+- 已验证 Semantic Knowledge。
+- 可复用 Procedural Skill。
+- 相似任务的 Recovery 经验。
+
+### 第三阶段：经验适用性评估
+
+建议综合考虑：
+
+- 场景几何相似度。
+- 目标约束匹配程度。
+- 车辆状态匹配程度。
+- 技能前置条件满足情况。
+- 历史经验验证质量。
+- 证据来源和新鲜度。
+- 历史成功与失败情况。
+
+向量相似度只用于召回，不得单独决定经验可执行性。
+
+### 第四阶段：向规划器提供经验
+
+Memory 输出的是候选经验和适用条件，不是执行命令。
+
+现有规划器必须重新检查：
+
+- 当前车位是否真实可用。
+- 当前路线是否可行。
+- 当前扫掠空间是否安全。
+- 当前车辆状态是否满足技能前置条件。
+- 当前证据是否足够且有效。
+
+当前场景的真实观测始终优先于历史经验。
+
+## 六、经验淘汰和生命周期管理
+
+经验管理不能仅依靠时间衰减。
+
+建议采用以下状态：
+
+- NEW：新记录，尚未验证。
+- VERIFIED：已有充分证据支持。
+- REUSABLE：满足复用要求。
+- DEGRADED：有效性或适用范围下降。
+- CONFLICTED：与其他证据存在冲突。
+- DEPRECATED：已被更新知识替代。
+- INVALIDATED：已被新证据明确推翻。
+
+生命周期规则：
+
+1. 新经验默认 NEW。
+2. 经过独立场景验证后才可提升状态。
+3. 成功经验需要检查适用范围，不能无限泛化。
+4. 失败经验需要根因证据，不能把未知原因当成已知规律。
+5. 矛盾经验进入 CONFLICTED，不允许静默覆盖。
+6. 被新证据推翻的经验进入 INVALIDATED。
+7. 原始 Episode 保留，语义知识和技能策略允许版本化。
+8. 对低价值、重复经验进行归档或压缩，而不是随意删除原始证据。
+
+## 七、与 Agentic RL 的结合路线
+
+第一阶段不直接引入复杂 RL 训练，而是先建立可靠的经验闭环。
+
+后续分为三个层次：
+
+**阶段 A：Memory-Augmented Planning**
+
+利用成功和失败经验辅助规划，减少重复搜索和重复失败。
+
+**阶段 B：Experience-Guided Skill Selection**
+
+利用历史经验评估不同技能和策略在当前场景中的适用性。
+
+**阶段 C：Experience-Driven Policy Learning**
+
+基于真实执行结果，逐步研究价值估计、优先经验采样、策略更新和离线强化学习。
+
+必须保证训练数据来源真实，训练结果经过独立验证后才能进入技能或策略生产版本。
+
+不允许将未经验证的模型输出直接转化为车辆执行策略。
+
+## 八、工程开发阶段
+
+### WP1 — Unified Experience Record
+
+目标：建立完整、可靠、可追溯的任务经验记录。
+
+工作：
+
+- 复用现有 TaskRunState 和轨迹数据。
+- 统一成功、失败及未完成任务的数据模型。
+- 关联 Scene、SkillGraph、Motion、Feedback 和 Evidence。
+- 建立 Episode 持久化和查询能力。
+- 明确根因 UNKNOWN 与已验证根因的区别。
+
+验收：能够从一次真实任务记录中完整恢复任务经历，并追溯原始证据。
+
+### WP2 — Memory Retrieval & Reuse
+
+目标：让新任务能够使用历史经验。
+
+工作：
+
+- 建立场景特征提取。
+- 建立成功和失败经验检索。
+- 建立经验适用性评估。
+- 向现有规划器提供候选策略。
+- 记录经验是否被规划器采用及其原因。
+
+验收：在相同或相似场景中，系统能够检索历史经验并产生可追溯的规划变化。
+
+### WP3 — Failure Memory & Recovery
+
+目标：让 Agent 从失败中改善下一步决策。
+
+工作：
+
+- 记录失败阶段、反馈和根因。
+- 识别重复失败模式。
+- 将失败经验关联到 Reobserve、Replan、Alternative Candidate 和 Recovery。
+- 对未知根因保持谨慎。
+- 防止重复执行已经证实无效的策略。
+
+验收：历史失败经验能够影响下一次任务的恢复决策，同时不误判当前场景。
+
+### WP4 — Procedural Memory & Skill Reuse
+
+目标：把经过验证的经验转化为可复用技能。
+
+工作：
+
+- 将经验与现有 Skill ID、SkillGraph 关联。
+- 建立技能适用条件和验证记录。
+- 维护技能版本。
+- 建立跨场景技能验证机制。
+- 将新执行反馈回写经验系统。
+
+验收：技能可以在不同场景中根据适用条件被检索、验证和复用，而不是依赖固定车位脚本。
+
+### WP5 — Memory Lifecycle & Continuous Learning
+
+目标：使经验系统能够长期运行。
+
+工作：
+
+- 经验质量评估。
+- 去重和冲突检测。
+- 经验版本管理。
+- 记忆淘汰和归档。
+- 跨场景经验泛化评估。
+- 离线学习和策略更新接口。
+
+验收：经验库可以持续增长，同时控制低质量经验、过时经验和错误知识的影响。
+
+### WP6 — Open-Scene Evaluation
+
+目标：验证记忆系统是否真正改善 VLN-AVP。
+
+设置两组对照：
+
+- Baseline：不启用经验检索。
+- Memory-Augmented：启用经验检索和复用。
+
+在未见过的 CARLA 场景中进行对照实验。
+
+评估指标：
+
+- 首次规划成功率。
+- 泊车任务完成率。
+- 重复失败率。
+- 平均规划时间。
+- 平均候选搜索数量。
+- Recovery 成功率。
+- 每次任务的运动距离。
+- 不必要的重复动作。
+- 安全停止和错误恢复情况。
+- 跨场景泛化能力。
+
+最终判断标准是：记忆系统是否帮助 Agent 更快、更可靠地完成陌生场景中的真实自主泊车任务。
+
+## 九、安全和系统边界
+
+以下原则必须始终成立：
+
+1. Memory 不拥有车辆执行权限。
+2. 历史成功不代表当前场景可行。
+3. 历史车位状态不能替代实时 Occupancy。
+4. 历史传感器证据不能替代当前有效证据。
+5. UNKNOWN 不得被转换为 CLEAR、VACANT 或 FEASIBLE。
+6. 未验证经验不得直接变成生产技能。
+7. 经验检索不能绕过现有 Skill Requirements 和 Contracts。
+8. 所有实际车辆运动继续通过 Agent-Kernel 授权。
+9. HARD_STOP 不允许被记忆系统或经验推荐绕过。
+10. 只有 ParkingCompletionGate 可以确认泊车完成。
+
+## 十、最终技术目标
+
+最终形成一个具备长期经验能力的 VLN-AVP Agent：
+
+- 能理解用户自然语言泊车任务。
+- 能感知和理解陌生停车场。
+- 能发现和评估新的候选车位。
+- 能检索相似场景中的成功和失败经验。
+- 能根据经验改善规划和技能选择。
+- 能在执行失败后利用经验进行恢复。
+- 能保存新的执行轨迹和反馈。
+- 能将经过验证的经验转化为可复用技能。
+- 能在新场景中持续评估和改善自身能力。
+
+**核心原则：让每一次真实泊车都成为下一次泊车的经验来源，让经验最终转化为开放场景下更强的自主决策和执行能力。**

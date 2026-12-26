@@ -1,0 +1,158 @@
+M1-05C3B-03-RISK-AUDIT 报告
+
+最终裁决
+
+READY_FOR_OWNER_DECISION
+
+审计材料已足以交由负责人决策：原定命令与候选清单可完整重建并与 02A/02B 一致；dry-run 的网络/磁盘行为可基于实际 pip 26.2.1 与已知索引特性说明；磁盘风险已区分事实/估算/未知；下载源约束与停止条件明确。本裁决不代表 dry-run 已获准，也不代表磁盘空间已证明足够。
+
+注：工作区中未找到独立的 M1-05C3B-03 命令记录文件（见 §2）。命令内容可从 02A/02B 报告完整取得，故判为非阻断，但列为需负责人确认的决策项。
+
+---
+
+原定命令与版本清单核对
+
+检索结果：docs/ 中无 M1-05C3B-03 记录文件；工作区内亦未 grep 到该命令或 20261013T203500 报告路径（仅 02A/02B 提案）。原定 03 命令的独立记录缺失——不猜测补齐，以下命令取自 02A 报告（第 121–128 行）与 02B 审批包，与任务给出的候选清单逐项一致。
+
+原定命令（引用文本，未执行）
+PYTHONNOUSERSITE=1 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python -s -m pip install \
+  --dry-run --ignore-installed --no-cache-dir \
+  --index-url https://pypi.org/simple \
+  --extra-index-url https://download.pytorch.org/whl/cu129 \
+  --report /tmp/vln-zdtaichu-resolve-report-.json \
+  "transformers==5.3.0" "torch==2.10.0+cu129" "torchvision==0.25.0+cu129" \
+  "tokenizers==0.22.2" "huggingface_hub==1.9.2" "safetensors==0.8.0" \
+  "accelerate==1.15.0" "timm==1.0.30" "numpy==2.5.4" "Pillow==12.3.0" "requests==2.34.2"
+
+核对项  结果  证据
+
+目标解释器  /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python（存在）  本轮实测
+pip 版本  pip 26.2.1（该环境）  本轮实测
+工作目录  命令未指定（继承调用者 cwd；不影响解析结果，但影响相对路径）  未验证
+索引  主 https://pypi.org/simple + 额外 https://download.pytorch.org/whl/cu129  命令文本
+报告路径  任务给出 /tmp/vln-zdtaichu-resolve-report-20261013T203500.json → 不存在（无覆盖冲突）  本轮实测
+11 个候选版本  与 02A/02B 完全一致（未发现偏差）  02A 报告
+间接依赖解析方式  由 pip 依 transformers 5.3.0 等元数据窗口解析；具体清单以 --report 为准  02A/02B
+pip 环境配置  无 /etc  ~  site 级 pip.conf，无 PIP_/TMPDIR 环境变量 → 走默认（缓存在 ~/.cache/pip，临时目录 /tmp）  本轮实测
+无法确认项  ① 负责人批准的 03 命令原文与时间戳；② 是否改动过 02B 命令；③ 命令的调用 cwd  缺失
+
+---
+
+dry-run 的网络与磁盘行为分析
+
+依据：本机 pip 26.2.1 --help 文本（本轮实测）+ 已知索引特性 + GLM 评审。估算不当作实测。
+
+#  问题  结论  依据/限定
+
+1  --dry-run 是否完全不下载？  否。只表示“不安装”；解析仍需获取元数据，缺 PEP 658 时下载完整 wheel  pip help: "Don't actually install anything, just print what would be"
+2  --no-cache-dir 避免什么？  禁用缓存读与写（pip help: "Disable the cache"）；不避免网络下载，不避免临时文件  pip help；结论为通用行为
+3  --report 在 dry-run 是否写文件？已存在是否覆盖？  会写（help: 可与 --dry-run 组合）；目标已存在时静默覆盖（NOTE）  pip help；本轮 /tmp 无该文件
+4  何时下载完整 wheel / 何时只取小元数据？  有 PEP 658 .metadata → 仅取小元数据；无 PEP 658（download.pytorch.org）→ 下载完整 wheel  GLM 评审（pytorch.org 无 PEP 658）
+5  --ignore-installed 影响？  按“全新环境”解析 → 纳入 conda 已装的 setuptools 等；与实际安装保留基础包的情形不同  02A/02B 说明 + pip help
+6  哪些依赖可能引入大型 NVIDIA/CUDA 组件？  download.pytorch.org 的 +cu129 torch 为单体 wheel（~1.19 GiB，含 CUDA）；若回落到 PyPI 默认 torch 则会拉 nvidia--cu12 系列（同为 GB 级）  历史 HEAD 1,278,039,183 B（本轮复核）；GLM 评审
+7  重试/重定向？  pip 对部分错误默认重试，并跟随 HTTP 重定向（PyPI 文件跳转 files.pythonhosted.org）；可能放大流量与临时占用  pip 通用行为（具体重试次数未逐项验证）
+8  “解析成功”/“报告生成”/“安装成功”区分  三者不同：① 解析成功=退出码 0；② 报告生成=--report 文件存在；③ 安装成功=实际写入 site-packages。dry-run 最多到 ②，绝不等于 ③  pip help；五级验证口径
+
+---
+
+磁盘峰值占用：证据 / 估算 / 未知
+
+已确认事实（本轮实测）
+/ 与 /tmp 同一文件系统 /dev/sda3（ext4）：容量 92 GiB，已用 73 GiB，可用 14 GiB（85%）。
+/tmp 当前占用 约 696 KiB。
+/home 是独立文件系统 /dev/sda4（ext4），1.2 TiB 可用。
+pip 缓存（23 GiB）位于 /home/gaosong/.cache/pip（在 /dev/sda4，不在 /）：http-v2 18 G、http 5.1 G、wheels 41 M、selfcheck 56 K。
+关键含义：该 23 GiB 不占用 / 上的 14 GiB；且 --no-cache-dir 不会写入它。
+报告路径 /tmp/vln-zdtaichu-resolve-report-20261013T203500.json 不存在。
+
+有依据的估算
+单次下载下限 ≈ torch 1.19 GiB + torchvision 8.72 MiB + 其余小包（MB 级） ≈ ~1.2 GiB。
+因缺 PEP 658，torch/torchvision wheel 会被完整下载；临时文件默认落 /tmp（即 /）。
+若 pip 发生重试/多索引元数据抓取，峰值可上升。
+
+未知（不得臆断）
+峰值无法从当前证据确定：是否解压、是否重试、其它依赖实际大小、并发临时文件数均未测。
+因此不能用“14 GiB > 1.19 GiB”判定安全。
+
+会导致空间不足的停止条件
+/ 可用空间在执行中出现显著下降（建议设阈值，如低于 5 GiB）或接近耗尽。
+
+注：任务提到“pip 缓存约 23 GiB”易被误读为占用 /；实测确认它在 /home，不构成 / 的压力，但也不建议删除（本任务禁止清理）。
+
+环境异常记录（非本任务相关）
+/tmp/fuse 为损坏的目录项：ls -la /tmp 显示 d????????? … fuse，但 stat /tmp/fuse → ENOENT。这解释了 find: '/tmp/fuse': 没有那个文件或目录。未尝试修复/删除（越权）。
+
+---
+
+索引与下载源风险分析
+
+项  结论
+
+PyPI 索引 vs 文件域名  命令用 --index-url https://pypi.org/simple；实际包文件从 files.pythonhosted.org 下载（PyPI CDN 重定向）。白名单应为精确主机名 files.pythonhosted.org 与 download.pytorch.org，而非子串匹配
+PyTorch wheel 源  download.pytorch.org/whl/cu129
++cu129 后缀  必要：本地版本标签仅存在于 pytorch.org 索引；缺它可能回落 PyPI 默认 cu12 栈
+ABI 标签  需 cp313-cp313（非 free-threaded）；须排除 cp313t
+重定向链  --report 的 download_info.url 给出 pip 采用的文件 URL，但不一定能证明完整重定向链；无法据此完全验证最终下载域名 → 标 未验证
+--extra-index-url  会对每个包向两个索引取元数据，存在依赖混淆面；缓解：11 个精确 == 钉版 + +cu129 强制来源
+
+---
+
+建议的最小风险方案（仅方案，不执行）
+
+方案  降低什么风险  不能降低什么  改解析结果？  联网？  写盘？  适配 14 GiB 的 /？
+
+① 原命令 + --no-cache-dir  不污染 pip 缓存  仍在 /tmp(=/) 落 ~1.2 GiB 下载  否  是  是（/tmp）  一般（1.2 GiB 可用但峰值未知）
+② 临时目录指向 /home（TMPDIR=/home/gaosong/.cache/… 或专用目录）  将临时下载移出 /，规避 85% 使用率的 /  仍需联网；仍会写该目录  否  是  是（/home）  更适配（/home 1.2 TiB）
+③ 先做不触发大下载的只读预检（如读索引页、pip config debug、HEAD 元数据）  在解析前确认索引/URL/标签，避免盲目触发 1.2 GiB  不完成依赖解析  否  是（小请求）  否  适配
+④ 在空间充足的文件系统内解析（如 /home，并 --cache-dir 同置）  峰值空间风险最低  同 ①  否  是  是（/home）  适配
+⑤ 暂缓 dry-run  风险最低（零网络/零写入）  无法获得解析证据  —  否  否  适配
+
+建议：优先 ②/④（把临时与缓存移出 /），并在执行前插入 ③ 的只读预检。不得通过移除依赖、改索引、加未验证参数来制造“安全成功”。
+
+---
+
+明确的停止条件
+
+/（或所选临时文件系统）可用空间执行中降至安全阈值（建议 < 5 GiB）或耗尽。
+--report 目标文件已存在（避免静默覆盖）→ 改用新时间戳路径或停止。
+报告 JSON 出现白名单外主机（非 files.pythonhosted.org / download.pytorch.org）。
+torch/torchvision 解析结果不含 +cu129，或文件名含 cp313t。
+出现版本偏离（≠ 候选清单）、依赖冲突或索引回退异常。
+发生任何非预期写入（仓库、Agent-Kernel/、环境 site-packages）或非预期网络（未知主机）。
+网络异常/未知重定向导致来源无法确认。
+
+---
+
+若未来获准执行，执行者必须先核对的事项
+
+负责人书面批准的 03 命令原文（含报告路径与时间戳）——本任务未找到该记录。
+df -h 确认所选临时文件系统可用空间（不能用 1.19 GiB 推断安全）。
+确认报告目标路径不存在（防覆盖）。
+确认 TMPDIR（及可选 --cache-dir）指向空间充足的文件系统（如 /home）。
+确认索引主机与白名单；确认 --index-url/--extra-index-url 未被篡改。
+执行前的只读预检（索引页/pip config debug/HEAD 元数据），不触发大下载。
+执行中：完整保存 stdout/stderr/退出码；生成 --report JSON。
+执行后：逐条目核验 download_info.url 主机白名单、+cu129、cp313-cp313（非 cp313t），区分“解析成功/报告生成/安装成功”。
+全程保持 PYTHONNOUSERSITE=1、-s、绝对 Python 路径；仅执行一次，不自动重试/改源/换版本/继续安装。
+
+---
+
+证据来源（含未验证标记）
+
+结论  来源  类型
+
+03 记录文件不存在；命令取自 02A/02B  ls docs/、全仓 grep（本轮）  本轮实测
+pip 26.2.1；--dry-run/--report/--no-cache-dir/--extra-index-url 语义  目标环境 pip --help（本轮）  本轮实测
+/=/tmp=/dev/sda3，14 GiB 可用；/home=/dev/sda4，1.2 TiB  df -h、findmnt（本轮）  本轮实测
+pip 缓存 23 GiB 位于 /home（http-v2 18G/http 5.1G/wheels 41M）  du -sh（本轮）  本轮实测
+无 pip.conf、无 PIP_*/TMPDIR  pip config debug、env（本轮）  本轮实测
+/tmp/fuse 损坏目录项  ls -la /tmp、stat（本轮）  本轮实测
+报告路径不存在  ls（本轮）  本轮实测
+torch +cu129 wheel ≈1.19 GiB（1,278,039,183 B）  历史 HEAD（本轮复核尺寸字段）  本轮实测（只读 HEAD）
+download.pytorch.org 无 PEP 658 → 完整下载 wheel  GLM-5.3 评审 + 通用 pip 行为  未在本次独立复现
+重定向链/最终下载域名无法由 report 完全证明  分析  未验证（明确限制）
+pip 默认重试次数、峰值空间  通用行为/未测  未验证
+
+执行边界确认：本任务未执行 pip install/pip --dry-run/pip download/pip wheel；未安装/卸载/更新任何依赖；未下载任何 wheel 或模型权重；未加载模型或运行模型代码；未创建报告/输出文件；未清理/移动/覆盖 pip 缓存；未修改 Conda 环境、环境变量、项目源码/配置或 Git 状态；未执行任何 Git 写操作。仅执行只读命令（ls/du/df/findmnt/stat/env/grep/pip --help/pip config debug）。
+
+等待负责人决定；不自行执行 dry-run。

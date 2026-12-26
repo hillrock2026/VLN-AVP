@@ -1,0 +1,498 @@
+NAV-13A-PREP-READONLY 核查结果
+
+结论
+
+READY_WITH_GAPS
+
+核心执行链、真实模型、Host、历史 EXIT-AHEAD 证据均可复用，未发现模型缓存、依赖或 Host 缺失。  
+但当前不能称为“逐字原样复用”：
+
+当前 11C harness 已使用 NAV-12B 的 1104 字符新提示词；历史 EXIT-AHEAD 成功使用 934 字符旧提示词。
+新增 8 张图未接入现有 _SCENES，使用它们需要小型代码接线。
+历史两轮闭环第二轮仍使用同一张图，只增加第一轮反馈文本；不是“执行后新图像”的视觉闭环。
+模型服务监听 0.0.0.0:8100 且当前未启用鉴权，真实实验前需确认独占访问。
+
+如果 NAV-13A 定义为“同一 EXIT-AHEAD 图 + 当前提示词 + 两轮反馈闭环”，可在授权后执行；如果要求逐字复现历史提示词，或要求第二轮看到新图像/新场景，则需先做小型接线，不能直接开跑。
+
+---
+
+当前工作区基线
+
+项目  实测结果
+
+仓库路径 / Git 根  /home/gaosong/Agentic_Program/VLN-AVP
+分支  main
+HEAD  c25f28e077a4e7d522d64e9ca0fd6c44bda21063
+HEAD 提交时间  2026-10-16 20:55:17 +0800
+与历史报告基线  一致；NAV-11C/12A/12B/12C 报告均记录同一 HEAD
+git status 条目  122 条：6 个已跟踪修改 + 116 个未跟踪条目
+实际未跟踪文件  131 个（Git 把目录折叠为条目）：docs 94、tests 15、images 12、src 9、根目录 docx 1
+当前是否有提交/推送  无
+
+6 个已跟踪修改：
+
+pyproject.toml
+src/vln/observation.py（NAV-12C 新增 FeedbackEncodingError）
+src/vln/pipeline.py
+src/vln/vlm/__init__.py
+src/vln/vlm/server_client.py
+tests/vln/test_server_client.py
+
+其中除 observation.py 外，其余 5 个是 NAV-12 报告记录的既有未提交修改。NAV-12 新增源码和测试大多为未跟踪文件：
+
+未跟踪：src/vln/nav/、src/vln/nav_execution.py、src/vln/visual_loop.py、src/vln/vlm/nav_prompt.py、src/vln/vlm/image_path_client.py
+未跟踪测试：tests/integration/test_vln_nav_11c.py、test_visual_decision.py、test_nav_execution.py、test_visual_loop_inputs.py、test_nav_prompt.py 等
+images/ 下 12 张图全部未跟踪
+
+---
+
+NAV-12A/B/C 状态
+
+代码和测试均仍存在。以下为静态定位，本阶段未重新执行测试；报告中的通过数是历史报告陈述，不是本次实测。
+
+NAV-12A：目标身份验证与 Host 前阻断
+
+功能  源码位置
+
+整词匹配、ASCII 左右边界  src/vln/nav/visual_decision.py:221，边界构造在 :239-242
+Identified as 身份校验  src/vln/nav/visual_decision.py:308
+Target 回显与请求目标一致性校验  src/vln/nav/visual_decision.py:316
+解析/验证/映射/构建全部先于 Host  src/vln/nav_execution.py:262-268
+失败时 Host 不构造  tests/vln/test_nav_execution.py:341-342、367-368、384-385、402-403
+
+关键测试：
+
+tests/vln/test_visual_decision.py:240：D50ABC、AB、A1 等前缀/后缀误匹配拒绝。
+tests/vln/test_visual_decision.py:361：Target 与请求身份矛盾拒绝。
+tests/vln/test_visual_loop_inputs.py:854：闭环中 Target 矛盾在 Host 前停止。
+tests/vln/test_nav_execution.py 多处断言 builder.calls == 0、host.builds == 0。
+
+NAV-12B：Evidence 组合判定与 opt-in 提示词
+
+功能  源码位置
+
+不确定性词表  src/vln/vlm/nav_prompt.py:119
+require_evidence 参数  src/vln/vlm/nav_prompt.py:231、345
+Evidence 不足指令  src/vln/vlm/nav_prompt.py:279-287
+整串组合判定  src/vln/nav/visual_decision.py:245
+显式证据不足拒绝  src/vln/nav/visual_decision.py:326-330
+错误类型  src/vln/nav/errors.py:86
+
+关键测试：
+
+test_nav_prompt.py:385、395、410、433、443
+test_visual_decision.py:423、439、464、470
+test_nav_execution.py:371
+test_visual_loop_inputs.py:880
+
+历史报告声明新增 39 个测试、最终全量 838 passed / 78 skipped（预编译 Host）；本次未复核该数字。
+
+NAV-12C：真实反馈、多轮状态与失败即停
+
+功能  源码位置
+
+FeedbackEncodingError  src/vln/observation.py:60
+ResponseFeedbackEncoder  src/vln/observation.py:119、130
+CompositeObservationEncoder  src/vln/observation.py:215、234
+反馈编码失败在 HTTP 前抛出  src/vln/visual_loop.py:72-89
+上一轮真实 Response 进入下一轮  src/vln/visual_loop.py:75-88
+最大轮数、失败即停  src/vln/pipeline.py:240-278
+每轮执行顺序  src/vln/nav_execution.py:262-268
+
+关键测试：
+
+test_visual_loop_inputs.py:410：真实 Response 反馈进入下一轮。
+test_visual_loop_inputs.py:520、574、611、637、659：第二轮失败/传输失败/无效输出/模型失败不产生第三轮。
+test_visual_loop_inputs.py:774：最大轮数精确上限。
+test_visual_loop_inputs.py:908：反馈编码失败不产生第二次 Host。
+test_observation.py:79、87、172：反馈编码器与 Composite 分发。
+test_pipeline.py:298、544、747、770、810：解析失败、执行失败、反馈变化、最大轮数。
+
+重要差异：tests/integration/test_vln_nav_11c.py:83-89 当前构造提示词时显式传入 require_evidence=True。因此当前真实入口提示词不是历史 934 字符版本。
+
+---
+
+EXIT-AHEAD 历史成功实验
+
+4.1 实验与证据位置
+
+项目  实测
+
+实验目录  /tmp/vln-m1-nav-11c-followup-b-20261017T145906/（仍存在）
+运行时间  2026-10-17 14:59:06 至 15:00:04
+结果报告  docs/M1-VLN-NAV-11C-FOLLOWUP-B-RESULT.md
+原始 JSONL  docs/M1-VLN-NAV-11C-FOLLOWUP-B-RAW.jsonl
+POST 账本  docs/M1-VLN-NAV-11C-FOLLOWUP-B-LEDGER.jsonl
+测试输出  1 passed in 14.86s，exit 0
+最终状态  TWO_ROUND_LOOP_COMPLETED
+
+4.2 两轮输入图像
+
+路径：images/9a6908511ef1211af2ae8483c103bb63.png
+文件存在，大小 1,489,016 bytes
+SHA-256：07e1c631aa9a6a5f2c070b32fc096a2023b0b5034fd64dd167414b6ebed14505
+两轮 wire image SHA 均等于该值，wire_image_matches_file=true
+注意：第二轮仍是同一张图，没有执行后的新帧。
+
+4.3 提示词
+
+历史配置：
+
+build_nav_prompt(
+  Variant.TARGET_DIRECTION,
+  target="出口",
+  target_kind="目标标识",
+  require_identity=True
+)
+
+934 字符
+SHA-256：3f2746e607cd9595ed95fc77f2b30a45b5dea20a9c85bf5591c8709e503949cd
+与 RAW JSON 中 prompt_sha256 逐字一致
+第一轮请求文本等于 prompt；第二轮以 prompt 开头，反馈位于当前指令之后
+
+当前 harness 使用 require_evidence=True：
+
+1104 字符
+SHA-256：a2803c598348bed21a57da0e7efca5362867274caaee957c1517ff855d28b6d4
+这是 NAV-12B 的新契约，不是历史逐字配置。
+
+4.4 模型与生成参数
+
+项目  历史 RAW 记录
+
+endpoint  http://127.0.0.1:8100/v1/chat/completions
+model  ZDTaichu5.0-9B
+temperature  0.0
+max_new_tokens  400
+enable_thinking  false
+timeout  180.0s
+Authorization  未出现（authorization_header_present=false）
+请求次数  2
+重试  无
+停止原因  max-rounds，max_rounds=2
+
+4.5 两轮输出与校验
+
+第一轮：
+
+原始输出 343 字符，SHA-256 75a265d7e357a743d3e05275e41aa0f649ad86e531c9f1aaf6e7c716d0674a37
+解析：Target=出口、Identified as=出口、Visible=是、AHEAD、STRAIGHT
+身份、Target 回显、位置/方向一致性均通过
+AgentIntent：nav11c-intent-0，target {"x":12.5,"y":-4.0,"heading":0.25}；pose 为显式模拟值
+Host Response：nav11c-req-0，host_kind=kernel，accepted=true，submission_status=completed，observation_status=success，execution_status=completed，ok=true
+Stub：status=stub_completed、execution_mode=simulation，intent/target 均匹配
+
+第二轮：
+
+原始输出 138 字符，SHA-256 92493da85a5059102e69239795609efd7eb42734b35dabdfa40171ffa933574d
+输出同样为 出口 / 出口 / 是 / AHEAD / STRAIGHT
+Host Response：nav11c-req-1，同样 completed/ok=true
+Stub：同样 stub_completed/simulation
+
+4.6 反馈链的直接证据
+
+RAW JSON 直接证明：
+
+第一轮真实 Response 经 ResponseFeedbackEncoder 编码后的文本，等于第二轮请求中实际包含的反馈文本。
+feedback_matches_round_2_request=true
+第二轮 feedback_section_present=true
+第二轮 feedback_after_instruction=true
+反馈包含 request_id=nav11c-req-0、host_kind=kernel、ok=true 和第一轮 Stub output。
+
+4.7 请求次数与停止
+
+post_count_total=2
+model_calls=2
+host_builds=2
+账本仅两条：
+
+{"attempt":1,"phase":"closed_loop","call_index":0}
+{"attempt":2,"phase":"closed_loop","call_index":1}
+
+没有单轮探针、没有第三次请求、没有失败重试。
+stop_reason=max-rounds 是正常耗尽，不是执行失败。
+
+4.8 历史实验边界
+
+两轮均为 Stub 模拟执行，不代表真实车辆运动。
+第二轮视觉输入仍是同一张 EXIT-AHEAD 图，只多了第一轮反馈。  
+  因此它证明“反馈驱动的同帧再判断”，不证明“执行后新图像的连续视觉导航”。
+VisualLoopModelClient 的文档也明确：反馈轮仍使用 image_path，未来多相机/逐轮新帧任务必须另行接线（src/vln/visual_loop.py:26-28）。
+历史成功只有一个两轮样本，不支持一般化视觉可靠性结论。
+
+---
+
+模型环境与缓存
+
+5.1 环境、依赖与 GPU
+
+项目  实测
+
+vln-zdtaichu  存在，Python 3.13.16
+torch  2.10.0+cu129
+CUDA  12.9
+transformers  5.3.0
+accelerate  1.15.0
+safetensors  0.8.0
+tokenizers  0.22.2
+timm  1.0.30
+huggingface-hub  1.33.0
+modelscope  未安装
+GPU  2× RTX 4090 24GB，驱动 575.64.03
+当前显存  GPU0 约 14.5GB，GPU1 约 8.8GB
+服务状态  运行中，PID 3910404，端口 8100
+服务启动  2026-10-16 17:14:10，17:14:25 Model ready
+health  status=ok、model=ZDTaichu5.0-9B、device=cuda:0、dtype=torch.bfloat16
+
+模型服务使用 hybrid device_map，视觉塔和部分层在 GPU0，部分 Transformer 层在 GPU1。当前服务进程是历史 EXIT-AHEAD 实验之后重启的实例，不是历史进程本身；模型路径和配置相同。
+
+5.2 本地模型快照
+
+路径：/home/gaosong/models/ZDTaichu5.0-9B
+21 个文件，总计约 19GB
+5 个 model--of-5.safetensors、tokenizer.json、索引、config、processor、自定义代码文件均存在
+
+实测 SHA-256 与历史文档预期值：
+
+文件  实测 SHA-256  结论
+
+model-1-of-5.safetensors  b24abf34…a8dbcd  与文档逐字一致
+model-2-of-5.safetensors  e4bdaef7…69aa51  一致
+model-3-of-5.safetensors  492fa6e3…3ea4c90  一致
+model-4-of-5.safetensors  173356de…7785708b  一致
+model-5-of-5.safetensors  2dc98857…e60fe16f  一致
+tokenizer.json  87a7830d…db72de4  一致
+
+配置和自定义代码文件（config.json、configuration.py、cradio_、modeling.py、processing.py、image_processing.py、vision_utils.py 等）也与文档记录一致。
+
+已知差异：本地 chat_template.jinja 是 ModelScope 版本，7,757 B，SHA-256 d2cb9a57…4dffb0；HF 固定 revision bc125a98… 下该文件为 7,756 B 且内容不同。历史报告中的 B-5 决策仍未关闭。权重和 tokenizer 与固定 revision 一致，但 chat template 不能声称与 HF revision 逐字一致。
+
+5.3 缓存与下载风险
+
+~/.cache/huggingface 只有 modules，没有 hub 模型缓存。
+~/.cache/modelscope 不存在。
+模型是独立本地目录，不依赖 HF/ModelScope 缓存。
+ZDTaichuBackend 仍为惰性初始化：torch / transformers 只在 load_zdtaichu_runtime() 内导入，模型只在首次 generate() 时加载（src/vln/vlm/zdtaichu_backend.py:120、352-432）。
+真实运行使用的是 ZDTaichuServerBackend，它只向已运行服务发 POST，不在客户端加载模型（src/vln/vlm/server_client.py:315）。
+本次导入 vln.vlm 并计算提示词哈希，没有触发模型加载或下载。
+
+5.4 真实入口对图像与多轮反馈的支持
+
+已确认支持：
+
+ServerImageModelClient.generate()：本地图像路径 + 指令
+ServerImageModelClient.generate_with_feedback()：图像 + 当前指令 + 反馈段
+ZDTaichuServerBackend.generate_image()：本地图像转 data: URI，单次 POST
+反馈段固定追加在当前指令之后：FEEDBACK_SECTION_HEADER（src/vln/vlm/image_path_client.py:38、85-111）
+图像上限 16MB，支持 PNG/JPEG/WebP/GIF（src/vln/vlm/image_input.py:54、59）
+
+12 张现有图片全部通过生产 load_image_part() 校验。
+
+5.5 测试解释器
+
+vln-zdtaichu 环境没有 pytest，只用于模型服务。
+历史测试使用的解释器应为 base anaconda：
+/home/gaosong/anaconda3/bin/python
+Python 3.13.5
+pytest 8.3.4
+pyproject.toml 已配置 pythonpath = ["src"]
+历史 tests/integration/__pycache__ 中也有 cpython-313-pytest-8.3.4 的 pyc，和该解释器一致。
+
+因此后续命令应从仓库根目录使用：
+
+/home/gaosong/anaconda3/bin/python -m pytest ...
+
+不要用 vln-zdtaichu/bin/python -m pytest。
+
+5.6 新增 8 张图片评估（回答补充问题）
+
+8 张新图均为 CARLA 室内停车库仿真帧，2212–2259 × 1297–1368，RGB PNG，1.7–2.5MB，均通过生产图像校验；无近重复（最小 dHash 距离 18）；清晰度正常（Laplacian variance 约 539–1028）。
+
+文件  场景  出口可见性  适合用途  注意
+
+微信...142_2.png  B 区  是，画面中上方偏左，出口标识清晰  正向样本 + 前方有黄车挡道  第三人称；方向需人工标注为 AHEAD 或 LEFT
+微信...143_2.png  C 区  是，正前方出口标识清晰  最佳 AHEAD 正样本  第三人称
+微信...144_2.png  B 区  是，中上方偏左  正向样本 + 多标志干扰  第三人称
+微信...145_2.png  B 区  远距、较小  远距/不确定性样本  不宜作为强正样本
+微信...146_2.png  B 区  远距、较小  远距/遮挡样本  弱正样本
+微信...147_2.png  C 区  否，仅四向箭头  负样本  适合测试 Visible: 否
+微信...148_2.png  C 区  否，有无障碍停车、电梯、左转标志  负样本/干扰样本  适合测试目标混淆
+微信...149_2.png  C 区  否，同上，标志更大  负样本/干扰样本  适合测试目标混淆
+
+结论：
+
+适合作为室内停车库导航的仿真测试集：有 5 张出口正样本、3 张无出口负样本，覆盖 B/C 区、远近距离、障碍物和干扰标志。
+不适合作为“真实环境”证据：全部是 CARLA 合成图，不是真实照片，不能支持真实世界鲁棒性结论。
+视角与历史认证图不一致：历史 EXIT-AHEAD/LEFT 图是第一人称视角；这 8 张是第三人称跟车视角，黄色自车占据画面下方中央，近处车道和地面标记被部分遮挡。若用于 NAV-13A 复现实验，不是 like-for-like 替换。
+145/146 的出口标识较小/较远，严格身份校验下可能触发“无法确定”，应标注为远距/不确定性样本，而不是强正样本。
+新图有黑色边框和右上角“远程控制提醒”类 UI 叠加；若用于正式实验，建议统一裁剪，但裁剪会产生新图像哈希并需要重新认证，不应在本阶段擅自处理。
+当前 11C harness 的 _SCENES 只有 exit_left 和 exit_ahead，没有这 8 张图的入口；要使用它们必须扩展场景表或新建 NAV-13 harness。
+
+---
+
+Host 状态
+
+项目  实测
+
+路径  /home/gaosong/Agentic_Program/m1-04b-build/kernel_host
+存在性  存在
+大小  367,160 bytes
+mtime  2026-10-12 22:50:21 +0800
+权限  -rwxrwxr-x，可执行
+类型  ELF 64-bit LSB PIE, x86-64, dynamically linked, not stripped
+SHA-256  c12362804087ce65c2c7e0b9d8b54981ed9b766427c33fc7cde0cfadef3a754c
+与 11C 预期常量  完全一致
+
+构建证据：
+
+CMakeCache.txt：
+CMAKE_HOME_DIRECTORY=/home/gaosong/Agentic_Program/VLN-AVP/runtime_host
+AGENT_KERNEL_SOURCE_DIR=/home/gaosong/Agentic_Program/VLN-AVP/Agent-Kernel
+构建依赖文件中引用的源文件路径也指向当前 VLN-AVP 工作区的 Agent-Kernel/。
+Agent-Kernel/ 中没有文件比 Host 二进制更新（find ... -newer kernel_host 结果为 0），最新相关源文件为 2026-10-12 11:54，早于 Host 构建时间 22:50。
+测试通过 VLN_KERNEL_HOST_EXE 选择 Host，并校验预期 SHA；缺失或不匹配会直接失败。
+
+结论：Host 存在、哈希与历史一致，构建路径指向当前工作区的 Agent-Kernel 快照。  
+但这是“构建路径 + 时间戳 + 哈希”的一致性证据，不是重新构建的逐字节复现证明；本阶段按要求未重建、未启动 Host。
+
+---
+
+差距清单
+
+7.1 阻断真实实验或需要负责人先决策
+
+真实推理授权：本阶段没有授权，不能发送 POST。
+提示词版本选择：
+历史 EXIT-AHEAD：934 字符，3f2746e6…49cd。
+当前 11C harness：1104 字符，a2803c59…b6d4，已启用 require_evidence=True。
+当前没有环境变量切换提示词；如要逐字复现历史，需要修改 harness；如接受新提示词，则无需改代码，但必须记录配置差异。
+“连续导航”的定义：
+当前两轮闭环第二轮仍使用同一张图。
+若要求第二轮看到执行后的新图像，当前实现不满足，需要新增逐轮图像源接线；NAV-13A 不能直接开跑。
+新 8 张图的使用范围：
+现有 harness 不支持；若 NAV-13A 只用旧 EXIT-AHEAD，不阻断；若要使用新图，需要小型场景表/新 harness 扩展。
+服务独占与安全：
+服务监听 0.0.0.0:8100，当前未启用鉴权。
+审计只发送了 GET /health，未发送 POST；但 server log 中存在非本审计产生的 POST 记录，真实实验前必须确认没有其他客户端并发使用。
+建议负责人在实验前决定是否限制为 loopback/启用鉴权。另有 start.sh 中历史凭据注释，未展开、未输出，建议清理。
+
+7.2 非阻断证据完整性缺口
+
+chat_template B-5：本地为 ModelScope 7,757 B 版本；HF 固定 revision 的 7,756 B 版本不同。权重/tokenizer 已逐字核验，但 chat template 不能声称与 HF revision 完全一致。
+Host 未重新构建：只有构建路径、时间戳、SHA 证据，没有本次重建复现。
+历史实验是单样本：两轮 EXIT-AHEAD 成功不支持一般化视觉可靠性结论。
+第二轮不是新帧：只证明同帧 + 反馈的再判断，不证明真实连续视觉导航。
+Stub 不是车辆运动：两轮均为 stub_completed/simulation。
+未保存完整 HTTP body/base64：RAW 证据保存了文本、wire 图像 SHA、响应 SHA，但没有完整 base64；这是有意的安全设计。
+Evidence 校验没有独立逐轮日志字段：可从 decision.refused=null、原始 Evidence 文本和代码路径推断通过，但没有单独的 EvidenceInsufficient 检查记录。
+资产未跟踪：images、NAV-12 源码/测试、历史报告均在未跟踪状态；工作区若被清理会丢失证据，但本阶段禁止提交。
+
+---
+
+NAV-13A 最小执行计划
+
+阶段 0：离线预检（不请求模型）
+
+建议在真实请求前执行一次，使用 base anaconda：
+
+cd /home/gaosong/Agentic_Program/VLN-AVP
+
+VLN_KERNEL_HOST_EXE=/home/gaosong/Agentic_Program/m1-04b-build/kernel_host \
+/home/gaosong/anaconda3/bin/python -m pytest \
+  tests/vln/test_visual_decision.py \
+  tests/vln/test_nav_execution.py \
+  tests/vln/test_visual_loop_inputs.py \
+  tests/vln/test_nav_prompt.py \
+  tests/vln/test_observation.py \
+  tests/integration/test_kernel_host.py \
+  -q
+
+前置核对：
+
+git rev-parse HEAD 仍为 c25f28e…
+sha256sum 图像、Host
+计算当前提示词 SHA，明确记录是 934 还是 1104 字符
+GET /health 确认模型服务可用（GET 不是推理）
+确认无其他客户端占用 8100
+
+阶段 1：单轮真实模型验证（需单独授权）
+
+复用现有 11C probe，最多 1 次 POST：
+
+cd /home/gaosong/Agentic_Program/VLN-AVP
+TS=$(date +%Y%m%dT%H%M%S)
+DIR=/tmp/vln-m1-nav-13a-s1-$TS
+test ! -e "$DIR" || { echo "evidence dir exists"; exit 1; }
+mkdir -p "$DIR"
+
+VLN_ZDTAICHU_NAV_11C=1 \
+VLN_ZDTAICHU_NAV_11C_PHASE=probe \
+VLN_ZDTAICHU_NAV_11C_SCENE=exit_ahead \
+VLN_ZDTAICHU_NAV_11C_OUT="$DIR/evidence.jsonl" \
+VLN_KERNEL_HOST_EXE=/home/gaosong/Agentic_Program/m1-04b-build/kernel_host \
+/home/gaosong/anaconda3/bin/python -m pytest tests/integration/test_vln_nav_11c.py -q -s
+
+验证：
+
+恰好 1 次真实 POST、1 次 Host 构建
+原始输出、解析、身份/Target 回显/Evidence、Host/Stub 链
+图像 wire SHA 与文件 SHA 一致
+不自动重试
+任一失败立即停止并报告
+
+该路径使用当前 1104 字符提示词。若负责人要求历史 934 字符逐字复现，需要先做小型 harness 修改，阶段 1 不能直接沿用当前命令。
+
+阶段 2：两轮真实连续验证（阶段 1 审查后另行授权）
+
+复用现有 11C closed_loop，最多 2 次 POST，使用全新证据目录：
+
+cd /home/gaosong/Agentic_Program/VLN-AVP
+TS=$(date +%Y%m%dT%H%M%S)
+DIR=/tmp/vln-m1-nav-13a-s2-$TS
+test ! -e "$DIR" || { echo "evidence dir exists"; exit 1; }
+mkdir -p "$DIR"
+
+VLN_ZDTAICHU_NAV_11C=1 \
+VLN_ZDTAICHU_NAV_11C_PHASE=closed_loop \
+VLN_ZDTAICHU_NAV_11C_SCENE=exit_ahead \
+VLN_ZDTAICHU_NAV_11C_OUT="$DIR/evidence.jsonl" \
+VLN_KERNEL_HOST_EXE=/home/gaosong/Agentic_Program/m1-04b-build/kernel_host \
+/home/gaosong/anaconda3/bin/python -m pytest tests/integration/test_vln_nav_11c.py -q -s
+
+必须验证：
+
+第一轮成功后才允许第二轮
+第一轮真实 Response 经生产编码器后的文本，逐字等于第二轮请求中的反馈文本
+两轮图像 wire SHA 与文件 SHA 一致
+两轮 Host 均 host_kind=kernel、execution_status=completed
+Stub 为 stub_completed/simulation
+post_ledger.jsonl 恰好 2 条，无重试、无第三次请求
+停止原因 max-rounds 或明确的失败原因
+
+注意：现有 harness 的 _MAX_POSTS=4 只是上限，不是负责人的 1/2 限额。阶段 1 和阶段 2 应使用不同证据目录，执行后核对 ledger 条数。
+
+新 8 张图
+
+建议不要混入 NAV-13A 的两轮旧图复现。另立一个小型 NAV-13B 场景矩阵任务：
+
+为 8 张图建立 manifest：场景、B/C 区、出口可见性、期望方向、正/负样本、是否远距/遮挡。
+扩展 _SCENES 或新建 harness，加入图像 SHA。
+先跑离线加载与标签校验，再单独授权真实请求。
+明确第三人称仿真视角的限制，不将其作为真实环境认证。
+
+---
+
+禁止事项核对
+
+本次核查已确认：
+
+未修改任何生产代码、测试、配置或已有报告。
+未创建新报告、临时文件或证据目录；git status 仍为 122 条，未新增未跟踪证据文件。
+未安装依赖。
+未下载模型或访问模型仓库拉取。
+未运行模型加载代码，未发起真实模型推理。
+未发送任何 HTTP POST；仅对 http://127.0.0.1:8100/health 发送了只读 GET。
+未重建、替换、删除或启动 Host。
+未提交、推送、切换分支、重置或清理工作区。
+未操作 sibling clone /home/gaosong/Agentic_Program/Agent-Kernel，也未向 hillrock2026/Agent-Kernel 推送任何内容。
+未输出任何访问令牌、API key 或其他凭据值。

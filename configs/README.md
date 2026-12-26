@@ -1,7 +1,10 @@
 # configs/
 
-Configuration for VLN-AVP. Phase 1 defines the directory only; no concrete
-schema is frozen yet.
+Configuration for VLN-AVP. Scenario and evidence configs use their own
+schemas; the AB-03-06 automated experiment config uses
+`vln.experiment.config.v1` and references an existing `ParkingScenario`
+instead of duplicating target identity or the ego spawn. See
+`ab03_06_w7_yaw90.json`.
 
 Planned contents (added when the corresponding module lands):
 

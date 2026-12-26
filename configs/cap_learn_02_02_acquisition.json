@@ -1,0 +1,30 @@
+{
+  "schema": "vln.experiment.campaign.v1",
+  "campaign_id": "cap-learn-02-02-acquisition",
+  "output_root": "artifacts/cap-learn-02-02",
+  "defaults": {
+    "python_executable": "/home/gaosong/workspace/.venv-carla010/bin/python",
+    "kernel_host": "/home/gaosong/workspace/Agentic_Program/m1-cap08b02-build/kernel_host",
+    "kernel_exec_timeout_ms": 180000,
+    "carla_host": "127.0.0.1",
+    "carla_port": 2000,
+    "map": "UndergroundCarPark",
+    "model_url": "http://127.0.0.1:8100",
+    "timeout_s": 900.0,
+    "runtime_observation": "advisory",
+    "memory_enabled": false
+  },
+  "tasks": [
+    {
+      "task_id": "w7-bay03",
+      "scenario_config": "configs/cap12_w7_yaw90_scenario.json",
+      "tags": ["acquisition", "w7", "bay03"]
+    },
+    {
+      "task_id": "w4-bay11",
+      "scenario_config": "configs/ab03_07_w4_bay11_scenario.json",
+      "tags": ["acquisition", "w4", "bay11"]
+    }
+  ],
+  "notes": "Real CARLA acquisition campaign. Each task runs the existing production entry with one Agent-Kernel session; evidence stays under the per-task production directory and is discoverable by the trajectory-learning ingest."
+}

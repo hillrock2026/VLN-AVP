@@ -1,0 +1,298 @@
+{
+ "experiment": "CAP-SIM-LOOP-18-WP1-A1-lal-radius-expansion",
+ "harness_provenance": {
+  "occupancy": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/cap-sim-loop-17/wp1-occupancy-validation/clusters/cluster-01/occupancy_capture.json",
+  "plan": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/cap-sim-loop-17/wp2-joint-plans/dyn-edd75145/joint_plan.json",
+  "west_wall": "x=-14.8 east face of the c01 solid obstacle column (CAP-SIM-LOOP-17 C7 note); spans the full occupancy coverage y-range",
+  "wheel_stop": "conservative surrogate strip at the recorded bay closed end x=[3.723, 3.923] y=[-22.69, -20.31]; the connector path never enters the bay so this can only tighten clearance",
+  "south_line": "occupancy coverage south edge (non-collision bookkeeping)",
+  "east_visual_boundary": "occupancy coverage east edge x=3.605",
+  "known_obstacles": "empty: the recorded plan has min_known_clearance_m=null (obstacles only participate as occupancy cells)",
+  "footprint": "PARKING_FOOTPRINT 5.006 x 1.88 m",
+  "tolerances": "AlignmentTolerances() production defaults",
+  "vehicle_model": {
+   "wheelbase_m": 3.0,
+   "max_steer_deg": 45.0,
+   "steer_command_limit": 0.9,
+   "commandable_steer_deg": 40.5
+  }
+ },
+ "commandable_steer_limit_deg": 40.5,
+ "radii_tested": [
+  3.5125,
+  3.52,
+  3.6,
+  3.8,
+  4.0
+ ],
+ "geometric_pin_note": "the perpendicular distance from the start to the target heading line is |(-21.6) - (-18.5)| = 3.1 m; a single +90 deg short-turn LAL therefore admits exactly R = 3.1 m (leading straight 0). Any R > 3.1 needs a negative leading straight and is rejected by the production solver.",
+ "rows": [
+  {
+   "radius_m": 3.5125,
+   "turn_mode": "short",
+   "required_steer_deg": 40.5004,
+   "solve_reason": "negative_leading_straight"
+  },
+  {
+   "radius_m": 3.5125,
+   "turn_mode": "long",
+   "required_steer_deg": 40.5004,
+   "solve_reason": null,
+   "primitives": [
+    {
+     "kind": "LINE",
+     "length_m": 6.6125,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    },
+    {
+     "kind": "ARC",
+     "length_m": 16.552266,
+     "radius_m": 3.5125,
+     "delta_psi_deg": -270.0
+    },
+    {
+     "kind": "LINE",
+     "length_m": 10.229672,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    }
+   ],
+   "path_length_m": 33.394438,
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "hard_failures": [
+    "steering_limit_exceeded:40.500deg>40.500deg",
+    "footprint_intersects_known_obstacle_cell",
+    "west_wall_clearance_below_required"
+   ],
+   "unknown_reasons": [
+    "footprint_intersects_unknown_cell",
+    "footprint_outside_cell_coverage",
+    "no_cell_intersection"
+   ],
+   "max_required_steer_deg": 40.5004,
+   "unknown_pose_count": 152,
+   "footprint_outside_cell_coverage_poses": 100,
+   "min_boundary_clearance_m": 0.0
+  },
+  {
+   "radius_m": 3.52,
+   "turn_mode": "short",
+   "required_steer_deg": 40.44,
+   "solve_reason": "negative_leading_straight"
+  },
+  {
+   "radius_m": 3.52,
+   "turn_mode": "long",
+   "required_steer_deg": 40.44,
+   "solve_reason": null,
+   "primitives": [
+    {
+     "kind": "LINE",
+     "length_m": 6.62,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    },
+    {
+     "kind": "ARC",
+     "length_m": 16.587609,
+     "radius_m": 3.52,
+     "delta_psi_deg": -270.0
+    },
+    {
+     "kind": "LINE",
+     "length_m": 10.237172,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    }
+   ],
+   "path_length_m": 33.444781,
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "hard_failures": [
+    "footprint_intersects_known_obstacle_cell",
+    "west_wall_clearance_below_required"
+   ],
+   "unknown_reasons": [
+    "footprint_intersects_unknown_cell",
+    "footprint_outside_cell_coverage",
+    "no_cell_intersection"
+   ],
+   "max_required_steer_deg": 40.44,
+   "unknown_pose_count": 152,
+   "footprint_outside_cell_coverage_poses": 100,
+   "min_boundary_clearance_m": 0.0
+  },
+  {
+   "radius_m": 3.6,
+   "turn_mode": "short",
+   "required_steer_deg": 39.8056,
+   "solve_reason": "negative_leading_straight"
+  },
+  {
+   "radius_m": 3.6,
+   "turn_mode": "long",
+   "required_steer_deg": 39.8056,
+   "solve_reason": null,
+   "primitives": [
+    {
+     "kind": "LINE",
+     "length_m": 6.7,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    },
+    {
+     "kind": "ARC",
+     "length_m": 16.9646,
+     "radius_m": 3.6,
+     "delta_psi_deg": -270.0
+    },
+    {
+     "kind": "LINE",
+     "length_m": 10.317172,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    }
+   ],
+   "path_length_m": 33.981772,
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "hard_failures": [
+    "footprint_intersects_known_obstacle_cell",
+    "west_wall_clearance_below_required"
+   ],
+   "unknown_reasons": [
+    "footprint_intersects_unknown_cell",
+    "footprint_outside_cell_coverage",
+    "no_cell_intersection"
+   ],
+   "max_required_steer_deg": 39.8056,
+   "unknown_pose_count": 156,
+   "footprint_outside_cell_coverage_poses": 104,
+   "min_boundary_clearance_m": 0.0
+  },
+  {
+   "radius_m": 3.8,
+   "turn_mode": "short",
+   "required_steer_deg": 38.2902,
+   "solve_reason": "negative_leading_straight"
+  },
+  {
+   "radius_m": 3.8,
+   "turn_mode": "long",
+   "required_steer_deg": 38.2902,
+   "solve_reason": null,
+   "primitives": [
+    {
+     "kind": "LINE",
+     "length_m": 6.9,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    },
+    {
+     "kind": "ARC",
+     "length_m": 17.907078,
+     "radius_m": 3.8,
+     "delta_psi_deg": -270.0
+    },
+    {
+     "kind": "LINE",
+     "length_m": 10.517172,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    }
+   ],
+   "path_length_m": 35.32425,
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "hard_failures": [
+    "footprint_intersects_known_obstacle_cell",
+    "west_wall_clearance_below_required"
+   ],
+   "unknown_reasons": [
+    "footprint_intersects_unknown_cell",
+    "footprint_outside_cell_coverage",
+    "no_cell_intersection"
+   ],
+   "max_required_steer_deg": 38.2902,
+   "unknown_pose_count": 167,
+   "footprint_outside_cell_coverage_poses": 113,
+   "min_boundary_clearance_m": 0.0
+  },
+  {
+   "radius_m": 4.0,
+   "turn_mode": "short",
+   "required_steer_deg": 36.8699,
+   "solve_reason": "negative_leading_straight"
+  },
+  {
+   "radius_m": 4.0,
+   "turn_mode": "long",
+   "required_steer_deg": 36.8699,
+   "solve_reason": null,
+   "primitives": [
+    {
+     "kind": "LINE",
+     "length_m": 7.1,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    },
+    {
+     "kind": "ARC",
+     "length_m": 18.849556,
+     "radius_m": 4.0,
+     "delta_psi_deg": -270.0
+    },
+    {
+     "kind": "LINE",
+     "length_m": 10.717172,
+     "radius_m": null,
+     "delta_psi_deg": 0.0
+    }
+   ],
+   "path_length_m": 36.666728,
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "hard_failures": [
+    "footprint_intersects_known_obstacle_cell",
+    "west_wall_clearance_below_required"
+   ],
+   "unknown_reasons": [
+    "footprint_intersects_unknown_cell",
+    "footprint_outside_cell_coverage",
+    "no_cell_intersection"
+   ],
+   "max_required_steer_deg": 36.8699,
+   "unknown_pose_count": 177,
+   "footprint_outside_cell_coverage_poses": 123,
+   "min_boundary_clearance_m": 0.0
+  }
+ ],
+ "run_search_summary": {
+  "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+  "generated_candidate_count": 5,
+  "classification_counts": {
+   "INFEASIBLE_WITHIN_SEARCHED_FAMILY": 5
+  },
+  "family_counts": {
+   "LAL_LONG": 5
+  },
+  "family_classifications": {
+   "LAL_LONG": {
+    "INFEASIBLE_WITHIN_SEARCHED_FAMILY": 5
+   }
+  },
+  "generation_rejection_counts": {
+   "lal_short:negative_leading_straight": 5,
+   "lalal_ll:negative_middle_straight": 1
+  },
+  "searched_families": [
+   "LAL",
+   "LAL_LONG",
+   "LALAL_RR",
+   "LALAL_RL",
+   "LALAL_LR",
+   "LALAL_LL"
+  ],
+  "best_candidate_id": null,
+  "best_endpoint_id": null,
+  "best_exact_center_candidate_id": null,
+  "representative_candidate_id": "LAL_LONG_R3.51_dyn-edd75145_mouth_s+0.000_l-0.100"
+ }
+}

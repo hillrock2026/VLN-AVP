@@ -1,0 +1,232 @@
+M1-VLN-NAV-12B-EXEC 实施报告
+
+最终状态
+
+ACCEPTED_WITH_NOTES
+
+核心契约缺口已修复：显式“证据不足/无法确定”的 Evidence 不再能凭 Visible: 是 生成可执行意图；提示词新增可选的证据不足指令；合法输出和历史提示词未回归。自由文本 Evidence 的完整语义仍无法可靠自动判定，已作为非阻断限制记录。
+
+本次未发起真实模型 POST，未重建 Host，未安装依赖，未修改 Agent-Kernel/上游仓库。
+
+现状调查结论（对应任务问题 1–7）
+
+问题 1：Evidence 的现有提示词定义
+
+修改前为：
+
+Evidence: 你据以判断的可见证据（一句话）
+
+硬性规则 1–3 要求“不得推测/不得宣称看到不可见目标/不可见时位置方向写无法确定”，但没有要求 Evidence 在证据不足时表达不确定性。提示词没有定义 Evidence: 无法确定 的用法。
+
+问题 2：解析器是否验证 Evidence 内容
+
+不验证。parse_visual_decision 只检查 Evidence 字段存在、恰好一次、非空；verify_visual_decision 在 NAV-12B 之前完全忽略 Evidence 内容。因此：
+
+Visible: 是
+Relative position: LEFT
+Next direction: LEFT
+Evidence: 无法确定
+
+在修改前会被接受并生成意图。
+
+问题 3：提示词如何表达不可见、身份未知和方向不确定
+
+Visible 只有 是/否；目标不可见时规则要求 Visible: 否，位置和方向写 无法确定。
+Identified as 在无法辨认或目标不可见时要求写 无法确定。
+Relative position 和 Next direction 的词表都包含 无法确定。
+但 Evidence 没有对应的不确定性表达要求。
+
+问题 4：历史输出中是否有明确的证据不足案例
+
+没有发现 Visible: 是 且 Evidence 为 无法确定/证据不足 的真实输出。已有 08A/09/10/11C/11C-FOLLOWUP-B 记录中：
+
+正样本 Evidence 都是描述画面依据的完整句子；
+负样本都是 Visible: 否，Evidence 解释“画面中未出现目标”，已被 TargetNotVisibleError 或位置/方向词表拒绝；
+11C 的失败不是证据不足，而是身份漂移（见问题 5）。
+
+因此本任务的新规则是契约层的预防性收紧，不是从某个已观测误放行案例反推出来的。
+
+问题 5：EXIT-LEFT 失败能否归因于提示词
+
+不能从现有证据归因于提示词。 证据如下：
+
+11C 单轮探针使用同一提示词、同一 EXIT-LEFT 图像，Identified as: 出口 EXIT，链路成功。
+11C 两轮闭环第一轮成功；第二轮在收到真实反馈后写成 Identified as: EXIT，请求目标是 出口，被 NAV-09 身份校验拒绝。
+11C-FOLLOWUP-B 使用同一提示词、EXIT-AHEAD 图像，两轮均写成 Identified as: 出口，两轮闭环成功。
+
+因此现有证据只能支持“第二轮反馈场景下模型身份表述漂移”，不足以证明提示词是根因。本次没有为了该失败放宽 NAV-09 或增加 EXIT → 出口 别名。
+
+问题 6：解析器如何区分规定字段与第 1–4 步说明文字
+
+_FIELD_LINE_TEMPLATE 只匹配行首的六个规定字段名（允许 *、`  `、#、-、• 等装饰），字段名后必须跟 : 或 ：。第 1–4 步的中文说明文字不会匹配；如果说明文字恰好以规定字段名开头，会被视为重复字段并拒绝。未知的 Label: value 行会被忽略，不能覆盖规定字段。
+
+问题 7：哪些不确定性输出会被拒绝，哪些仍可能通过
+
+修改前已拒绝：
+
+Visible: 否 → TargetNotVisibleError
+Visible 非 是/否 → VisualDecisionValidationError
+Identified as: 无法确定 或身份不匹配 → TargetIdentityMismatchError
+Relative position / Next direction 为 无法确定、词表外或互相矛盾 → VisualDecisionValidationError
+
+修改前仍可能通过：
+
+Visible: 是 + 确定的位置/方向 + Evidence: 无法确定 / 证据不足
+任意非空、但与视觉依据无关的 Evidence 文本
+
+修改后：
+
+Evidence 整串仅由批准的不确定性词组成（可带一个 方向/位置/目标/方位 后缀）→ EvidenceInsufficientError
+含不确定性词但同时陈述了实际视觉依据的句子 → 仍通过，例如 可见左侧出口标识，但无法确定距离
+任意非空但语义空洞的 Evidence（例如只重复目标名）→ 仍可能通过；这是明确的自由文本限制
+
+最小契约与代码变更
+
+3.1 Evidence 不确定性词表
+
+在 src/vln/vlm/nav_prompt.py:119 新增：
+
+EVIDENCE_UNCERTAINTY_ANSWERS = (
+    UNKNOWN_ANSWER,   # 无法确定
+    "证据不足", "无法判断", "无法确认", "不确定", "不能确定",
+    "无法识别", "无法辨认", "看不清", "不可见",
+)
+
+3.2 整串组合判定，而非关键词搜索
+
+src/vln/nav/visual_decision.py:245 新增 evidence_is_insufficient：
+
+去掉空白、标点、引号、括号后，要求整个 Evidence 由上述词表组成；
+允许末尾一个通用对象（方向/位置/目标/方位），因此 无法确定方向、证据不足，无法判断位置 会被拒绝；
+可见出口，无法确定方向 不会被拒绝，因为前面有实质性视觉依据；
+不做 if "无法确定" in evidence 这类关键词判断。
+
+3.3 验证层拒绝
+
+src/vln/nav/visual_decision.py:327 在身份校验之后、位置/方向校验之前：
+
+if evidence_is_insufficient(decision.evidence):
+    raise EvidenceInsufficientError(...)
+
+新增 EvidenceInsufficientError(VisualDecisionValidationError)（src/vln/nav/errors.py:86），并从 vln.nav 导出。它仍继承 AgentIntentError，因此 run_parking_loop 现有的 except AgentIntentError 会将其映射为 INVALID_OUTPUT 并停止。
+
+3.4 提示词 opt-in 指令
+
+build_nav_prompt 新增 require_evidence: bool = False（src/vln/vlm/nav_prompt.py:345）。为保护历史实验，默认 False：
+
+历史身份提示词仍为 934 字符，SHA-256 3f2746e607cd9595ed95fc77f2b30a45b5dea20a9c85bf5591c8709e503949cd，与 11C 记录一致；
+07B 默认提示词仍为 811 字符。
+
+启用后新增：
+
+Evidence: 支持你判断的可见证据（一句话）；不得只重复目标名称或指令；
+证据不足、无法辨认或无法确定时写 无法确定
+
+并增加规则：
+
+Target 只回显本次要找的目标，不代表画面中已经看到它；
+Evidence 必须描述画面中实际可见的依据。如果证据不足或无法确定，
+Evidence 必须写「无法确定」，Relative position 和 Next direction
+也必须写「无法确定」。
+
+启用后的提示词为 1104 字符，SHA-256 a2803c598348bed21a57da0e7efca5362867274caaee957c1517ff855d28b6d4。
+
+未来的真实运行入口已 opt-in：
+
+tests/integration/test_vln_nav_09.py
+tests/integration/test_vln_nav_10.py
+tests/integration/test_vln_nav_11c.py
+
+历史 07B/07C/08A 实验提示词未改动。
+
+3.5 未修改的内容
+
+AgentIntent v1、IPC envelope、parking.move Stub。
+NAV-12A 的身份验证逻辑。
+历史提示词默认字节。
+未知额外字段策略（继续容忍；额外字段不能覆盖规定方向）。
+未新增真实模型调用。
+
+测试与证据
+
+4.1 实际执行结果
+
+命令  结果
+
+NAV-12B 开始前（NAV-12A 最终基线，无 Host）  755 passed, 122 skipped
+NAV-12B 开始前（NAV-12A 最终基线，预编译 Host）  799 passed, 78 skipped
+本次针对性测试（提示词 + 解析验证 + NAV-09 阻断）  295 passed, 4 skipped
+最终全量（无 Host 环境变量）  794 passed, 122 skipped
+最终全量（预编译 Host）  838 passed, 78 skipped
+
+新增 39 个测试用例（含参数化）。
+
+4.2 新增测试覆盖
+
+tests/vln/test_nav_prompt.py
+默认提示词保持旧字节且不含新规则；
+opt-in 后包含证据不足和 Target/Identified as 区分指令；
+字段顺序、无可复制占位符；
+不带 Identified as 时规则编号仍正确；
+require_evidence 类型校验和不泄漏到其它变体；
+Evidence 不确定性词表完整、去重。
+tests/vln/test_visual_decision.py
+12 种整串不确定性 Evidence 被 EvidenceInsufficientError 拒绝；
+含实际视觉依据、但包含“无法确定”的句子仍通过；
+整串组合规则的正反参数；
+Visible: 否 仍优先得到 TargetNotVisibleError；
+新错误仍可在 AgentIntentError 边界捕获。
+tests/vln/test_nav_execution.py
+Evidence 证据不足在 builder.calls == 0、host.builds == 0 时被拒绝。
+tests/vln/test_visual_loop_inputs.py
+证据不足在闭环中停止为 INVALID_OUTPUT，responses == ()，Host 零调用。
+tests/integration/test_vln_nav_09.py
+NAV-09 失败矩阵新增 Evidence 证据不足用例，Host spy 保持全零。
+
+4.3 历史证据回归
+
+对 08A/09/10/11C/FOLLOWUP-B 的 13 个唯一真实 Evidence 值逐一执行新判定，全部为 evidence_is_insufficient=False，没有误伤历史合法输出。08A 真实输出回放测试也在全量测试中通过。
+
+4.4 Host 前置阻断证据
+
+新增拒绝条件均在以下位置被证明不会到达 Host：
+
+test_a_bad_judgement_never_reaches_the_builder_or_host：builder.calls == 0、host.builds == 0；
+test_evidence_insufficiency_is_refused_before_execution：同上；
+test_evidence_insufficiency_stops_the_loop_before_the_host：stop_reason == INVALID_OUTPUT、responses == ()、host.builds == 0；
+NAV-09 集成 _HostSpy：Evidence 失败用例的 host 构造/请求/发送计数均为 0。
+
+由于 parking.move Stub 只能经 HostClient.send 到达，Host 工厂未构造、发送次数为零即等价于 Stub 调用次数为零。
+
+未解决的限制
+
+自由文本 Evidence 不能完全语义验证。 例如 Evidence: 可见出口，但证据不足以确定方向 仍可能通过；只重复目标名的 Evidence 也可能通过。有限规则只能覆盖显式整串不确定性，不能证明模型真实感知正确。
+未知额外字段仍被容忍。 它们不能覆盖 Next direction，但文本块契约没有严格封闭字段集；若要求严格拒绝，需要先定义如何区分未知字段与第 1–4 步说明文字。
+提示词效果未经真实模型验证。 本次只修改并测试了提示词文本；未发起真实 POST，不能宣称真实模型输出质量或视觉准确率提高。下一次授权的 NAV-09/10/11C 运行将使用新提示词，应记录新的提示词 SHA。
+EXIT-LEFT 身份漂移仍未解决。 现有证据不足以归因于提示词；不应通过放宽身份匹配或增加 EXIT 别名来“修复”。
+08A 目标名锚定限制仍在。 链内身份校验无法区分“声明读到”和“真实读到”。
+仿真边界不变。 parking.move 仍是 Stub，成功响应不代表车辆运动。
+
+文件变更清单
+
+本次修改的文件（均为此前已存在的未跟踪文件）：
+
+src/vln/vlm/nav_prompt.py
+src/vln/nav/visual_decision.py
+src/vln/nav/errors.py
+src/vln/nav/__init__.py
+tests/vln/test_nav_prompt.py
+tests/vln/test_visual_decision.py
+tests/vln/test_nav_execution.py
+tests/vln/test_visual_loop_inputs.py
+tests/integration/test_vln_nav_09.py
+tests/integration/test_vln_nav_10.py
+tests/integration/test_vln_nav_11c.py
+
+未修改任何已跟踪文件。 工作区中原有的 pyproject.toml、src/vln/pipeline.py、src/vln/vlm/__init__.py、src/vln/vlm/server_client.py、tests/vln/test_server_client.py 未提交修改保持原样。
+
+是否可以关闭 NAV-12B
+
+可以关闭，状态 ACCEPTED_WITH_NOTES`。
+
+核心目标已达到：提示词与解析契约之间已不存在“显式证据不足仍可执行”的已证实关键矛盾；不确定性有了清楚、可测试、fail-closed 的处理方式；合法输出和历史提示词无回归；新增拒绝条件不会到达 Host。剩余问题属于自由文本语义和真实模型行为验证的非阻断限制，适合后续任务单独处理。

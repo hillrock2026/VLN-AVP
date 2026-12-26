@@ -1,0 +1,129 @@
+M1-VLN-REAL-MODEL-05A 只读核查报告
+
+Git 工作区状态与保护说明
+
+分支 main，HEAD a9ef90ae01c35a0f1e86e44983fc6c27a51c1303，与 origin/main 同步；git stash list 为空。
+8 个已跟踪文件有未提交改动：.gitignore、pyproject.toml、runtime_host/kernel_host.cpp、src/vln/client/__init__.py、src/vln/client/host_client.py、src/vln/ipc/errors.py、tests/integration/test_kernel_host.py、tests/vln/test_ipc_client.py。
+大量未跟踪项：Agent-Kernel/、40+ 份 docs 报告，以及整个 src/vln/vlm/、src/vln/intent/、app.py、__main__.py、pipeline.py、observation.py 与 7 个测试文件。
+git diff -- src/vln/vlm/zdtaichu_backend.py 为空——该文件存在（13,624 B），但 src/vln/vlm/ 整目录未被跟踪，故无 diff 输出。未按其他路径寻找替代文件。
+⚠️ 保护提示（本轮发现的既有风险）：.gitignore 被修改为取消 /Agent-Kernel/ 忽略规则（现注释说明其为「vendored 快照」），因此 Agent-Kernel/ 现以 ?? 出现在 status 中（git check-ignore 返回未忽略）。AGENTS.md 禁止提交该工作树——任何 git add -A 都会把它计入暂存区。本轮未做任何暂存/提交。
+本轮无 Git 写操作，HEAD/分支/stash 与开始时一致。
+
+适配器、加载入口、解析器实际路径与签名
+
+角色  位置（当前源码）  签名/要点
+
+真实加载入口  src/vln/vlm/zdtaichu_backend.py:113  load_zdtaichu_runtime(model_id=MODEL_ID, revision=MODEL_REVISION, , use_fast=False, torch_dtype="bfloat16", device_map="auto", attn_implementation="sdpa", trust_remote_code=True) -> ZDTaichuRuntime；模块内唯一导入 torch/transformers 处
+真实后端  zdtaichu_backend.py:269  ZDTaichuBackend(runtime_factory, max_new_tokens=1024, do_sample=False, inference_context=…)；generate(observation: PreparedObservation, instruction: str) -> str
+模型客户端  src/vln/vlm/zdtaichu_client.py:154  ZDTaichuModelClient(backend_factory, encoder=DefaultObservationEncoder())；generate(observation: object, instruction: str) -> str
+解析器  src/vln/intent/model_output.py:138  parse_model_output(raw_text: str) -> AgentIntent
+Intent 契约  src/vln/intent/agent_intent.py:157  REQUIRED_FIELDS=("contract_version","intent_id","action","target")；REQUIRED_TARGET_FIELDS=("x","y","heading")；校验入口 AgentIntent.from_payload（:224）
+调用点  src/vln/pipeline.py:93、:218  单轮与循环内均先 parse_model_output 再 build_request（fail-closed）
+
+调用链（已按源码逐行核对）：
+_build_messages → processor.from_messages(messages, return_tensors="pt")（:298）→ _move_to_model_device → torch.inference_mode() + model.generate(inputs, max_new_tokens, do_sample)（:313-317）→ _strip_prompt_tokens = output_ids[:, prompt_len:]（:243）→ processor.batch_decode(generated, skip_special_tokens=True)（:326）→ _first_decoded_text。
+
+对应单元测试（本轮只读，未执行 pytest）：
+tests/vln/test_zdtaichu_backend.py（约 47 个用例：惰性加载/缓存、消息构造、参数默认值与可配置、切片与解码、各类失败 → ModelCallError、str/bytes 图像拒收、think 前缀被严格解析器拒绝、revision 不可变、导入期不拉入 torch/transformers/PIL/client/ipc）。
+tests/vln/test_zdtaichu_client.py、tests/vln/test_model_output.py、tests/vln/test_pipeline.py；均为离线 fake（不加载真实模型）。
+
+本轮实测验证（python -B，无副作用写入）：在 vln-zdtaichu 环境中 import vln.vlm.zdtaichu_backend 成功，且导入后 torch/transformers/PIL/vln.client/vln.ipc 均未进入 sys.modules。
+
+环境实测版本
+
+项  实测值
+
+测试/开发解释器  /home/gaosong/anaconda3/bin/python = 3.13.5（PATH 中 python/python3 均指向它；pytest 已装；无 transformers）
+推理环境  /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python = 3.13.16
+torch  2.10.0+cu129（torch.version.cuda=12.9）
+CUDA  is_available=True，2× RTX 4090（各 25,250,627,584 B），bf16_supported=True
+transformers  5.3.0
+其他  torchvision 0.25.0+cu129、accelerate 1.15.0、safetensors 0.8.0、timm 1.0.30、numpy 2.5.2、Pillow 12.3.0、requests 2.34.2、tokenizers 0.22.2、packaging 26.3
+原生支持  transformers 5.3.0 含 models/qwen3_5（modeling.py 依赖）；435 个模型目录中 cradio/zdtaichu 零命中 → 必须 trust_remote_code=True
+
+模型目录 /home/gaosong/models/ZDTaichu5.0-9B/ 存在，21 个文件（5 个 shard + tokenizer.json + 15 个加载关键文件）；config.json、model.safetensors.index.json、tokenizer.json、chat_template.jinja 均存在。
+
+auto_map 与自定义代码加载路径
+
+config.json（model_type=zdtaichu5_0，transformers_version=5.3.0）的 auto_map：
+
+auto_map 键  目标模块
+
+AutoConfig  configuration.ZDTaichu5_0_Config
+AutoImageProcessor  image_processing.ZDTaichu5_0_ImageProcessor
+AutoModel / AutoModelForCausalLM  modeling.ZDTaichu5_0_ForConditionalGeneration
+AutoProcessor  processing.ZDTaichu5_0_Processor
+
+实际会执行的模块及其直接依赖：
+__init__.py → 导入全部 4 个模块；
+configuration.py → cradio_config.py（RADIOConfig）；
+modeling.py → cradio_model.py（RADIOModel）、transformers.models.qwen3_5.modeling_qwen3_5（native，存在）；LLM 由 Qwen3_5ForCausalLM(config.llm_config) 在内存中构造（:217），modeling.py 内无 from_pretrained → 无嵌套下载；
+image_processing.py → torchvision.transforms；
+processing.py → 惰性导入 vision_utils.process_vision_info（:480，位于 from_messages 内）。
+
+因此一次真实加载的可达执行面 = 这 8 个 .py（trust_remote_code=True）。
+
+本次范围内的重要执行风险及证据
+
+#  风险  证据  可达性判定
+
+R1  图像输入触发网络下载  vision_utils.py:118-130 requests.get(image, timeout=30)（http/https）、Image.open（file:///base64/本地路径）  经本适配器不可达：_reject_untrusted_image（zdtaichu_backend.py:158-176）对 str（URL 或路径）与 bytes 一律抛 UntrustedImageInputError；仅 PIL 对象走 isinstance(image, Image.Image) 分支（:116），无网络
+R2  子进程/命令执行/动态加载  8 个 .py 中 subprocess/os.system/os.popen/eval(/exec(/__import__/torch.load/pickle/shutil 零命中  未发现
+R3  惰性导入与探测  vision_utils.py:333 importlib.util.find_spec("decord")（仅探测，不加载）、:339 os.getenv("TAICHU_VIDEO_READER")、:257 import decord / :295 from torchvision import io（函数内，仅视频路径）  视频路径不可达（适配器只产生 {"type":"image"} / {"type":"text"}）
+R4  默认思考块 → 严格解析器拒绝  模板 chat_template.jinja:147-153：enable_thinking 未定义时输出 \n；processing.py:488-493 调用 apply_chat_template 不透传 enable_thinking  可达，属设计已知冲突（test_zdtaichu_backend.py:636 已固化该行为）
+R5  默认加载指向网络 revision，与本地资产来源不一致  代码 MODEL_REVISION = bc125a98…（HF）；本地资产取自 ModelScope 逐文件 revision（264729807a96… ×15、模板 64257a5b78a9…）；~/.cache/huggingface/hub 不存在，HF_/TRANSFORMERS_* 环境变量未设置  可达且会失败：默认路径将请求 huggingface.co（历史证据为不可达），本地已验证资产无法经默认参数使用
+R6  生成配置冲突  generation_config.json do_sample=true / top_k=20 / top_p=0.95，而适配器默认 do_sample=False、README 示例亦为 False  需显式固定，否则运行不可复现
+
+补充：本地 14 个加载关键文件与 /tmp/zdt-verify/（docs 记录为 HF 固定 revision 副本）逐一同哈希；仅 chat_template.jinja 不同（7,756 B vs 7,757 B）。
+
+边界声明：以上仅针对本次加载路径的有限静态检查，不构成完整安全审计；未为检查而导入任何自定义模块。
+
+模板版本确认
+
+本地 chat_template.jinja：7,757 B，SHA-256 d2cb9a5730cdd5f44bce3ada2dc1b0e00c6c59788b6d1c4d8d49c40a274dffb0。
+与缓存第三方元数据 /tmp/vln-02c-source-trust/ms-files.json 中该条逐字一致：Revision=64257a5b78a96e7ce4a1c9f10699ea65c350f595、Sha256 同值、Size=7757；下载脚本 /tmp/vln-04b/fetch15.sh:6 的 CT=64257a5b78a96e7ce4a1c9f10699ea65c350f595 同值。
+结论：内容身份得到确认（本地 = 记录在案的 ModelScope 元数据与下载常量）。但该链条依赖本地缓存的第三方 API 响应与脚本常量，未重新下载核验，也无仓库签名背书。
+同时确认：HF 固定 revision 侧模板（/tmp/zdt-verify，7,756 B，a4aee8af…）与本文件不同，两者不构成等价；模板版本选择仍属未决负责人决策（对应既有 B-5）。
+
+真实推理前的阻断项
+
+授权门：trust_remote_code=True 将执行 8 个自定义 .py 文件，G3/G4 尚未获授权。
+模型寻址：默认 model_id=TaichuAI/ZDTaichu5.0-9B + HF revision 会走网络且本机无 HF 缓存；使用已验证的本地资产需改为传入本地目录（并明确 revision 语义）。
+思考块 vs 纯 JSON 解析：默认路径开启 thinking，原始输出非纯 JSON，parse_model_output 必然 fail-closed 拒绝；需负责人决定「关闭 thinking」还是「后端内显式、可单测地剥离」，不得放宽解析器。
+采样参数：do_sample 取值需显式固定（配置 true vs 适配器/README false）。
+模板版本选择：MS 7,757 B 与 HF 7,756 B 二选一。
+可观测性：现有 -> str 接口不暴露 token 数/是否截断（既有 08B 评审 R-1 已记录）。
+未测量项：权重加载显存占用（本轮未加载，无法给出实测值）。
+
+推荐的最小文本推理方案（本轮未执行）
+
+建议采用仓库外脚本（PYTHONPATH=src，以 vln-zdtaichu 解释器运行），只调用后端与解析器，物理上不触及 Host/IPC：
+
+/home/gaosong/.../zdt_smoke.py  （仓库外；只做一次文本推理）
+from vln.vlm import ZDTaichuBackend, PreparedObservation, load_zdtaichu_runtime
+from vln.intent import parse_model_output
+
+backend = ZDTaichuBackend(
+    runtime_factory=lambda: load_zdtaichu_runtime(
+        model_id="/home/gaosong/models/ZDTaichu5.0-9B",  # 本地目录，非 HF id
+        revision=None,                                    # 本地目录下不依赖远端 revision
+        trust_remote_code=True,                           # 需负责人授权
+        torch_dtype="bfloat16", device_map="auto",
+    ),
+    max_new_tokens=1024, do_sample=False,                 # 显式固定，覆盖配置默认
+)
+raw = backend.generate(
+    PreparedObservation(text=""),
+    "",
+)
+print(repr(raw))                                          # 原样记录，不做修复
+try:
+    print(parse_model_output(raw))                        # 仅作诊断，失败即如实记录
+except Exception as exc:
+    print("PARSE_REJECTED:", type(exc).__name__, exc)
+
+要点：先做纯文本（无图像）以最小化可达面；运行前设置 HF_HUB_OFFLINE=1 使任何意外网络请求立即失败；记录 config.json、chat_template.jinja 的 SHA-256 与模型目录；禁止启动 Host/Runtime/Capability/Stub，禁止 parking.move，禁止放宽解析器或猜测坐标；使用 python -B 避免向仓库写入字节码。
+
+本轮明确未执行的操作
+
+未加载模型、未调用 from_pretrained()/from_messages()/generate()、未导入任何模型仓库自定义 Python 模块、未启用 trust_remote_code、未产生任何真实推理输出；未安装/升级依赖、未联网下载；未启动 Host/Runtime/Capability/Stub Executor；未修改、删除、移动、创建或覆盖任何文件（全程 python -B，输出仅打印到终端，未重定向到仓库内文件）；未执行任何 Git 写操作（HEAD/stash/分支与开始时一致）；未触碰 Agent-Kernel/。等待负责人审阅后再决定是否进入真实模型推理。

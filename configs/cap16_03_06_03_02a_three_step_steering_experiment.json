@@ -1,0 +1,105 @@
+{
+  "schema": "vln.carla.steering_experiment.v1",
+  "spec_id": "cap16-03-06-03-02a-three-step",
+  "description": "Minimal three-step bounded steering-response experiment for one production Entry segment. Preparation only.",
+  "steps": [
+    {
+      "step_id": "left",
+      "steer": -0.3,
+      "speed_cap_mps": 0.15,
+      "max_sim_seconds": 1.0,
+      "max_distance_m": 0.15,
+      "reverse": false,
+      "reverse_supported": false,
+      "reverse_unsupported_reason": "physical reverse steering sign is UNKNOWN; fail closed"
+    },
+    {
+      "step_id": "straight",
+      "steer": 0.0,
+      "speed_cap_mps": 0.15,
+      "max_sim_seconds": 1.0,
+      "max_distance_m": 0.15,
+      "reverse": false,
+      "reverse_supported": false,
+      "reverse_unsupported_reason": "physical reverse steering sign is UNKNOWN; fail closed"
+    },
+    {
+      "step_id": "right",
+      "steer": 0.3,
+      "speed_cap_mps": 0.15,
+      "max_sim_seconds": 1.0,
+      "max_distance_m": 0.15,
+      "reverse": false,
+      "reverse_supported": false,
+      "reverse_unsupported_reason": "physical reverse steering sign is UNKNOWN; fail closed"
+    }
+  ],
+  "dt_s": 0.05,
+  "totals": {
+    "step_count": 3,
+    "max_total_sim_seconds": 3.0,
+    "max_total_distance_m": 0.45,
+    "max_abs_steer": 0.3,
+    "max_speed_cap_mps": 0.15
+  },
+  "stop_conditions": {
+    "collision": true,
+    "boundary_clearance": true,
+    "obstacle_clearance": true,
+    "safety_stop": true,
+    "operator_abort": true,
+    "time_limit": true,
+    "distance_limit": true
+  },
+  "hard_limits": {
+    "max_abs_steer_normalized": 0.9,
+    "max_speed_cap_mps": 0.35,
+    "min_step_sim_seconds": 0.1,
+    "max_step_sim_seconds": 3.0,
+    "max_total_sim_seconds": 20.0,
+    "max_step_distance_m": 2.0,
+    "max_total_distance_m": 10.0,
+    "max_steps": 24
+  },
+  "execution": {
+    "auto_execute": false,
+    "executed": false,
+    "creates_session": false,
+    "creates_permit": false,
+    "moves_vehicle": false,
+    "reason": "preparation only; a separately authorized production run is required"
+  },
+  "execution_preconditions": [
+    "human authorization recorded for this single run",
+    "existing signer-capable Kernel Host selected explicitly",
+    "existing Agent-Kernel session reused; no second mission runtime",
+    "parking.move single-use permit + HMAC bridge token",
+    "collision, boundary, obstacle and SAFE_STOP gates enabled and unchanged",
+    "steering telemetry fail-closed guard active for every step",
+    "operator ready to abort; time and distance limits armed"
+  ],
+  "reuse": {
+    "session": "existing Agent-Kernel session",
+    "capability": "parking.move",
+    "authorization": "single-use permit + HMAC bridge token",
+    "control_executor": "existing production Entry handler",
+    "speed_law": "unchanged production throttle/brake law",
+    "gates": [
+      "collision",
+      "boundary_clearance",
+      "obstacle_clearance",
+      "SAFE_STOP"
+    ],
+    "steer_override_only": true
+  },
+  "provenance": {
+    "source": "CAP-16.03.06-03-02A minimal production experiment integration",
+    "validated_by": "vln.carla.steering_experiment.load_spec"
+  },
+  "notes": [
+    "Three steps execute in one Entry segment, one runtime and one permit.",
+    "The experiment speed cap 0.15 m/s is below the 0.35 m/s production Entry cap.",
+    "Steer is the only override; throttle/brake and every safety gate are the existing production laws.",
+    "Reverse is not scheduled because its steering sign is UNKNOWN."
+  ]
+}

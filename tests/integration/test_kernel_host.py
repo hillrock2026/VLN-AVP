@@ -435,7 +435,6 @@ _INVALID_PARKING_PAYLOADS = [
         id="s3-missing-action",
     ),
     pytest.param(_intent_payload(extra={"velocity": 1.0}), id="s3-unknown-top-level-field"),
-    pytest.param(_intent_payload(contract_version="2"), id="s4-wrong-version"),
     pytest.param(_intent_payload(contract_version=1), id="s4-version-not-string"),
     pytest.param(_intent_payload(action="parking.stop"), id="s5-wrong-action"),
     pytest.param(_intent_payload(intent_id="   "), id="s6-blank-intent-id"),
@@ -478,6 +477,30 @@ def test_parking_move_stub_rejects_invalid_payload(client: HostClient, payload: 
     assert response.error["code"] == ErrorCode.CAPABILITY_INVOCATION_FAILED
     # The stub cannot emit an IPC-layer code; it must not be reported as one.
     assert response.error["code"] != ErrorCode.INVALID_FIELD
+
+
+def test_parking_move_v2_without_envelope_is_rejected_at_envelope(
+    client: HostClient,
+) -> None:
+    """CAP-16-02-03-02A-03C-02: a v2 claim requires the experiment envelope.
+
+    ``contract_version: "2"`` is no longer an invalid *v1* field that reaches
+    the stub; it is an AgentIntent v2 request and is rejected before any
+    Session/Runtime is created when the envelope is missing.
+    """
+
+    payload = _intent_payload(contract_version="2")
+    response = client.request_line(
+        _parking_request_line("k-park-v2-no-env", payload)
+    )
+    assert response.host_kind == HostKind.KERNEL
+    assert response.accepted is False
+    assert response.submission_status is None
+    assert response.execution_status is None
+    assert response.output is None
+    assert response.ok is False
+    assert response.error is not None
+    assert response.error["code"] == ErrorCode.INVALID_FIELD
 
 
 def test_parking_move_blank_payload_is_rejected_at_envelope(client: HostClient) -> None:

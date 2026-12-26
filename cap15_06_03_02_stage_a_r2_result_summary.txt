@@ -1,0 +1,147 @@
+CAP-15-06-03-02 Stage A run result summary
+=========================================
+
+Command (authorized by user):
+  /home/gaosong/workspace/.venv-carla010/bin/python scripts/cap130102_graph_parking.py
+    --host 127.0.0.1 --port 2000
+    --scenario-config configs/cap15_05_06_01a_w7_bay03_intent_consistent.json
+    --output-dir docs/evidence/cap-15-06-03-02/carla/stage-a-r2
+    --session-id cap15-06-03-02-stage-a-r2
+    --live-planning --live-grounding-only
+    --live-active-observation --live-active-views 3
+    --live-model-url http://127.0.0.1:8100
+    --max-new-tokens 4096 --model-timeout 240
+
+Result: exit code 3
+Window: 2026-11-27T06:30:56Z -> 2026-11-27T06:33:54Z (~2m58s)
+Output dir: docs/evidence/cap-15-06-03-02/carla/stage-a-r2
+Console log: cap15_06_03_02_stage_a_r2_stdout.txt
+
+1. Initial grounding (before targeted observation)
+-----------------------------------------------
+status:                 LIVE_GROUNDING_NOT_READY_AFTER_REOBSERVE (intermediate)
+live_grounding:         NOT_GROUNDED / NOT_READY
+blocking_reasons:       OCCUPANCY_CONFLICT, NO_TARGET_WITH_VACANT_EVIDENCE
+occupancy_counts:       CONFLICT=1, UNKNOWN=235
+
+Unresolved claim:
+  evidence_id:          normal_03_v1_170550305
+  frame_id:             170550305
+  model_text:           "A: 占用 / Selected: 无法确定"
+  critical_occluded_ratio: 0.3375
+  occluder:             actor 1852 vln_cap07a_parked_bay11 (vehicle.dodge.charger)
+  status:               EXCLUDED with CRITICAL_REGION_PARTIALLY_OCCLUDED +
+                        UNRESOLVED_OCCUPIED_SIGNAL
+
+2. Targeted active observation (real CARLA + real Taichu)
+----------------------------------------------------------
+Claim targeted:         normal_03_v1_170550305
+Plan:                   targeted-plan-38466ca88ab5d8ea
+Candidate generation:   68 candidates evaluated, occluder-aware bearing sectors
+Acquired views (3/3):   NEW_FRAME, all ACQUIRED
+
+  view 00: targeted_s7.31_b40.0_h2.0_f120
+    frame:              170550455
+    camera world:       x=-3.9018 y=-16.4354 z=7.8020 yaw=-139.9811 pitch=-6.8862
+    model_text:         "A: 空闲 / Selected: A"
+    measured critical:  0.0 (occlusion verified)
+    image:              targeted_00_..._raw_170550455.png
+                        targeted_00_..._volume_170550455.png
+
+  view 01: targeted_s7.31_b40.0_h2.8_f120
+    frame:              170550480
+    camera world:       x=-3.9018 y=-16.4325 z=8.6020 yaw=-139.9641 pitch=-12.9609
+    model_text:         "A: 空闲 / Selected: A"
+    measured critical:  0.0 (occlusion verified)
+    image:              targeted_01_..._raw_170550480.png
+                        targeted_01_..._volume_170550480.png
+
+  view 02: targeted_s7.31_b30.0_h2.0_f120
+    frame:              170550505
+    camera world:       x=-3.1711 y=-17.4789 z=7.8057 yaw=-149.9785 pitch=-6.9152
+    model_text:         "A: 空闲 / Selected: A"
+    measured critical:  0.0 (occlusion verified)
+    image:              targeted_02_..._raw_170550505.png
+                        targeted_02_..._volume_170550505.png
+
+3. Occupancy reassessment (same production fusion rules)
+--------------------------------------------------------
+occupancy:              VACANT
+decision_code:          VACANT_SUFFICIENT
+sufficient:             true
+resolved claims:        normal_03_v1_170550305
+unresolved claims:      none
+resolving evidence:     targeted_00 (170550455), targeted_01 (170550480),
+                        targeted_02 (170550505), 3 independent views
+claim critical:         0.3375 -> resolving critical: 0.0
+claim retained:         yes, still present and EXCLUDED with an explicit
+                        RESOLVED_BY_TARGETED_OBSERVATION note
+
+4. Grounding after re-observation
+---------------------------------
+grounding_status:       GROUNDED
+planning_readiness:     READY_FOR_PLANNER_ADAPTER
+selected_bay_id:        bay03
+selected_slot_node_id:  park_slot
+selected_candidate_key: scene-candidate:ab03-scene-20261127T063058Z-f170550232:
+                        0bb7028c3779:cand:L5.785:-1107:-2100:h0:l806x238
+blocking_reasons:       []
+
+5. Next production gate failed: live joint planner input
+--------------------------------------------------------
+live_planner.status:    PLANNER_INPUT_INVALID
+gate_status:            PLANNER_INPUT_INVALID
+planner_call_count:     0
+blocking_reasons:       TARGET_GEOMETRY_CENTER_MISMATCH:1.573
+
+Measured values:
+  scene candidate center: (-11.066795, -21.003217)
+  registered bay03 center: (-9.5, -21.14)
+  center distance:         1.572754 m
+  gate tolerance:          0.5 m (src/vln/carla/planner_adapter.py:107,779)
+  candidate size:          8.056 m x 2.38 m
+  production bay03:        x[-14.4,-4.0], y[-22.39,-19.89] (10.4 m x 2.5 m)
+  identity overlap:        0.652101 (accepted by live identity mapping)
+  identity center_delta:   1.572755 m (recorded, not rejected upstream)
+  candidate/production polygon overlap gate: not reached as blocker (center
+  check failed first); upstream identity mapping accepted the 0.652 overlap.
+
+Interpretation:
+  Targeted observation resolved the occupancy conflict with three real,
+  independent VACANT views at zero critical occlusion. The next blocker is a
+  geometry-link inconsistency between the scene candidate center and the
+  registered bay03 measured profile: identity mapping accepts overlap 0.652
+  with center_delta 1.573 m, while the planner gate requires <= 0.5 m. No
+  planner call was made and no SkillGraph/Kernel Session was created.
+
+6. Safety / lifecycle
+---------------------
+Kernel Session:         none (session = {})
+Vehicle motion:         none (grounding-only; ego stopped)
+parking_completed:      false
+cleanup.leftover_vln_actors: 0
+cleanup.destroy_errors:      []
+
+7. Evidence paths
+-----------------
+  result.json
+  graph/live_grounding.json
+  graph/live_grounding_after_reobserve.json
+  graph/live_planner_result.json
+  graph/live_occupancy.json
+  target_binding/targeted_observation/00_targeted-..._request.json
+  target_binding/targeted_observation/00_targeted-plan-..._plan.json
+  target_binding/targeted_observation/acquisitions.json
+  target_binding/targeted_observation/occupancy_reassessment.json
+  target_binding/targeted_observation/targeted_00...json + raw/volume PNG
+  target_binding/targeted_observation/targeted_01...json + raw/volume PNG
+  target_binding/targeted_observation/targeted_02...json + raw/volume PNG
+  target_binding/live_grounding/round_02_v1.json + raw/overlay PNG
+
+8. Next step (not executed)
+---------------------------
+Do not run the full E2E yet. The immediate blocker is the geometry-link
+consistency between the unique scene candidate and the registered bay03
+profile. A minimal fix/diagnosis is required before any Session or motion;
+do not relax the occupancy, clearance, collision, or final-verification
+thresholds.

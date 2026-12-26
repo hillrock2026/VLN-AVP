@@ -27,18 +27,71 @@ IssueRuntimeExecutionAuthority(Runtime&)
 It emits `"host_kind": "kernel"` and a real `execution_status` derived from
 the Kernel's own `ak::ExecutionResult`, not a fabricated value.
 
-### Scope of this first loop
+### Scope of this host
 
-- Executes **only** the test-domain capability `test.echo`, which returns
-  `"[kernel-echo]:" + payload` after passing through the Runtime's
-  capability-registration, submission and observation path.
+- Executes the test-domain capability `test.echo` and the `parking.move`
+  capability declared by `AgentIntent` v1.
+- `parking.move` is simulation-only by default: it validates the intent and
+  echoes it as `stub_completed`. With the optional CARLA execution bridge
+  below it executes a real CARLA segment and returns the measured pre/post
+  vehicle state.
 - The host does NOT bypass authorization: it obtains its port only through
   `IssueRuntimeExecutionAuthority`. It never constructs
   `RuntimePublicApiAdapter` directly.
-- No navigation, `NAVIGATE_TO`, robot, model or hardware capability exists.
-- This proves the **first real Kernel integration loop only**. It is NOT
-  evidence that the K0 gate is closed, that arbitrary consumers can no longer
-  bypass authorization, or that anything is production-safe.
+- No `NAVIGATE_TO`, robot, model or other hardware capability exists. The
+  model, route arbitration and safety gate remain outside the Kernel.
+- This is a minimal integration. It is NOT evidence that the K0 gate is
+  closed, that arbitrary consumers can no longer bypass authorization, or
+  that anything is production-safe.
+
+### Optional CARLA execution bridge (M1-VLN-CARLA-02)
+
+The C++ host cannot import the CARLA Python API. When real CARLA execution is
+required, the host is started with a loopback execution bridge:
+
+| Variable | Meaning |
+|---|---|
+| `VLN_CARLA_EXEC_BRIDGE` | `host:port` of the CARLA execution bridge (`127.0.0.1:<ephemeral>`). |
+| `VLN_CARLA_EXEC_TOKEN` | Required non-blank bridge token. Never logged. |
+| `VLN_CARLA_EXEC_TIMEOUT_MS` | Per-execution timeout, default `180000`, max `600000`. |
+
+With the bridge configured, the registered `parking.move` invoker calls the
+bridge synchronously and returns only after the CARLA controller has stopped
+the vehicle and the real post-execution state was read. The response is output
+v2 (`execution_mode="carla"`) and the host recomputes `moved_m` from the real
+pre/post states. Without the bridge, the original simulation-only stub is used
+unchanged. An invalid bridge configuration makes the host exit with code `3`
+instead of silently falling back to the stub.
+
+The bridge is an execution transport, not an authorization bypass: the host
+still reaches the invoker only through `IssueRuntimeExecutionAuthority` →
+`Port().Submit/Observe` → `Runtime::Run`. The bridge additionally requires a
+token and a single-use, round-scoped execution permit. The POSIX build is
+supported; a Windows host build returns a deterministic failure if a bridge is
+configured.
+
+### Kernel authorization signer (CAP-16-02-03-02A-03C-02)
+
+The host owns one `HmacSha256Signer` for experimental AgentIntent v2 requests.
+It is configured through the same environment mechanism as the bridge:
+
+| Variable | Meaning |
+|---|---|
+| `VLN_KERNEL_AUTHORIZATION_KEY` | Raw key bytes, or `hex:<hex>`; at least 32 bytes. Never logged. |
+| `VLN_KERNEL_AUTHORIZATION_KEY_ID` | Non-blank key id (<= 128 characters). |
+
+An absent, partial or invalid configuration leaves ordinary v1 requests
+working but rejects every v2 request (`authorization-unavailable` /
+`authorization-config-invalid`) before any Session or Runtime is created. The
+host never falls back to an unsigned factory or a built-in test key for a v2
+request, and the signer runs before `Runtime::Run`. The signed proof is copied
+from `RuntimeSubmissionResult.authorization` into the optional response field
+`authorization` (`algorithm`, `key_id`, `digest`, `signature`). A proof is not
+an ExecutionPermit.
+
+The CARLA bridge request now also carries `raw_payload`: the exact UTF-8
+payload string the Kernel signed. The existing parsed `payload` object is
+unchanged for the current bridge.
 
 ### Known limits (do not overstate)
 
@@ -55,9 +108,18 @@ the Kernel's own `ak::ExecutionResult`, not a fabricated value.
 
 ### Building
 
-The build consumes a **clean** Agent-Kernel source tree via
-`git archive <sha>` (never the dirty working tree), and a JSON library. This
-CMake file hardcodes no machine path; both inputs are supplied by the caller:
+The build consumes an Agent-Kernel source tree and a JSON library. This CMake
+file hardcodes no machine path; both inputs are supplied by the caller. For a
+release build use a **clean** tree obtained with `git archive <sha>`; that
+archive must include the `authorization` sources added by
+CAP-16-02-03-02A-03C. CMake now fails closed if the tree lacks
+`authorization_proof.hpp`, `authorization_signer.hpp`,
+`authorization_signer.cpp`, or a signer-aware `RuntimePublicApiAdapter`, so an
+old archive cannot silently produce an unsigned host.
+
+While the signer change is still uncommitted, point `AGENT_KERNEL_SOURCE_DIR`
+at the embedded development worktree (`<repo>/Agent-Kernel`). This reads the
+existing files without committing, stashing or modifying either tree:
 
 ```
 cmake -S runtime_host -B <build-dir> -G Ninja \
@@ -69,8 +131,9 @@ cmake --build <build-dir> --target kernel_host
 
 - `AGENT_KERNEL_SOURCE_DIR` must expose
   `include/agent_kernel/runtime_integration/runtime_execution_authority.hpp`
-  (baseline `a1ea295f0b6da95ccd9140ac7433d8d3bde9b5a2`, obtained with
-  `git archive`).
+  and the authorization signer sources; CMake verifies both.
+- `-DVLN_HOST_BUILD_TESTS=ON` also builds the offline
+  `agent_intent_version_test` executable (no Kernel, CARLA or motion).
 - `NLOHMANN_JSON_INCLUDE_DIR` must contain `<nlohmann/json.hpp>`
   (nlohmann/json, MIT). No new third-party dependency is added by VLN-AVP.
 - Build requirements: C++20 compiler, CMake >= 3.22, Ninja. On MSVC the host

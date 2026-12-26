@@ -1,0 +1,69 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-03-01",
+ "generated_utc": "2026-11-17T01:35:34.990069+00:00",
+ "repository": {
+  "branch": "cap-12-03-05-04-01-ground-plane-e2e",
+  "head": "5e6bee4d4ca0fde5c9a6b3e7c8a926a049ac211e"
+ },
+ "python": {
+  "version": "3.13.5 | packaged by Anaconda, Inc. | (main, Jun 12 2025, 16:09:02) [GCC 11.2.0]",
+  "implementation": "CPython",
+  "platform": "Linux-6.8.0-79-generic-x86_64-with-glibc2.35"
+ },
+ "f_merged_evidence": {
+  "directory": "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence",
+  "files": {
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/cell_provenance.json": "92b431bedb126f95d56b0ed387ab55927cf2d20c5d589ab47a6078524ecf270a",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/corridor_geometry.json": "bc4d634c10022f6fc67f380f3f86288d429e03aac94eafb6fe72f119ce1470d9",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/merge_manifest.json": "2740996d4a3f2589881d23da5a20e54f0edc73bbe481a0e4c74f6784a98bf6b1",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/merge_summary.json": "c11c75e94f5d5d75b7976db5e69b23d1d877e02f7fa5f610ada5c2a120fedffa",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/path_corridor_classification.json": "e451c007901afe10f993eb3db7e2e8a8465dd6ed7b3d0fe9200f8917740ffc39"
+  }
+ },
+ "historical_evidence": {
+  "docs/evidence/cap-12-03-07-03-03-03c/03i-02-scene-entry-planning-01/candidate_results.json": "387dd3727273d9df26ed5ba1e76686343573513a94daa54f6babea20a4b6efc9",
+  "docs/evidence/cap-12-03-07-03-03-03c/03i-02-scene-entry-planning-01/entry_plan.json": "5f42dd7306b5a486d09d6d408758503adb847392e3296f8cfd1ec2ea859efc87",
+  "docs/evidence/cap-12-03-07-03-03-03c/03i-02-scene-entry-planning-01/README.md": "e924167164a5e62d13ae379735b09f2ae69c58b0bcd27da32387e1de2f33744e"
+ },
+ "source_sha256": {
+  "src/vln/carla/kinodynamic_connector_search.py": "ccf658c6d8e50c65349180d0448ac1452d067255530e02f02f0c9f4d467592ef",
+  "src/vln/carla/scene_approach_planning.py": "894de77334e11ab2d214acbe2c760f9a6dc026e559a946d0ef54df988d320e82",
+  "src/vln/carla/north_w6_connector_search.py": "6fe1060fc7b1a4fb611b27cb3c9c4b920d633c3fa595b3a4d9a82ad0231cc6bd",
+  "src/vln/carla/north_w6_alternative_connector.py": "10432d3275960fa7750d64e8663654688daf10e977962ec5fdbf080c634fd246",
+  "src/vln/carla/entry_route.py": "e1d34c60020d70bc4dd9f582dcc034ff8269c99e225cc91f6f3d224fff8e5cd0"
+ },
+ "changed_production_file": {
+  "path": "src/vln/carla/north_w6_connector_search.py",
+  "change": "added 'HYBRID_ASTAR' to the PathCandidate family label enum; evaluate_candidate logic, thresholds and checks are unchanged"
+ },
+ "search_scene": {
+  "entry_plan_status": "OK",
+  "entry_candidate_id": "bay_w7_north_strip_approach_entry",
+  "entry_reference_xy_m": [
+   -2.5,
+   -13.025
+  ],
+  "start_pose": {
+   "x": -5.1,
+   "y": -9.9,
+   "yaw_deg": -75.0
+  },
+  "footprint": {
+   "half_length_m": 2.503,
+   "half_width_m": 0.94,
+   "length_m": 5.006,
+   "width_m": 1.88,
+   "front_margin_m": 0.3
+  },
+  "wheelbase_m": 3.0,
+  "max_steer_deg": 45.0,
+  "min_legal_radius_m": 3.0
+ },
+ "limitations": [
+  "Bounded resolution search; same-key pruning is an approximation.",
+  "Full-footprint sampling at 0.10 m is not a continuous proof.",
+  "No kinematic controller validation and no vehicle execution.",
+  "UNKNOWN is never promoted to CLEAR; exploratory results stay UNKNOWN."
+ ]
+}

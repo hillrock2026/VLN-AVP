@@ -1,0 +1,247 @@
+{
+  "schema": "vln.acquisition.scene_inventory.v1",
+  "inventory_id": "cap18-01-multi-scene",
+  "map": {
+    "name": "Carla/Maps/UndergroundCarPark",
+    "supported_maps": ["UndergroundCarPark"]
+  },
+  "runtime": {
+    "carla_host": "127.0.0.1",
+    "carla_port": 2000,
+    "model_url": "http://127.0.0.1:8100",
+    "python_executable": "/home/gaosong/workspace/.venv-carla010/bin/python",
+    "kernel_host": "/home/gaosong/workspace/Agentic_Program/m1-cap08b02-build/kernel_host",
+    "kernel_exec_timeout_ms": 180000,
+    "model_timeout_s": 240.0,
+    "live_timeout_s": 240.0,
+    "timeout_s": 900.0,
+    "runtime_observation": "advisory",
+    "production_mode": "declared",
+    "memory_enabled": false,
+    "max_new_tokens": 4096,
+    "live_max_new_tokens": 256,
+    "live_binding_max_new_tokens": 512,
+    "carla_evidence_python": "/home/gaosong/anaconda3/envs/LMdrive/bin/python"
+  },
+  "scenes": [
+    {
+      "scene_key": "bay03_w7",
+      "bay_id": "bay03",
+      "slot_node_id": "park_slot",
+      "execution": "kernel",
+      "usable": true,
+      "acquisition_ready": true,
+      "excluded_reason": null,
+      "description": "West-row target bay03 (south stall). Straight +x Entry from the east opening; a parked vehicle in bay11 is the standard obstacle.",
+      "geometry": {
+        "source_kind": "hardcoded_measured",
+        "module": "vln.carla.parking_verdict",
+        "sources": ["src/vln/carla/parking_verdict.py"],
+        "expect": {
+          "center_xy_m": [-9.5, -21.14],
+          "heading_deg": 180.0,
+          "slot_polygon_wh_m": [10.4, 2.5],
+          "entry_heading_deg": 180.0,
+          "mouth_side": "+x",
+          "entry_kind": "straight",
+          "boundary_kinds": ["painted"],
+          "verified_boundary": false,
+          "wheel_stop_count": 0
+        }
+      },
+      "conditions": {
+        "parked_obstacle_bay": "bay11",
+        "occlusion": "adjacent parked vehicle occludes the target on some viewpoints",
+        "notes": "production conservative 2.5 m row polygon; entry opening at x=-4.0"
+      },
+      "acquisition": {
+        "runner": "cap130102_graph_parking",
+        "scenario_configs": [
+          "configs/cap12_w7_yaw90_scenario.json",
+          "configs/cap12_03_01_start01_lateral.json",
+          "configs/cap12_03_01_start02_longitudinal.json",
+          "configs/cap12_03_02_start02_w6_heading.json",
+          "configs/cap12_03_02_start03_w4_spatial.json",
+          "configs/cap_learn_02_02_w7_bay03_yaw100.json"
+        ],
+        "repeat": 3,
+        "runtime_observation": "advisory",
+        "production_mode": "declared"
+      },
+      "behavior_targets": ["APPROACH", "ALIGNMENT", "ENTRY", "POSE_REFINEMENT", "REOBSERVATION", "RECOVERY"]
+    },
+    {
+      "scene_key": "bay11_w4",
+      "bay_id": "bay11",
+      "slot_node_id": "bay11_slot",
+      "execution": "kernel",
+      "usable": true,
+      "acquisition_ready": true,
+      "excluded_reason": null,
+      "description": "West-row target bay11 (north stall) one stall north of bay03. R3.5 arc Entry with a parked vehicle in bay03 as the obstacle.",
+      "geometry": {
+        "source_kind": "hardcoded_measured",
+        "module": "vln.carla.parking_verdict",
+        "sources": [
+          "src/vln/carla/parking_verdict.py",
+          "src/vln/carla/underground_carpark_parking.py"
+        ],
+        "expect": {
+          "center_xy_m": [-9.5, -16.14],
+          "heading_deg": 180.0,
+          "slot_polygon_wh_m": [10.4, 2.5],
+          "entry_heading_deg": 180.0,
+          "mouth_side": "+x",
+          "entry_kind": "arc",
+          "entry_arc_radius_m": 3.5,
+          "boundary_kinds": ["painted"],
+          "verified_boundary": false,
+          "wheel_stop_count": 0
+        }
+      },
+      "conditions": {
+        "parked_obstacle_bay": "bay03",
+        "occlusion": "bay03 parked vehicle closes the southern aisle on some approaches",
+        "notes": "production Entry uses the rounded R3.5 polyline in underground_carpark_parking.py"
+      },
+      "acquisition": {
+        "runner": "cap130102_graph_parking",
+        "scenario_configs": [
+          "configs/ab03_07_w4_bay11_scenario.json",
+          "configs/cap12_03_05_03a_gate_a.json",
+          "configs/ab02_02_05_near_staging_bay11_joint.json"
+        ],
+        "repeat": 4,
+        "runtime_observation": "advisory",
+        "production_mode": "declared"
+      },
+      "behavior_targets": ["APPROACH", "ALIGNMENT", "ENTRY", "POSE_REFINEMENT", "REOBSERVATION", "RECOVERY"]
+    },
+    {
+      "scene_key": "east11_east_module",
+      "bay_id": "east11",
+      "slot_node_id": "east11_slot",
+      "execution": "evidence_only",
+      "usable": true,
+      "acquisition_ready": true,
+      "excluded_reason": null,
+      "description": "East-module stall measured from live AB-03 scene geometry: 6.006x2.68 m, heading 0 deg, opening on the west face. Feeding this scene executes no motion; it archives stationary observation/fusion evidence through CAP-17.",
+      "geometry": {
+        "source_kind": "measured_json",
+        "bay_geometry": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-east11-r2/bay_geometry.json",
+        "entry_plan": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-east11-r2/entry_plan.json",
+        "expect": {
+          "center_xy_m": [0.020172, -30.5],
+          "heading_deg": 0.0,
+          "slot_polygon_wh_m": [6.006, 2.68],
+          "entry_heading_deg": 0.0,
+          "mouth_side": "-x",
+          "entry_kind": "straight",
+          "entry_candidate_id": "east11_approach_entry",
+          "boundary_kinds": ["painted"],
+          "verified_boundary": false,
+          "wheel_stop_count": 0
+        }
+      },
+      "conditions": {
+        "parked_obstacle_bay": null,
+        "occlusion": "east-module pillars and a far-bay vehicle can occlude the target floor",
+        "notes": "real measured target, visible from the archived AB-03 east/south views"
+      },
+      "acquisition": {
+        "runner": "cap17_02_03_02f_evidence_task",
+        "start_poses": [
+          {"pose_id": "east11_pose_a", "x": -9.5016508102417, "y": -30.500017166137695, "yaw_deg": -1.2206768587930128e-05},
+          {"pose_id": "east11_pose_b", "x": -9.517904281616211, "y": -28.42966079711914, "yaw_deg": -0.09479884803295135},
+          {"pose_id": "east11_pose_d", "x": -5.0010199546813965, "y": -28.398712158203125, "yaw_deg": 0.0009229084826074541}
+        ],
+        "request_types": ["OBSERVE_OCCUPANCY_REGION", "VERIFY_TARGET_BOUNDARY"],
+        "repeat": 1,
+        "max_new_tokens": 4096,
+        "timeout_s": 600.0
+      },
+      "behavior_targets": ["REOBSERVATION", "OCCUPANCY_EVIDENCE", "TARGET_BOUNDARY_EVIDENCE"]
+    },
+    {
+      "scene_key": "bay_w7_north_strip",
+      "bay_id": "bay_w7_north_strip",
+      "slot_node_id": "bay_w7_north_strip_slot",
+      "execution": "evidence_only",
+      "usable": true,
+      "acquisition_ready": false,
+      "excluded_reason": null,
+      "description": "North-strip candidate measured from the 03F merged occupancy grid: 9.622x3.8 m usable slot, heading 180 deg, east opening, one wheel stop, and a collision wall/column plus a visual-unverified east edge. Geometry is verified. A real stationary ego pose exists in AB-02-02-02A (x=-5.0997, y=-9.9013, yaw=-75.0001), but the CAP-17 evidence runner currently hardcodes the east11 target, so north-strip target parameterization is deferred to CAP-18.01B instead of shipping an unvalidated target path.",
+      "geometry": {
+        "source_kind": "measured_json",
+        "bay_geometry": "docs/evidence/cap-12-03-07-03-03-03c/03i-02-scene-entry-planning-01/bay_geometry.json",
+        "entry_plan": "docs/evidence/cap-12-03-07-03-03-03c/03i-02-scene-entry-planning-01/entry_plan.json",
+        "expect": {
+          "center_xy_m": [-8.97, -13.025],
+          "heading_deg": 180.0,
+          "slot_polygon_wh_m": [9.62219, 3.8],
+          "envelope_wh_m": [11.94, 4.05],
+          "entry_heading_deg": 180.0,
+          "mouth_side": "+x",
+          "entry_kind": "straight",
+          "entry_candidate_id": "bay_w7_north_strip_approach_entry",
+          "boundary_kinds": ["collision", "painted", "visual_unverified"],
+          "verified_boundary": false,
+          "wheel_stop_count": 1
+        }
+      },
+      "conditions": {
+        "parked_obstacle_bay": null,
+        "occlusion": "structural column/beam on the north edge and wall on the west edge",
+        "notes": "geometry verified; a recorded AB-02-02-02A ego pose exists but the CAP-17 evidence runner target is east11-hardcoded, so acquisition_ready=false until target parameterization is validated"
+      },
+      "acquisition": {
+        "runner": "cap17_02_03_02f_evidence_task",
+        "start_poses": [],
+        "request_types": ["OBSERVE_OCCUPANCY_REGION", "VERIFY_TARGET_BOUNDARY"],
+        "repeat": 1,
+        "max_new_tokens": 4096,
+        "timeout_s": 600.0
+      },
+      "behavior_targets": ["REOBSERVATION", "OCCUPANCY_EVIDENCE", "TARGET_BOUNDARY_EVIDENCE"]
+    },
+    {
+      "scene_key": "bay17_east_module",
+      "bay_id": "bay17",
+      "slot_node_id": "bay17_slot",
+      "execution": "evidence_only",
+      "usable": false,
+      "acquisition_ready": false,
+      "excluded_reason": "entry_plan_unresolved: both directions are illegal (no measured mouth boundary segment on the approach end; far-end heading incompatible)",
+      "description": "Measured east-module stall east of east11. Bay geometry is real but the Entry plan has zero legal directions, so no observation task can be grounded yet.",
+      "geometry": {
+        "source_kind": "measured_json",
+        "bay_geometry": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-01/bay_geometry.json",
+        "entry_plan": "docs/evidence/cap-15-auto-skill-demo-01b/feasibility-01/entry_plan.json",
+        "expect": {
+          "center_xy_m": [7.020172, -29.5],
+          "heading_deg": 0.0,
+          "slot_polygon_wh_m": [5.406, 2.38],
+          "entry_heading_deg": null,
+          "mouth_side": null,
+          "entry_kind": "unresolved",
+          "boundary_kinds": ["painted"],
+          "verified_boundary": false,
+          "wheel_stop_count": 0
+        }
+      },
+      "conditions": {
+        "parked_obstacle_bay": null,
+        "occlusion": "same east-module pillar row as east11",
+        "notes": "excluded from acquisition until a legal measured Entry direction exists"
+      },
+      "acquisition": {
+        "runner": "cap17_02_03_02f_evidence_task",
+        "start_poses": [],
+        "request_types": [],
+        "repeat": 1
+      },
+      "behavior_targets": []
+    }
+  ],
+  "notes": "Verified multi-scene inventory for CAP-18.01. Geometry is re-derived from the cited sources by vln.acquisition.scene_inventory; kernel executions go through the existing vln.experiment campaign runner and one Agent-Kernel session per run. Evidence-only scenes archive stationary observation/fusion evidence and never create motion or a Kernel session."
+}

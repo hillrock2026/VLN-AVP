@@ -1,0 +1,768 @@
+M1-05C3B-03-EXEC-PREP
+
+修订版本：r6（范围受控；仅修正 §2.2 退出码交叉引用与 §10 对废弃码 100 的表述；未执行任何命令）
+修订历史：r2 修复截断/缺失；r3 落实 M-1（URL 编码）/N-1（RUN_DIR 占位符与校验）/N-2（持久清单）与严格来源白名单；r4 修复 §6-1 审计一致性、§6-5 基线整数校验；r5 统一版本标记为 r5、补全 §9 退出码清单、新增 root 基线合理性门禁；r6 仅修正 §2.2 中“退出码 §10”交叉引用（→§9）并统一 §10 对废弃码 100 的表述，不改动任何实际执行逻辑。
+修订目标（本轮）：① §2.2 交叉引用指向实际列出退出码的 §9；② §10 明确 100 已废弃、当前脚本不再使用、不属于有效退出码集合，§9 仅作历史废弃记录保留。HTTPS/端口策略维持现状（不强制 HTTPS、不加端口限制、不扩大白名单）。
+
+最终裁决
+
+EXEC_PREP_READY（r6，待 GLM-5.3 独立复审确认）
+
+本裁决仅表示“执行手册文本修订完成、可供独立复审”，不代表 dry-run 已获授权执行，更不代表已安装、已下载或已加载模型。手册中的全部命令均为文本，本任务未执行其中任何一条。
+
+================================================================================
+0. 本修订版明确声明的事实边界（务必先读）
+================================================================================
+
+- 本文件是“执行手册文本”。其中所有命令均未执行、未验证；不得将“命令已写入文档”表述为“命令已执行并验证”。
+- 本任务未执行 pip install / pip --dry-run / pip download / pip wheel；未联网、未下载 wheel 或模型权重；未创建运行目录/报告/日志；未修改 Conda 环境、环境变量、项目源码/配置、Git 状态或 Agent-Kernel/；未清理缓存或临时文件。
+- 已批准的候选依赖版本、软件包索引、停止阈值在本修订版中逐字保留（见 §1），未做任何放宽或收紧。
+- 主机与解释器事实（本轮只读核验，执行时必须现场复验，不复验即不得启动）：
+  - 主机名 gaosong-NULL；Bash 环境。
+  - 目标解释器 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python → Python 3.13.16；pip 26.2.1（该环境 site-packages）。
+  - /home = /dev/sda4 ext4 rw；/（根） = /dev/sda3 ext4 rw；/home 可用约 1.25e9 KiB、根可用约 1.42e7 KiB（数值以执行时 df 为准，不引用本处快照）。
+  - pip config list 为空；环境 site-packages 仅 4 个基础包（packaging / pip / setuptools / wheel）。
+- 上述快照随环境变化而失效；本手册要求执行前重新采集，不得据本文件的旧快照推定通过。
+
+================================================================================
+1. 必须逐字保留的批准参数（本修订版未改动）
+================================================================================
+
+候选依赖（11 个，精确版本）：
+  transformers==5.3.0
+  torch==2.10.0+cu129
+  torchvision==0.25.0+cu129
+  tokenizers==0.22.2
+  huggingface_hub==1.9.2
+  safetensors==0.8.0
+  accelerate==1.15.0
+  timm==1.0.30
+  numpy==2.5.4
+  Pillow==12.3.0
+  requests==2.34.2
+
+软件包索引：
+  --index-url       https://pypi.org/simple
+  --extra-index-url https://download.pytorch.org/whl/cu129
+
+必需选项：--dry-run --ignore-installed --no-cache-dir
+必需环境控制：PYTHONNOUSERSITE=1；目标解释器使用绝对路径；仅用 -s，不加入 -E。
+
+执行约束（不得更改）：
+  - 用 Bash 执行；不得用 sh/dash 运行 Bash 专有语法（PIPESTATUS、{ ;}、数组等）。
+  - 临时目录、报告、日志全部位于 /home。
+  - 每次运行创建全新、唯一的运行目录；禁止复用旧运行目录。
+  - /home 可用空间低于 20 GiB 时停止。
+  - 根分区可用空间相较执行前基线下降超过 1 GiB 时停止。
+  - 不自动重试、不自动清理；保留运行目录与缓存。
+  - 一次受控 dry-run 允许有限网络访问；事后 URL 审计不能阻止“下载前”访问未批准主机（见 §11 K-1/K-3）。
+  - dry-run 成功（解析产物生成）不代表已获准安装或加载模型。
+
+================================================================================
+2. 执行方式与前置检查（§A）
+================================================================================
+
+2.0 执行方式
+  - 将 §2.2 起的脚本正文保存为文件（例如 /home/gaosong/tmp/ 下的一个脚本）后以 `bash <脚本>` 运行，或逐段粘贴到同一个 Bash 终端；不得用 `sh`/`dash` 运行。
+  - 全程“单次执行”：不重试、不改版本/索引/参数、不在失败后进入安装步骤。
+  - 需要第二终端运行监测脚本（§6.3）。
+
+2.1 前置检查清单（实际执行前必须逐项重新核验；任一不满足即在启动 pip 之前停止，不得自动安装缺失工具或改变环境）
+  1. 目标 Python 解释器路径存在且可执行，且其版本为 3.13.16。
+  2. pip 版本为 26.2.1，且来自目标环境 site-packages（环境身份一致）。
+  3. 目标环境初始已安装包清单（作为执行前基线证据）。
+  4. 项目源码与 Git 工作区状态（作为执行前基线证据；不得清理/更改既有工作）。
+  5. /home 与根分区的实际可用空间（作为磁盘基线）。
+  6. 运行目录/报告/日志父路径位于 /home 文件系统且可写。
+  7. 必要命令与依赖工具存在：bash、mktemp、findmnt、df、awk、grep、tee、git、stat、python（目标解释器）、pgrep/pkill（中止用）。
+  8. pip 配置为空、无 PIP_*/TMPDIR/PIP_CONFIG_FILE 等覆盖变量。
+  9. 目标环境 site-packages 仍仅 4 个基础包（packaging/pip/setuptools/wheel）。
+
+2.2 前置检查脚本（只读；任一不符即中止，退出码 §9）
+
+```bash
+#!/usr/bin/env bash
+# ============================================================================
+# M1-05C3B-03-EXEC-PREP r6 —— 单次 dry-run 执行手册（文本；未获授权不得运行）
+# 主机 gaosong-NULL | Python /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python
+# 策略：仅执行一次；任一步失败即停止并报告；不重试、不改索引/版本/参数、不安装。
+# 运行：必须用 Bash：bash <本脚本>。不得用 sh/dash。
+# ============================================================================
+set +e            # 不得在记录退出码前因 set -e 意外退出
+set +o pipefail   # 退出码显式由 PIPESTATUS 读取，不依赖管道整体状态
+set -u
+set -o noclobber  # 禁止用 > 覆盖既有文件（tee 自身用 O_TRUNC，故另加存在性检查）
+
+TARGET_PY=/home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python
+REPO=/home/gaosong/Agentic_Program/VLN-AVP
+RUNDIR_PARENT=/home/gaosong/tmp          # 仅作运行目录的父容器
+HOME_MIN_KB=20971520                     # 20 GiB，按 1 GiB = 1048576 KiB 计
+ROOT_DROP_MAX_KB=1048576                 # 1 GiB，按 1 GiB = 1048576 KiB 计
+
+# 严格正整数校验器（拒绝空/空白/非数字/小数/科学计数/负号/零）；失败一律停止，不设默认值、不回退为零
+is_pos_int() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -gt 0 ] 2>/dev/null; }
+require_pos_int() {   # $1=字段名 $2=值
+  if ! is_pos_int "$2"; then
+    echo "FATAL: 基线值无效 $1=[$2]（要求严格正整数：禁止空/空白/非数字/小数/科学计数/负数/零）"
+    exit 89
+  fi
+}
+
+# ---------- (0) 执行前基线核验（只读；任一不符即中止） ----------
+[ "$(hostname)" = "gaosong-NULL" ]                                   || { echo "FATAL: hostname mismatch"; exit 90; }
+
+# 必要工具存在性（缺失即停止，不自动安装）
+for t in bash mktemp findmnt df awk grep tee git stat pgrep pkill; do
+  command -v "$t" >/dev/null 2>&1 || { echo "FATAL: missing tool: $t"; exit 88; }
+done
+
+[ -x "$TARGET_PY" ]                                                  || { echo "FATAL: python missing"; exit 91; }
+"$TARGET_PY" -V 2>&1 | grep -q "3\.13\.16"                           || { echo "FATAL: python version"; exit 92; }
+"$TARGET_PY" -s -m pip -V | grep -q "pip 26\.2\.1"                   || { echo "FATAL: pip version"; exit 93; }
+
+# /home 必须是 rw 的 ext4，且来源与来源设备符合基线（逐字段比对，避免子串匹配误判）
+[ "$(findmnt -no SOURCE /home)" = "/dev/sda4" ]                      || { echo "FATAL: /home source"; exit 94; }
+[ "$(findmnt -no FSTYPE /home)" = "ext4" ]                           || { echo "FATAL: /home fstype"; exit 95; }
+findmnt -no OPTIONS /home | tr ',' '\n' | grep -qx "rw"              || { echo "FATAL: /home not rw"; exit 96; }
+
+# pip 配置与覆盖变量必须为空
+[ -z "$("$TARGET_PY" -s -m pip config list 2>/dev/null)" ]           || { echo "FATAL: pip config not empty"; exit 97; }
+if env | grep -qE '^(PIP_[A-Z_]+|TMPDIR|PIP_CONFIG_FILE)='; then echo "FATAL: PIP_/TMPDIR override present"; exit 98; fi
+
+# 环境身份/包基线：site-packages 仅 4 个基础包
+BASEPKGS=$("$TARGET_PY" -s -m pip list --format=freeze 2>/dev/null | awk -F== 'tolower($1)~/^(packaging|pip|setuptools|wheel)$/{print tolower($1)}' | sort | tr '\n' ' ')
+[ "$BASEPKGS" = "packaging pip setuptools wheel " ]                  || { echo "FATAL: base pkgs != {packaging,pip,setuptools,wheel}: [$BASEPKGS]"; exit 99; }
+
+# 磁盘基线（df -Pk 第 4 列为 1K 块可用量；整数 KiB，无小数取整问题）
+# 常量与基线值均须通过严格整数校验；任一不可验证即停止（不得静默禁用阈值比较）
+require_pos_int HOME_MIN_KB "$HOME_MIN_KB"
+require_pos_int ROOT_DROP_MAX_KB "$ROOT_DROP_MAX_KB"
+BASE_ROOT_AVAIL_KB=$(df -Pk /     | awk 'NR==2{print $4}')
+BASE_HOME_AVAIL_KB=$(df -Pk /home | awk 'NR==2{print $4}')
+require_pos_int BASE_ROOT_AVAIL_KB "$BASE_ROOT_AVAIL_KB"
+require_pos_int BASE_HOME_AVAIL_KB "$BASE_HOME_AVAIL_KB"
+[ "$BASE_HOME_AVAIL_KB" -ge "$HOME_MIN_KB" ]                         || { echo "FATAL: /home < 20 GiB at start"; exit 101; }
+# C：root 基线合理性门禁（fail-closed）——基线必须能构成 > 0 的有效 root 停止阈值
+[ "$BASE_ROOT_AVAIL_KB" -gt "$ROOT_DROP_MAX_KB" ]                    || { echo "FATAL: BASE_ROOT_AVAIL_KB <= ROOT_DROP_MAX_KB，无法构成有效 root 停止阈值"; exit 112; }
+echo "BASE_ROOT_AVAIL_KB=$BASE_ROOT_AVAIL_KB BASE_HOME_AVAIL_KB=$BASE_HOME_AVAIL_KB"
+```
+
+================================================================================
+3. 唯一运行目录（§B）
+================================================================================
+
+要求与设计：
+  - 运行目录每次全新唯一，用 mktemp -d 原子创建；创建失败即停止。
+  - 校验：必须存在、是目录、可写；且位于 /home 文件系统。
+  - 不允许复用旧运行目录；REPORT、LOG、TMPDIR 全部由同一个 RUN_DIR 派生（消除多处 $(date) 不一致）。
+  - 禁止覆盖既有报告/日志：新目录天然为空，且另加存在性检查兜底。
+
+```bash
+# ---------- (1) 建立唯一运行目录（写操作；失败即中止，不复用旧目录） ----------
+mkdir -p "$RUNDIR_PARENT"                                            || { echo "FATAL: cannot create $RUNDIR_PARENT"; exit 102; }
+RUN_DIR=$(mktemp -d "$RUNDIR_PARENT/vln-zdtaichu-dryrun-XXXXXX"); MKT_RC=$?
+[ "$MKT_RC" -eq 0 ]                                                  || { echo "FATAL: mktemp failed rc=$MKT_RC"; exit 103; }
+[ -n "$RUN_DIR" ] && [ -d "$RUN_DIR" ] && [ -w "$RUN_DIR" ]          || { echo "FATAL: RUN_DIR unusable: [$RUN_DIR]"; exit 104; }
+findmnt -no TARGET -T "$RUN_DIR" | grep -q '^/home'                  || { echo "FATAL: RUN_DIR not on /home"; exit 105; }
+
+REPORT="$RUN_DIR/resolve-report.json"
+LOG="$RUN_DIR/run-log.txt"
+TMPDIR_RUN="$RUN_DIR/tmp"
+mkdir "$TMPDIR_RUN"                                                  || { echo "FATAL: cannot create TMPDIR_RUN"; exit 106; }
+[ -d "$TMPDIR_RUN" ] && [ -w "$TMPDIR_RUN" ]                         || { echo "FATAL: TMPDIR_RUN unusable"; exit 107; }
+[ ! -e "$REPORT" ] && [ ! -e "$LOG" ]                                || { echo "FATAL: report/log already exists"; exit 108; }
+
+# 基线证据落盘（供事后比对；均为新文件，不覆盖）
+printf '%s\n' "$BASE_ROOT_AVAIL_KB" > "$RUN_DIR/base-root-avail-kb.txt"
+printf '%s\n' "$BASE_HOME_AVAIL_KB" > "$RUN_DIR/base-home-avail-kb.txt"
+# 落盘后回读校验（fail-closed）：文件内容须与内存值一致且为严格正整数
+BF_ROOT=$(cat "$RUN_DIR/base-root-avail-kb.txt"); BF_HOME=$(cat "$RUN_DIR/base-home-avail-kb.txt")
+[ "$BF_ROOT" = "$BASE_ROOT_AVAIL_KB" ] || { echo "FATAL: base-root file mismatch"; exit 110; }
+[ "$BF_HOME" = "$BASE_HOME_AVAIL_KB" ] || { echo "FATAL: base-home file mismatch"; exit 111; }
+require_pos_int base-root-avail-kb.txt "$BF_ROOT"
+require_pos_int base-home-avail-kb.txt "$BF_HOME"
+"$TARGET_PY" -s -m pip list --format=freeze > "$RUN_DIR/pre-pip-list.txt" 2>&1
+git -C "$REPO" status --porcelain=v1        > "$RUN_DIR/pre-git-status.txt" 2>&1
+find "$REPO/src" -type f -printf '%p\t%s\n' 2>/dev/null | sort > "$RUN_DIR/pre-src-manifest.txt"
+
+echo "RUN_DIR=$RUN_DIR"
+echo "RUN_DIR=$RUN_DIR" > "$RUN_DIR/rundir-path.txt"
+```
+
+说明：RUNDIR_PARENT=/home/gaosong/tmp 只是父容器（mkdir -p 幂等）；真正的运行目录始终由 mktemp -d 原子新建，不会复用。若父容器创建失败即停止。
+
+================================================================================
+4. 完整 pip 命令（§C）
+================================================================================
+
+  - 语法：使用 Bash；环境变量以“命令前缀”方式注入（不 export，避免污染外壳）。
+  - 工作目录：先 cd 到 $RUN_DIR，使任何相对路径写入都落在本次运行目录内（可审阅、可清理）。
+  - 记录：stdout 与 stderr 合并（2>&1）经 tee 同时写终端与 $LOG。
+  - 退出码：管道后紧接一条 status=("${PIPESTATUS[@]}") 捕获 pip 与 tee 的独立退出码（见 §9）。
+  - tee 成功绝不代表 pip 成功：即使 TEE_RC=0，只要 PIP_RC≠0，一律判 pip-failed（§5）。
+  - 日志写入失败（TEE_RC≠0）判失败，不进入安装。
+  - 失败后不自动重试、不进入安装步骤。
+  - 必须保留的两个索引、三个必需选项、环境变量在本命令中逐字出现。
+
+```bash
+# ---------- (2) 唯一 dry-run 命令（单次；不重试） ----------
+cd "$RUN_DIR"                                                        || { echo "FATAL: cannot cd RUN_DIR"; exit 109; }
+
+PYTHONNOUSERSITE=1 TMPDIR="$TMPDIR_RUN" \
+"$TARGET_PY" -s -m pip install \
+  --dry-run --ignore-installed --no-cache-dir \
+  --index-url https://pypi.org/simple \
+  --extra-index-url https://download.pytorch.org/whl/cu129 \
+  --report "$REPORT" \
+  "transformers==5.3.0" "torch==2.10.0+cu129" "torchvision==0.25.0+cu129" \
+  "tokenizers==0.22.2" "huggingface_hub==1.9.2" "safetensors==0.8.0" \
+  "accelerate==1.15.0" "timm==1.0.30" "numpy==2.5.4" "Pillow==12.3.0" "requests==2.34.2" \
+  2>&1 | tee "$LOG"
+```
+
+重要澄清（避免误导）：
+  - --no-cache-dir 仅禁用持久缓存读/写，不阻止任何网络下载，也不保证“所有临时写入都在 /home”。pip 的临时下载/解压与 Python tempfile 一般尊重 TMPDIR，但不能宣称“绝无”根分区写入；以执行后 df 对比兜底（§6/§8）。
+  - --dry-run 只表示“不安装”；解析仍会联网；因 download.pytorch.org 无 PEP 658 独立元数据，torch/torchvision wheel 会被完整下载（GB 级）。
+  - --ignore-installed 下解析计划包含 setuptools（及 pip/wheel 等）属预期差异，非异常。
+  - -s 隔离用户级 site（不加 -E）。PYTHONNOUSERSITE=1 与 -s 同时保留。
+
+================================================================================
+5. 状态捕获与分类（管道后立即执行；此前不得插入任何命令）
+================================================================================
+
+```bash
+# ---------- (3) 立即捕获状态（单条语句；此前不得插入任何命令） ----------
+status=("${PIPESTATUS[@]}")
+PIP_RC=${status[0]}
+TEE_RC=${status[1]}
+
+# ---------- (4) 分类（绝不重试，绝不安装） ----------
+REPORT_STATE=missing; [ -f "$REPORT" ] && REPORT_STATE=present
+printf 'PIP_RC=%s TEE_RC=%s REPORT=%s LOG=%s\n' "$PIP_RC" "$TEE_RC" "$REPORT_STATE" "$LOG"
+printf 'PIP_RC=%s\nTEE_RC=%s\nREPORT=%s\nLOG=%s\nRUN_DIR=%s\n' \
+  "$PIP_RC" "$TEE_RC" "$REPORT_STATE" "$LOG" "$RUN_DIR" > "$RUN_DIR/exitcodes.txt"
+if   [ "$PIP_RC" -ne 0 ];            then RESULT=pip-failed
+elif [ "$TEE_RC" -ne 0 ];            then RESULT=log-write-failed
+elif [ "$REPORT_STATE" != "present" ]; then RESULT=report-missing
+else RESULT=dryrun-resolve-complete; fi
+printf 'RESULT=%s\n' "$RESULT" | tee -a "$RUN_DIR/exitcodes.txt"
+```
+
+仅在 RESULT=dryrun-resolve-complete 时才继续执行 §7 事后审计；其余一律停止并保留证据（§9、§10）。
+
+================================================================================
+6. 磁盘监测（§D）
+================================================================================
+
+6.1 阈值（无歧义表述；单位 KiB，整数比较，不做小数取整）
+  - 单位：df -Pk 的“可用”字段为 1K 块（KiB），整数。
+  - 常量：1 GiB 定义为 1048576 KiB；20 GiB = 20971520 KiB。
+  - 停止线 1：/home 可用 < 20971520 KiB（= 20 GiB）→ 停止。
+  - 停止线 2：根分区可用相较执行前基线下降 > 1048576 KiB（= 1 GiB）→ 停止；
+    等价判定：根可用 < (BASE_ROOT_AVAIL_KB - 1048576) → 停止。
+
+6.2 执行前基线：见 §2.2（BASE_ROOT_AVAIL_KB、BASE_HOME_AVAIL_KB，并已落盘 base-*-avail-kb.txt）。
+
+6.3 执行中监测（第二终端脚本；RUN_DIR 以交互输入，占位符禁止原样执行）
+```bash
+# 终端 2：实时监测（每 30s 采样一次）
+# !! N-1：下一行仅为注释示例，禁止原样执行；运行时请用下方交互输入真实路径 !!
+# RUN_DIR=/home/gaosong/tmp/vln-zdtaichu-dryrun-XXXXXX
+RUN_DIR=""
+read -r -p 'RUN_DIR (粘贴终端 1 打印的路径): ' RUN_DIR
+
+# 使用前校验（任一不符即停止；不得复用历史运行目录或覆盖已有证据）
+[ -n "$RUN_DIR" ] && [ "$RUN_DIR" != "<RUN_DIR>" ] || { echo "STOP: RUN_DIR 为空或仍为占位符"; exit 80; }
+case "$RUN_DIR" in /home/*) : ;; *) echo "STOP: RUN_DIR 不在 /home 下"; exit 81 ;; esac
+[ -d "$RUN_DIR" ] && [ -w "$RUN_DIR" ]             || { echo "STOP: RUN_DIR 不存在/非目录/不可写"; exit 82; }
+findmnt -no TARGET -T "$RUN_DIR" | grep -q '^/home'|| { echo "STOP: RUN_DIR 不在 /home 文件系统"; exit 83; }
+[ -f "$RUN_DIR/base-root-avail-kb.txt" ] && [ -f "$RUN_DIR/base-home-avail-kb.txt" ] || { echo "STOP: 缺少基线文件（非本次运行目录）"; exit 84; }
+[ ! -e "$RUN_DIR/STOP.flag" ]                      || { echo "STOP: 该目录已有 STOP.flag（历史/已中止）"; exit 85; }
+[ ! -e "$RUN_DIR/monitor.log" ]                    || { echo "STOP: monitor.log 已存在，禁止覆盖历史证据"; exit 86; }
+
+# §6-5：终端 2 独立校验其使用的关键基线值，不依赖终端 1 的校验结果
+is_pos_int() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -gt 0 ] 2>/dev/null; }
+HOME_MIN_KB=20971520
+ROOT_DROP_MAX_KB=1048576
+BASE_ROOT_AVAIL_KB=$(cat "$RUN_DIR/base-root-avail-kb.txt")
+BASE_HOME_AVAIL_KB=$(cat "$RUN_DIR/base-home-avail-kb.txt")
+for pair in "HOME_MIN_KB:$HOME_MIN_KB" "ROOT_DROP_MAX_KB:$ROOT_DROP_MAX_KB" \
+            "BASE_ROOT_AVAIL_KB:$BASE_ROOT_AVAIL_KB" "BASE_HOME_AVAIL_KB:$BASE_HOME_AVAIL_KB"; do
+  bn=${pair%%:*}; bv=${pair#*:}
+  is_pos_int "$bv" || { echo "STOP: 基线值无效 $bn=[$bv]（要求严格正整数；不做回退/默认）"; exit 87; }
+done
+# C：root 基线合理性门禁（fail-closed）——必须能构成 > 0 的有效停止阈值
+[ "$BASE_ROOT_AVAIL_KB" -gt "$ROOT_DROP_MAX_KB" ] || { echo "STOP: BASE_ROOT_AVAIL_KB <= ROOT_DROP_MAX_KB，无法构成有效 root 停止阈值"; exit 87; }
+ROOT_STOP_KB=$((BASE_ROOT_AVAIL_KB - ROOT_DROP_MAX_KB))   # 根分区下降 1 GiB 的停止阈值（由已校验值计算；上一步保证 > 0）
+
+while pgrep -f 'vln-zdtaichu/bin/python -s -m pip install' >/dev/null 2>&1; do
+  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  H=$(df -Pk /home | awk 'NR==2{print $4}')
+  R=$(df -Pk /     | awk 'NR==2{print $4}')
+  is_pos_int "$H" && is_pos_int "$R" || { echo "STOP: df 采样值非法 H=[$H] R=[$R]"; exit 87; }
+  printf '%s HOME_AVAIL_KB=%s ROOT_AVAIL_KB=%s ROOT_DROP_KB=%s\n' \
+    "$ts" "$H" "$R" "$((BASE_ROOT_AVAIL_KB - R))" | tee -a "$RUN_DIR/monitor.log"
+  if [ "$H" -lt "$HOME_MIN_KB" ] || [ "$R" -lt "$ROOT_STOP_KB" ]; then
+    df -Pk /home / > "$RUN_DIR/stop-snapshot-$ts.txt"
+    printf 'BREACH %s HOME_AVAIL_KB=%s ROOT_AVAIL_KB=%s\n' "$ts" "$H" "$R" >> "$RUN_DIR/monitor.log"
+    printf '%s\n' "$ts" > "$RUN_DIR/STOP.flag"
+    pkill -INT -f 'vln-zdtaichu/bin/python -s -m pip install' || true
+    echo "已发送 SIGINT 给 pip；请在终端 1 记录退出码，全部证据保留在 $RUN_DIR"
+    break
+  fi
+  sleep 30
+done
+```
+说明：
+  - 监测机制：每 30s 采样 /home 与根的可用块数，写入 monitor.log；越过任一停止线即写 STOP.flag、保存 stop-snapshot、并对 pip 发送 SIGINT（Ctrl-C 等效）。
+  - 终止 pip：pkill -INT 按命令行匹配 `vln-zdtaichu/bin/python -s -m pip install`（作用域限定到目标解释器；发送前应确认仅一个匹配进程）。也可直接在终端 1 按 Ctrl-C。
+  - 终止后的退出码与证据：终端 1 的 §5 会记录 PIP_RC（SIGINT 通常为 130，非零即 pip-failed），$LOG 保留部分输出；monitor.log、stop-snapshot-*.txt、STOP.flag 一并保留，作为越线证据。
+  - 限制（必须如实声明）：本监测为“周期性采样 + 外部信号”，不是内核级磁盘配额，无法阻止两次采样之间的瞬时越线；它只能及时发现并中止。若监测不可用或无法可靠中止，则不得启动 dry-run。
+  - N-1 校验：占位符不得原样执行；RUN_DIR 必须非空、存在、是目录、可写、位于 /home 文件系统，且确为本次运行目录（含基线文件、无 STOP.flag、无 monitor.log）；任一不符即停止（退出码 80–86），不写入/不覆盖历史证据。
+  - §6-5 基线校验：终端 2 独立校验 HOME_MIN_KB / ROOT_DROP_MAX_KB / BASE_ROOT_AVAIL_KB / BASE_HOME_AVAIL_KB 及每次 df 采样值均为严格正整数；无效即停止（退出码 87），不使用默认值、不回退为零、不静默跳过比较。
+  - C：root 基线合理性门禁：终端 2 要求 BASE_ROOT_AVAIL_KB > ROOT_DROP_MAX_KB（否则 ROOT_STOP_KB ≤ 0，门禁失效）→ 立即停止（退出码 87），不将阈值截断为零、不忽略 root 门禁、不用估算值、不自动重试。
+
+6.4 执行后磁盘检查
+```bash
+# ---------- (6) 执行后磁盘与证据比对 ----------
+POST_ROOT_AVAIL_KB=$(df -Pk /     | awk 'NR==2{print $4}')
+POST_HOME_AVAIL_KB=$(df -Pk /home | awk 'NR==2{print $4}')
+require_pos_int POST_ROOT_AVAIL_KB "$POST_ROOT_AVAIL_KB"
+require_pos_int POST_HOME_AVAIL_KB "$POST_HOME_AVAIL_KB"
+printf 'POST_ROOT_AVAIL_KB=%s POST_HOME_AVAIL_KB=%s\n' "$POST_ROOT_AVAIL_KB" "$POST_HOME_AVAIL_KB"
+printf 'ROOT_DROP_KB=%s HOME_DROP_KB=%s\n' \
+  "$((BASE_ROOT_AVAIL_KB - POST_ROOT_AVAIL_KB))" "$((BASE_HOME_AVAIL_KB - POST_HOME_AVAIL_KB))"
+```
+判定：根分区下降应“基本不变/有合理解释”；若根分区下降 > 1 GiB 且无合理解释，记为“未解释变化 → 阻断”。
+
+================================================================================
+7. 报告与事后审计（§E）
+================================================================================
+
+7.1 路径
+  - 报告：$RUN_DIR/resolve-report.json
+  - 日志：$RUN_DIR/run-log.txt
+  - 退出码记录：$RUN_DIR/exitcodes.txt
+  - 依赖审计清单（N-2 持久证据）：$RUN_DIR/audit-manifest.json（机读）与 $RUN_DIR/audit-manifest.txt（人读）
+
+7.2 报告完整性（存在性 / 非空 / JSON 语法）
+```bash
+# ---------- (5.1) 报告与日志存在性、非空、JSON 语法 ----------
+[ "$PIP_RC" -eq 0 ] || echo "AUDIT_NOTE=pip-rc-nonzero"
+[ "$TEE_RC" -eq 0 ] || echo "AUDIT_NOTE=tee-rc-nonzero"
+[ -f "$REPORT" ] || echo "AUDIT=report-missing"
+[ -s "$REPORT" ] || echo "AUDIT=report-empty"
+"$TARGET_PY" -m json.tool "$REPORT" >/dev/null 2>&1 || echo "AUDIT=report-json-invalid"
+```
+
+7.3 install[] 逐项审计（名称 / 版本 / wheel 标签 / URL hostname 精确匹配 / 传递依赖来源）+ 持久清单
+```bash
+# ---------- (5.2) install[] 逐项审计并持久化完整清单（目标解释器执行只读 JSON 检查） ----------
+# M-1：hostname 始终取自“原始 URL”；版本/标签标识用 unquote 后的 URL 检查（%2B -> +）；
+#      解码仅作用于标识检查，绝不用于放宽 hostname 白名单。
+# N-2：把逐条审计结果写入 $RUN_DIR/audit-manifest.{json,txt}；写失败或清单不完整 -> 整体失败。
+# §6-1（审计一致性）：每条目的 status 只在“全部适用检查”完成后确定；缺失字段/凭证/重复名/门禁
+#      失败一律计入该条目与总体结果；manifest.result 在所有检查之后计算并写入，且与退出码一致。
+"$TARGET_PY" - "$REPORT" "$RUN_DIR/audit-manifest.json" "$RUN_DIR/audit-manifest.txt" <<'PY'
+import json, re, sys, urllib.parse
+
+report_path   = sys.argv[1]
+manifest_json = sys.argv[2]
+manifest_txt  = sys.argv[3]
+
+expected = {                       # 11 个候选（规范名）：精确版本
+    "transformers": "5.3.0", "torch": "2.10.0+cu129", "torchvision": "0.25.0+cu129",
+    "tokenizers": "0.22.2", "huggingface-hub": "1.9.2", "safetensors": "0.8.0",
+    "accelerate": "1.15.0", "timm": "1.0.30", "numpy": "2.5.4",
+    "pillow": "12.3.0", "requests": "2.34.2",
+}
+allowed_hosts = {"files.pythonhosted.org", "download.pytorch.org"}   # 精确 hostname 白名单（不得扩大）
+pytorch_only  = {"torch", "torchvision"}
+
+def canon(n):
+    return re.sub(r"[-_.]+", "-", (n or "")).strip().lower()
+
+def wheel_tags(fname):
+    # name-version[-build]-pytag-abitag-platform.whl
+    if not fname or not fname.endswith(".whl"):
+        return None
+    parts = fname[:-4].split("-")
+    if len(parts) < 5:
+        return None
+    return {"python": parts[-3], "abi": parts[-2], "platform": parts[-1]}
+
+def sanitize_url(u):
+    # 去除 userinfo（凭证）、query、fragment，仅保留 scheme://host[:port]/path
+    p = urllib.parse.urlsplit(u)
+    host = p.hostname or ""
+    netloc = host if p.port is None else "%s:%d" % (host, p.port)
+    return urllib.parse.urlunsplit((p.scheme, netloc, p.path, "", ""))
+
+with open(report_path, "r", encoding="utf-8") as fh:
+    rep = json.load(fh)
+
+install = rep.get("install")
+if not isinstance(install, list) or not install:
+    print("AUDIT=FAIL reason=install-missing-or-empty"); sys.exit(1)
+
+# ---- 逐条：先执行全部适用检查，最后才确定 status（避免过早 PASS） ----
+entries, global_problems, name_count = [], [], {}
+for it in install:
+    md = it.get("metadata") or {}
+    di = it.get("download_info") or {}
+    ai = di.get("archive_info") or {}
+    name  = canon(md.get("name"))
+    ver   = md.get("version")
+    url   = di.get("url") or ""
+    fname = ai.get("filename") or (urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1] if url else None)
+
+    parsed   = urllib.parse.urlsplit(url) if url else None
+    host     = parsed.hostname if parsed else None          # hostname 只取原始 URL
+    decoded  = urllib.parse.unquote(url) if url else ""     # 仅用于版本/标签标识检查（%2B -> +）
+    safe_url = sanitize_url(url) if url else ""
+
+    reasons = []
+    def fail(r, reasons=reasons):
+        reasons.append(r)
+
+    # 1) 必需字段
+    missing = [k for k, v in (
+        ("metadata.name", name), ("metadata.version", ver),
+        ("download_info.url", url), ("wheel_filename", fname)) if not v]
+    if missing:
+        fail("missing-fields:" + ",".join(missing))
+    # 2) 来源（精确白名单）
+    if not url or not host:
+        fail("unverifiable-url")
+    elif host not in allowed_hosts:
+        fail("unexpected-host")
+    # 3) 凭证（依据原始 URL 的 userinfo 判定；写盘用已去凭证的 safe_url）
+    if parsed is not None and (parsed.username is not None or parsed.password is not None):
+        fail("credential-in-url")
+    # 4) wheel 标签可读
+    tags = wheel_tags(fname)
+    if not tags:
+        fail("unreadable-wheel-tags")
+    # 5) PyTorch 专项
+    if name in pytorch_only:
+        if host != "download.pytorch.org":
+            fail("pytorch-source")
+        if "+cu129" not in decoded:
+            fail("missing-cu129")
+        if "cp313t" in decoded:
+            fail("free-threaded-tag")
+        elif "cp313-cp313" not in decoded:
+            fail("missing-cp313-cp313")
+
+    name_count[name] = name_count.get(name, 0) + 1
+    entries.append({
+        "name": name,
+        "version": ver,
+        "source_url": safe_url,
+        "hostname": host,
+        "wheel_filename": fname,
+        "wheel_tags": tags,
+        "checks": {
+            "host_in_whitelist": (host in allowed_hosts) if host else False,
+            "is_pytorch_pkg": name in pytorch_only,
+            "has_cu129": ("+cu129" in decoded) if decoded else False,
+            "has_cp313_cp313": ("cp313-cp313" in decoded) if decoded else False,
+            "has_cp313t": ("cp313t" in decoded) if decoded else False,
+        },
+        "missing_fields": missing,
+        "reasons": reasons,
+        "status": ("fail" if reasons else "pass"),   # 所有适用检查完成后才定
+    })
+
+# ---- 全局问题：重复记录 / 期望条目缺失或漂移 ----
+for n, c in sorted(name_count.items()):
+    if c > 1:
+        global_problems.append({"name": n, "reasons": ["duplicate-name x%d" % c]})
+present = {}
+for e in entries:
+    present.setdefault(e["name"], e["version"])   # 保留首次出现，重复已单列
+for name, ver in expected.items():
+    if name not in present:
+        global_problems.append({"name": name, "reasons": ["missing-candidate: expected=%s" % ver]})
+    elif present[name] != ver:
+        global_problems.append({"name": name, "reasons": ["version-drift: got=%s expected=%s" % (present[name], ver)]})
+
+# ---- 完整性门禁（有实际判别能力，非恒真） ----
+gate_fail = []
+if len(entries) != len(install):                       gate_fail.append("entry-count-mismatch")
+if len(entries) < len(expected):                        gate_fail.append("fewer-than-expected-entries")
+if len({e["name"] for e in entries}) != len(entries):   gate_fail.append("duplicate-records")
+for e in entries:
+    if e["status"] not in ("pass", "fail"):             gate_fail.append("record-without-status:" + e["name"])
+    if not e["name"] or not e["version"]:               gate_fail.append("record-missing-name-or-version")
+    if e["missing_fields"]:                             gate_fail.append("record-missing-fields:" + e["name"])
+
+entry_fail = [e for e in entries if e["status"] != "pass"]
+extra_hosts = sorted({e["hostname"] for e in entries if e["hostname"] and e["hostname"] not in allowed_hosts})
+
+result = "PASS"
+if entry_fail or global_problems or gate_fail:
+    result = "FAIL"
+
+manifest = {
+    "schema": "m1-05c3b-03-audit-manifest/v2",
+    "report_path": report_path,
+    "allowed_hosts": sorted(allowed_hosts),
+    "index_urls": ["https://pypi.org/simple", "https://download.pytorch.org/whl/cu129"],
+    "expected": expected,
+    "n_entries": len(entries),
+    "n_expected": len(expected),
+    "extra_hosts_seen": extra_hosts,
+    "entries": entries,
+    "problems": [{"name": e["name"], "reasons": e["reasons"]} for e in entry_fail] + global_problems,
+    "gate_failures": gate_fail,
+    "result": result,   # 全部检查完成后计算，与退出码一致
+}
+
+# ---- 先写清单（N-2）；写失败 -> 整体失败 ----
+try:
+    with open(manifest_json, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, ensure_ascii=False, indent=2, sort_keys=True)
+    with open(manifest_txt, "w", encoding="utf-8") as fh:
+        for e in entries:
+            fh.write("%s\t%s\t%s\t%s\t%s\t%s\n" % (
+                e["status"], e["name"], e["version"], e["hostname"],
+                e["wheel_filename"], ";".join(e["reasons"]) or "-"))
+        fh.write("RESULT=%s n_entries=%d n_problems=%d gate_failures=%s extra_hosts=%s\n" % (
+            result, len(entries), len(manifest["problems"]), gate_fail, extra_hosts))
+except OSError as exc:
+    print("AUDIT=FAIL reason=manifest-write-failed err=%s" % exc); sys.exit(1)
+
+# ---- 回读校验：清单必须可解析，且 result / 条目数与本次判定一致（证据自洽） ----
+try:
+    with open(manifest_json, "r", encoding="utf-8") as fh:
+        reread = json.load(fh)
+    if reread.get("result") != result or len(reread.get("entries", [])) != len(entries):
+        print("AUDIT=FAIL reason=manifest-inconsistent-after-write"); sys.exit(1)
+except (OSError, ValueError) as exc:
+    print("AUDIT=FAIL reason=manifest-reread-failed err=%s" % exc); sys.exit(1)
+
+if result != "PASS":
+    for p in manifest["problems"]:
+        print("AUDIT_PROBLEM:", p["name"], p["reasons"])
+    print("AUDIT=FAIL n_problems=%d gate_failures=%s extra_hosts=%s manifest=%s" % (
+        len(manifest["problems"]), gate_fail, extra_hosts, manifest_json))
+    sys.exit(1)
+print("AUDIT=PASS entries=%d gate=PASS manifest=%s" % (len(entries), manifest_json))
+PY
+AUDIT_RC=$?
+printf 'AUDIT_RC=%s\n' "$AUDIT_RC" >> "$RUN_DIR/exitcodes.txt"
+[ "$AUDIT_RC" -eq 0 ] || echo "RESULT=audit-failed（已阻断；清单与证据保留）"
+```
+
+7.4 来源白名单策略（严格；未经批准的 hostname 一律失败）
+  - 索引主机（pip 元数据源；命令固定，不变）：
+      https://pypi.org/simple
+      https://download.pytorch.org/whl/cu129
+  - 候选文件下载主机白名单（负责人批准，仅此两个）：
+      files.pythonhosted.org
+      download.pytorch.org
+  - 必须区分“索引主机”与“实际文件下载主机”：报告 download_info.url 给出的是文件 URL，其 hostname 才是下载来源；索引主机出现在命令中，不代表它是文件下载来源。
+  - 判定（严格）：报告中任一 install 条目的 download_info.url 的 hostname 不在候选文件白名单内 → 判失败（未验证/阻断）。
+  - hostname 精确匹配：对原始 URL 用 urlsplit(...).hostname 取值并做精确相等比较，不使用子串匹配；URL 解码结果绝不用于放宽 hostname 白名单（M-1）。
+  - 可接受来源的默认规则（依据锁定候选方案）：
+    * 9 个顶层包（transformers/tokenizers/huggingface_hub/safetensors/accelerate/timm/numpy/Pillow/requests）：预期来源 files.pythonhosted.org（PyPI 文件主机）。
+    * torch 与 torchvision：必须来自 download.pytorch.org，且（对解码后 URL 检查）含 +cu129 与 cp313-cp313，禁止 cp313t。
+    * 传递依赖：默认文件来源为 files.pythonhosted.org；任何其它 hostname 均为未批准来源 → 失败。
+  - 不得擅自扩大白名单：若候选方案确需 files.pythonhosted.org / download.pytorch.org 之外的 hostname，必须记录“具体主机名 + 理由”并等待负责人另行审批（见 §12 Q-11）；获批前该来源一律判失败。
+  - 不得假设“所有传递依赖都必须来自两个批准索引中的同一域名”；索引主机与文件主机不同，报告的 download_info.url 只给出 pip 采用的文件 URL，不必然证明完整重定向链。
+  - 事后审计的性质（必须明示）：本审计是“事后证据”，不能阻止下载前访问未批准主机，因此本机制不是完整的网络隔离（见 §11 K-1/K-3）；它只能作废结果，不能阻止访问发生。
+  - 完整清单（§7.3 的 audit-manifest）是证据，不能代替实际的来源验证动作；两者都必须通过。
+
+7.5 失败判定（任一命中即“未验证/阻断”，作废本次解析，不进入安装，不自动重试）
+  - 报告缺失、报告为空、JSON 无效。
+  - install[] 缺失或为空；任一 install 条目的 url 为空或无法解析 hostname。
+  - 出现白名单外 hostname（意外主机）。
+  - torch/torchvision 非 download.pytorch.org 来源，或缺 +cu129，或标签非 cp313-cp313（含 cp313t）。
+  - 11 个候选中任一缺失或版本漂移（无合理解释）。
+  - 完整性门禁失败：条目数与 install[] 不符、记录重复、条目缺少必需字段或缺 status、条目数少于期望（11）。
+  - 审计清单（audit-manifest）写入失败、回读不可解析，或 manifest.result 与 AUDIT_RC / exitcodes.txt 不一致。
+  - 任一 install 条目 status=fail（含缺失字段、白名单外、凭证、wheel 标签不可读、PyTorch 专项不满足）。
+  - pip 退出码 ≠ 0，或 tee 退出码 ≠ 0（日志写入失败）。
+  - 执行前后 /home、根分区、环境包清单、Git 状态出现无合理解释的变化。
+  - 关键基线值（BASE_ROOT_AVAIL_KB / BASE_HOME_AVAIL_KB / HOME_MIN_KB / ROOT_DROP_MAX_KB）缺失、为空、非严格正整数或无法解析。
+  - 缺字段一律按“未验证”处理，不得推定通过。
+
+================================================================================
+8. 执行前后证据（§F）
+================================================================================
+
+```bash
+# ---------- (7) 执行后证据采集与前后比对 ----------
+"$TARGET_PY" -s -m pip list --format=freeze > "$RUN_DIR/post-pip-list.txt" 2>&1
+git -C "$REPO" status --porcelain=v1        > "$RUN_DIR/post-git-status.txt" 2>&1
+find "$REPO/src" -type f -printf '%p\t%s\n' 2>/dev/null | sort > "$RUN_DIR/post-src-manifest.txt"
+
+echo "--- diff pip list ---";   diff -u "$RUN_DIR/pre-pip-list.txt"   "$RUN_DIR/post-pip-list.txt"   || true
+echo "--- diff git status ---"; diff -u "$RUN_DIR/pre-git-status.txt" "$RUN_DIR/post-git-status.txt" || true
+echo "--- diff src manifest ---"; diff -u "$RUN_DIR/pre-src-manifest.txt" "$RUN_DIR/post-src-manifest.txt" || true
+```
+比对项（执行前 vs 执行后）：
+  - 目标环境包清单（pip list）。
+  - 项目源码与相关文件状态（src 文件清单与大小）。
+  - Git 工作区状态（git status --porcelain）。
+  - 根分区与 /home 空间（§6.4）。
+判定：dry-run 不得改变环境包清单、源码、Git 状态（除本次运行目录自身的证据文件外）；任何非预期变化 → 阻断。
+
+中断/异常处理：dry-run 期间出现中断（含 SIGINT 越线中止）、异常、报告缺失、日志写入失败或审计无法完成时，保留全部已有证据并停止；不清理缓存或临时文件；不自动重试。
+
+================================================================================
+9. 退出码与日志记录机制
+================================================================================
+
+- 管道："$TARGET_PY" … pip install … 2>&1 | tee "$LOG"。若不捕获，$? 只会是 tee 的状态，不能代表 pip。
+- 可靠捕获（本手册采用）：管道后紧接一条 status=("${PIPESTATUS[@]}")——它是赋值，在 PIPESTATUS 被下一条命令重置之前完成数组展开复制；随后 PIP_RC=${status[0]}（pip）、TEE_RC=${status[1]}（tee）。
+- 反例（禁用）：pip_rc=${PIPESTATUS[0]}; tee_rc=${PIPESTATUS[1]}——第一条赋值即重置 PIPESTATUS，tee_rc 可能取到空值。
+- 不设 set -e：脚本显式 set +e，即使 pip 非零也不会提前退出，保证退出码被记录。PIPESTATUS 为 Bash 专有，故必须用 bash 运行。
+- 失败分类（互不混淆、优先级从高到低）：pip-failed（PIP_RC≠0）→ log-write-failed（TEE_RC≠0）→ report-missing（报告缺失）→ dryrun-resolve-complete（仅表示解析产物生成）。
+- tee 返回 0 绝不等于 pip 成功；RESULT=dryrun-resolve-complete 仅表示“解析阶段产物生成”，绝非安装成功。
+- 绝不自动重试；任何非 dryrun-resolve-complete 一律停止并报告。
+
+脚本退出码清单（逐项对照当前脚本真实定义；位置=脚本中的判定分支）
+  终端 2（§6.3，第二终端监测脚本）：
+    80  RUN_DIR 为空或仍为占位符
+    81  RUN_DIR 不在 /home 下
+    82  RUN_DIR 不存在/非目录/不可写
+    83  RUN_DIR 不在 /home 文件系统
+    84  缺少基线文件（base-root/base-home；非本次运行目录）
+    85  该目录已有 STOP.flag（历史/已中止）
+    86  monitor.log 已存在（禁止覆盖历史证据）
+    87  基线值无效 / df 采样值非法 / root 基线不合理（BASE_ROOT_AVAIL_KB ≤ ROOT_DROP_MAX_KB）
+  主脚本（§2.2 前置、§3 运行目录、§4 进入命令）：
+    88  缺少必要工具
+    89  基线值无效（require_pos_int：非严格正整数；§2.2/§3/§6.4 共用）
+    90  主机名不是 gaosong-NULL
+    91  目标 Python 缺失
+    92  Python 版本不符（非 3.13.16）
+    93  pip 版本不符（非 26.2.1）
+    94  /home 来源设备不符（非 /dev/sda4）
+    95  /home 文件系统类型不符（非 ext4）
+    96  /home 未以 rw 挂载
+    97  pip config 非空
+    98  存在 PIP_*/TMPDIR/PIP_CONFIG_FILE 覆盖
+    99  site-packages 基础包集合不符
+    101 执行前 /home 可用 < 20 GiB
+    102 无法创建 RUNDIR_PARENT
+    103 mktemp 创建失败（MKT_RC≠0）
+    104 RUN_DIR 不可用（空/非目录/不可写）
+    105 RUN_DIR 不在 /home 文件系统
+    106 无法创建 TMPDIR_RUN
+    107 TMPDIR_RUN 不可用
+    108 报告/日志路径已存在（防覆盖）
+    109 无法 cd 到 RUN_DIR
+    110 base-root 基线文件回读不一致
+    111 base-home 基线文件回读不一致
+    112 BASE_ROOT_AVAIL_KB ≤ ROOT_DROP_MAX_KB（无法构成有效 root 停止阈值）
+  已废弃（不再被当前脚本引用）：
+    100 旧“cannot read df”分支，已被 require_pos_int 取代（无效 df 值现走 89）；脚本中已无 exit 100，仅为记录保留。
+  非脚本退出码（不并入脚本退出码）：
+    pip 与 tee 的真实退出码按 §5 捕获（PIP_RC/TEE_RC），记录到 $RUN_DIR/exitcodes.txt；审计脚本退出码记为 AUDIT_RC（0=通过，1=失败/阻断），同样记入 exitcodes.txt。
+
+================================================================================
+10. 自检清单（命令安全性 / 停止条件 / 退出码 / URL 审计）
+================================================================================
+
+[命令安全性]
+[ ] 用 bash 运行；未使用 sh/dash 执行 Bash 专有语法。
+[ ] 未 export TMPDIR/PYTHONNOUSERSITE 至外壳；仅在 pip 命令前注入。
+[ ] 使用目标解释器绝对路径；仅 -s，无 -E、无 --user。
+[ ] 两个索引与三个必需选项逐字出现；11 个候选逐字出现。
+[ ] 未把 --no-cache-dir 说成“阻止所有下载”或“保证全部临时写入在 /home”。
+[ ] 未加入手册未批准的参数（例如 --no-input 当前未加入，见 §12）。
+
+[停止条件]
+[ ] 执行前 /home ≥ 20 GiB；否则停止。
+[ ] 执行中 /home < 20 GiB 或 根可用下降 > 1 GiB 即中止（SIGINT）。
+[ ] 监测不可用或无法可靠中止时，不启动 dry-run。
+[ ] 任一失败即停止；不重试、不进入安装。
+
+[退出码]
+[ ] 管道后紧接 PIPESTATUS 捕获；分别记录 PIP_RC 与 TEE_RC。
+[ ] 禁用 pip_rc=…; tee_rc=… 写法。
+[ ] tee 成功不掩盖 pip 失败；日志写入失败判失败。
+[ ] §9 退出码清单与脚本真实分支一致（含 87/89/109/110/111/112）。退出码 100 已废弃：当前脚本不再使用、不属于有效退出码集合；§9 仅在“已废弃”小节保留其历史记录，不将其描述为当前有效退出码。
+
+[URL / 来源审计]
+[ ] 报告存在、非空、JSON 合法。
+[ ] M-1：版本/标签标识检查使用 unquote 后的 URL（%2B→+，用 unquote 非 unquote_plus）；hostname 始终取自原始 URL，解码未用于放宽白名单。
+[ ] 逐条目精确解析 hostname ∈ {files.pythonhosted.org, download.pytorch.org}；未使用子串匹配。
+[ ] torch/torchvision 来源为 download.pytorch.org，含 +cu129 与 cp313-cp313，排除 cp313t。
+[ ] 11 个候选名称与版本逐项匹配。
+[ ] 严格白名单：白名单外/未验证来源 → 阻断；未自行扩大白名单（需扩展时记录并待审，见 §12 Q-11）。
+[ ] 明确声明本审计不是完整的网络隔离（不能阻止下载前访问）。
+
+[RUN_DIR / 证据完整性]
+[ ] N-1：RUN_DIR 占位符未原样执行；使用前校验非空/存在/是目录/可写/位于 /home（退出码 80–86）。
+[ ] N-1：未复用历史运行目录、未覆盖既有报告/日志/证据。
+[ ] N-2：audit-manifest.json/.txt 已写入运行目录；写入失败或清单不完整 → 整体失败。
+[ ] N-2：清单含包名/版本/来源 URL/原始 hostname/wheel 文件名/标签与专项检查/逐项状态/缺失字段与原因；清单不含凭证（无 userinfo）。
+[ ] N-2：完整清单不作为来源验证的替代，二者均须通过。
+
+[审计一致性（§6-1）]
+[ ] 每条 install 记录的 status 在全部适用检查完成后才确定；不得因先命中通过而过早 PASS。
+[ ] 缺失字段/凭证/白名单外/wheel 标签不可读/PyTorch 专项失败 → 该条目 status=fail 并计入 problems。
+[ ] 完整性门禁具实际判别力：条目数=install 数、条目数≥期望 11、无重复名、每条有名称/版本、无 missing_fields。
+[ ] manifest.result 在全部检查后计算，且与 AUDIT_RC / exitcodes.txt 一致；写失败或回读不一致 → 失败。
+[ ] 不以“打印 AUDIT=PASS”作为成功证据；必须留存完整逐条清单。
+
+[基线整数校验（§6-5）]
+[ ] BASE_ROOT_AVAIL_KB / BASE_HOME_AVAIL_KB / HOME_MIN_KB / ROOT_DROP_MAX_KB 均经严格正整数校验。
+[ ] 拒绝空/空白/非数字/小数/科学计数/负号/零；解析失败不回退默认值、不跳过比较。
+[ ] 终端 2 独立校验其使用的基线值，不依赖终端 1。
+[ ] 落盘基线文件回读一致且为严格正整数；无效即停止（主脚本 89/110/111；终端 2 为 87）。
+[ ] root 基线合理性门禁：BASE_ROOT_AVAIL_KB > ROOT_DROP_MAX_KB（否则无有效 root 停止阈值）→ 停止（主脚本 112；终端 2 为 87）；不将阈值截断为零、不忽略 root 门禁、不用估算值、不自动重试。
+[ ] 该门禁发生在任何 pip dry-run 之前（§2.2 前置，早于 §4 的 pip 命令）。
+
+================================================================================
+11. 已知风险与未验证项
+================================================================================
+
+#    项  状态/影响
+K-1  --report 的 URL 是事后证据；pip 无下载前网络白名单。  局限；缓解＝11 个精确钉版收窄解析面 + +cu129 仅存在于 pytorch.org + 事后审计可否决结果。未验证来源 → 作废。事后审计不能阻止下载前访问未批准主机，故本机制不是完整的网络隔离。
+K-2  峰值占用未实测。  torch≈1.19 GiB 仅为单包历史值，非峰值上限；其 PyPI 元数据的 nvidia 依赖族（cudnn/cublas/nccl/…）+triton 合计可达 2.5–3.5 GiB；峰值只能执行时实测，不得写成确定值。
+K-3  下载前无强制白名单。  pip 机制局限；最坏后果限定为“带宽/磁盘消耗 + 结果作废”。本审计不阻断下载，仅事后作废结果。
+K-4  --no-cache-dir ≠ 零下载。  仅禁用持久缓存读写（23 GiB 缓存不被污染、也不被用于解析→强制联网解析）。
+K-5  TMPDIR 覆盖面。  pip 临时下载/解压与 tempfile 一般走 TMPDIR；不能宣称“绝无”根分区写入；以执行后 df 对比兜底。
+K-6  dry-run 仅提取 wheel 元数据（zip 内 METADATA）。  不执行任何包代码；无持久化、无代码执行。
+K-7  重定向。  实测 download.pytorch.org 为直链无重定向、PyPI 文件主机为 files.pythonhosted.org；若报告出现 3xx 或其它主机 → 按“未验证”停止。
+K-8  /tmp/fuse 异常。  失效目录项（stat 返回 ENOENT）；TMPDIR 重定向后与本执行实质无关；不修复、不诊断。
+K-9  非交互性。  手册未新增参数；是否加 --no-input 属待决（§12），当前不加以保持与批准命令一致。
+K-10 环境/记录。  本轮与 GLM 复审均未执行 dry-run（报告目标不存在、环境未变）。
+
+================================================================================
+12. 尚未解决的问题（待独立复审，不得以概括性说明掩盖）
+================================================================================
+
+Q-1  运行目录唯一性：mktemp -d "$RUNDIR_PARENT/vln-zdtaichu-dryrun-XXXXXX" + 单一 RUN_DIR 派生 REPORT/LOG/TMPDIR，是否满足“目录不存在才创建、禁止复用/覆盖、避免多时间戳不一致”？
+Q-2  退出码捕获：status=("${PIPESTATUS[@]}") 紧接管道、set +e/set +o pipefail 的写法是否被认可为“可靠且不因 set -e 提前退出”？是否同意禁用 pip_rc=…; tee_rc=… 写法？
+Q-3  停止线：/home < 20 GiB 与 根可用下降 > 1 GiB（均按 1048576 KiB/GiB，整数比较）是否为最终护栏值？根的“基线下降”以 BASE_ROOT_AVAIL_KB 为准是否可接受？
+Q-4  峰值风险：C-1（nvidia 依赖族 2.5–3.5 GiB）是否与“+cu129 为单体 wheel”并存？在 +cu129 路径下 pip 是否仍会因 --extra-index-url 取 PyPI torch 的 nvidia 元数据？若会，是否需在停止线中预留该量级？
+Q-5  主机白名单 / 传递依赖来源：报告 URL 仅能事后核验、无法证明完整重定向链；事后审计不是完整网络隔离。负责人已批准严格白名单（未经批准 hostname 一律失败），本手册据此实现，不自行放宽。
+Q-6  --no-input：是否批准加入以防交互挂起？还是坚持与已批准命令严格一致（当前不加）？
+Q-7  运行目录保留：执行后是否要求保留运行目录（报告/日志/TMPDIR 清单）备查，且不得作为自动清理步骤删除？是否需在验收中列目录清单？
+Q-8  中止判定：监测到越线后 SIGINT 中止即可，还是需进一步约定“部分报告”处理与记录格式？
+Q-9  监控自动化程度：当前监测为第二终端周期性采样（30s），非内核级配额；是否接受该强度，或需另加自动化中止机制？
+Q-10 RUNDIR_PARENT=/home/gaosong/tmp 当前不存在（本轮只读核验），手册以 mkdir -p 创建该父容器后 mktemp 建库；是否同意在 /home 下创建该父容器（不触碰既有目录）。
+Q-11 来源白名单扩展：若候选方案确需 files.pythonhosted.org / download.pytorch.org 之外的 hostname，需记录“具体主机名 + 理由”并等待负责人另行审批；获批前该来源一律判失败。当前未扩大白名单。
+Q-12 M-1/N-1/N-2 编号出处：本轮未在 docs/ 找到逐字使用 “M-1/N-1/N-2” 编号的 GLM-5.3 报告；本修订按任务 §2/§4 的显式定义，并对照 2026-10-13 22:03《M1-05C3B-03-EXEC-PREP 针对性独立复审报告（GLM-5.3）》的最接近条目（修订建议 1/2 与 Q5/Q7）落实，请复审确认编号对应关系。
+Q-13 04B 报告缺失：任务引用的《M1-05C3B-04B 独立复审报告》在 docs/ 与工作区中均不存在（本轮只读检索确认）。§6-1（审计一致性）/§6-5（基线整数校验）的修订按任务 §2 的显式定义实施，未凭报告摘要臆造代码位置。请复审确认 §6-1/§6-5 的准确含义与编号对应。
+Q-14 NOT VERIFIED：r4–r6 均未在真实报告 JSON 或真实磁盘基线上运行审计/门禁（任务禁止实际执行）。相关修订经静态语法检查与门禁逻辑分析（内存测试）验证，尚未对真实 pip --report 产物与真实 df 输出端到端验证。
+Q-15 05B 报告缺失：任务引用的《M1-05C3B-05B 独立复审报告》在 docs/ 与工作区中均不存在（本轮只读检索确认）。本轮三项修订（版本标记统一、§9 退出码清单、root 基线合理性门禁）按任务 §3 的显式定义实施，未凭报告摘要臆造位置；请复审确认其编号与范围对应。
+
+================================================================================
+13. 边界确认
+================================================================================
+
+本任务仅对 docs/M1-05C3B-03-EXEC-PREP.txt 做范围受控修订（r6：修正 §2.2 退出码交叉引用 §10→§9、统一 §10 对废弃码 100 的表述）：
+  未执行 pip install / pip --dry-run / pip download / pip wheel；未执行手册中任何实际操作；
+  未联网、未下载 wheel 或模型权重、未加载模型（含 ZDTaichu5.0-9B）；未访问任何软件包索引；
+  未创建运行目录/报告/日志/pip 临时目录；未启动磁盘监控器、未创建 STOP.flag；未执行真实 Host/模拟器任务；
+  未修改 Conda 环境、环境变量、项目源码/配置、Git 状态或 Agent-Kernel/；未做任何 Git 写操作（未 add/commit/push/reset/clean）；
+  未清理/移动 pip 缓存或任何临时文件；未自动重试；
+  未更改 11 个候选版本、两个索引或 §6.1 停止阈值；未扩大来源白名单（仍为 files.pythonhosted.org、download.pytorch.org）；未强制 HTTPS、未加端口限制；未引入额外磁盘阈值。
+本文件中的全部命令均为文本；EXEC_PREP_READY 仅表示手册文本修订完成、待 GLM-5.3 独立复审，绝不代表 dry-run 已获授权或环境门禁已通过。修订到此停止，等待独立复审；不自行执行手册中的任何命令、不进入下一阶段。

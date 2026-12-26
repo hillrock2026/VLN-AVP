@@ -1,0 +1,136 @@
+M1-VLN-NAV-12A-EXEC 实施报告
+
+工作区与基线
+
+分支 main，HEAD c25f28e。
+变更前本次实测基线：tests/vln + tests/integration → 740 passed, 122 skipped。
+工作区原有未提交修改和未跟踪文件全部保留；未修改 Agent-Kernel/、未操作上游仓库、未执行任何 Git 写操作。
+本次未安装依赖、未重建 Host、未发起真实模型推理。
+
+实际调用关系
+
+主链路（NAV-10/11，真实模型输出路径）：
+
+run_visual_parking_loop / run_visual_parking_intent
+  -> execute_visual_decision                 src/vln/nav_execution.py:243
+       -> parse_visual_decision              src/vln/nav/visual_decision.py:163
+       -> verify_visual_decision             src/vln/nav/visual_decision.py:226
+       -> to_agent_intent                    src/vln/nav/adapter.py:122
+       -> request_builder                    (构建失败则 Host 不会启动)
+       -> host_client_factory() -> send()    src/vln/nav_execution.py:268
+
+关键点：三个 NAV-09 层和 request_builder 都在 host_client_factory() 之前执行。任何解析、验证、映射或 builder 失败都会在 Host 构造前抛出。
+
+JSON 路径（parse_model_output，src/vln/intent/model_output.py:138）不在 NAV-10/11 主链路上；导航提示词明确要求文本结论块，不要求 JSON。两条契约分别审计。
+
+缺口表
+
+契约  当前实现  已有/新增测试  结论
+
+JSON 和字段结构  主链路使用六字段文本块；parse_visual_decision 要求字段存在、恰好一次、非空；非法 JSON 会因缺字段被拒。独立 JSON 契约严格拒绝未知字段、缺失字段、重复键、NaN/Inf。  test_visual_decision.py 结构用例；test_model_output.py；test_pipeline.py::test_parse_failure_blocks_all_host_work  主链路无 JSON 漏洞。文本块忽略未知额外行，但额外行不能授权方向；新增测试锁定该安全性质。
+目标身份一致性  identity_matches 整词匹配；verify_visual_decision 校验 Identified as，并新增校验 Target 回显。  test_identity_matching_is_whole_token；test_an_identity_mismatch...；新增 Target 矛盾用例  发现并修复 2 个缺陷：字母结尾标识缺少右边界；Target 与请求身份矛盾未被拒绝。
+可见性与不确定性  Visible 只接受 是/否；否 → TargetNotVisibleError；词表外/无法确定 → VisualDecisionValidationError；Identified as: 无法确定 → TargetIdentityMismatchError；位置/方向 无法确定 → 拒绝。  test_an_invisible_target...；test_an_unapproved_visibility_token...；test_an_identity_mismatch...；test_an_off_vocabulary_or_unknown_direction...  结构化字段处理正确。Evidence 是自由文本，没有词表，"证据不足"无法机械判定（见 §8）。
+相对位置与方向一致性  POSITION_TO_DIRECTION 固定映射：LEFT→LEFT、RIGHT→RIGHT、AHEAD→STRAIGHT；缺省、词表外、无法确定、矛盾组合均拒绝；重复字段拒绝。  test_each_approved_direction_pair_is_accepted；test_a_self_contradictory_answer...；test_an_unknown_position_or_a_mismatched_direction...；结构测试中的重复字段用例  未发现缺陷。"方向缺少证据"依赖自由文本 Evidence，属语义未定义（见 §8）。
+验证失败阻断 Host  execute_visual_decision 先完成 parse/verify/map/builder，再构造 Host；Host 替身可计数。  test_a_bad_judgement_never_reaches_the_builder_or_host；test_a_zone_label_prefix...；test_a_target_echo_contradiction_stops_the_loop_before_the_host；NAV-09 集成中 12 类失败 × Host spy 全零  已正确实现。新增身份缺陷回归用例直接断言 builder.calls == 0、host.builds == 0。
+Host 失败与闭环停止  非成功 Response 原样返回，ok=False；run_parking_loop 在 not response.ok 时停止为 EXECUTION_FAILED；传输异常原样传播；反馈编码失败在下一轮模型边界转为 ModelCallError，不会二次执行。  test_a_rejected_response_is_returned_as_failure_not_success；test_execution_failure_stops_without_another_model_or_host_call；test_a_host_transport_error_propagates_without_retry_or_response；test_feedback_encoding_failure_stops_before_a_second_host_call  未发现缺陷，语义符合现有闭环停止契约。
+
+实际发现并修复的问题
+
+4.1 身份整词匹配右边界缺失
+
+identity_matches 的文档承诺整词匹配，但右边界只对数字生效。实测：
+
+identity_matches("D50ABC", "D50") -> True   # 修复前
+identity_matches("AB",    "A")   -> True   # 修复前
+identity_matches("A1",    "A")   -> True   # 修复前
+
+这意味着模型读到 AB 时可以为请求目标 A 放行，读到 D50ABC 时可以为 D50 放行，属于目标身份误放行。修复为对称的 ASCII 字母数字边界：
+
+src/vln/nav/visual_decision.py:221
+
+suffix = "(?![A-Z0-9])" if compact_expected[-1] in _ASCII_ALNUM else ""
+
+修复后上述三项均为 False；D50号、D50 (EXIT)、出口 EXIT 等带 CJK/标点装饰的真实形态仍可通过。
+
+4.2 Target 回显与请求身份矛盾未被拒绝
+
+提示词把 Target 定义为请求目标的回显。原实现对 Target 只解析不校验，因此：
+
+Target: D66
+Identified as: D50
+Visible: 是
+Relative position: LEFT
+Next direction: LEFT
+
+在请求 D50 时会被接受。Target 不能作为"读到了目标"的正证据，但它与请求矛盾说明模型在回答另一个任务，属于内部身份冲突。新增 fail-closed 一致性检查：
+
+src/vln/nav/visual_decision.py:270
+
+if not identity_matches(decision.target_field, expected_identity):
+    raise TargetIdentityMismatchError(
+        f"the model's Target field {decision.target_field!r} does not echo "
+        f"the requested target {expected_identity!r}"
+    )
+
+复用现有 TargetIdentityMismatchError，未新增错误类型、未改变外部接口。录制的 08A/10/11C 真实可见样本中 Target 均等于请求目标，修复不影响既有真实样本回放。
+
+原本已满足、未改动的规则
+
+缺字段、重复字段、空字段、非字符串/空响应拒绝。
+Visible: 否 与词表外可见性拒绝。
+Identified as: 无法确定 与身份不匹配拒绝。
+位置/方向词表外、无法确定、位置-方向矛盾拒绝。
+验证失败时 Host 不构造、不发送。
+Host 拒绝、Host 异常、反馈异常按现有闭环语义停止，无重试。
+AgentIntent v1、IPC envelope、parking.move Stub、提示词均未修改。
+
+测试证据（本次实际执行）
+
+命令  结果
+
+变更前：python -m pytest tests/vln tests/integration -q  740 passed, 122 skipped
+针对性：test_visual_decision.py + test_nav_execution.py + test_nav_adapter.py + test_visual_loop_inputs.py + test_vln_nav_09.py  250 passed, 4 skipped
+最终全量（无 Host 环境变量）：python -m pytest -q  755 passed, 122 skipped
+最终全量（预编译 Host）：VLN_KERNEL_HOST_EXE=.../m1-04b-build/kernel_host python -m pytest -q  799 passed, 78 skipped
+
+新增 15 个测试用例：
+
+tests/vln/test_visual_decision.py
+test_identity_matching_is_whole_token：新增 D50ABC、D50A、AB、A1 拒绝，D50 (EXIT) 接受。
+test_a_target_echo_that_names_a_different_label_is_refused
+test_a_target_echo_that_contains_the_request_is_accepted
+test_an_extra_field_cannot_override_the_required_direction
+tests/vln/test_nav_execution.py
+test_a_bad_judgement_never_reaches_the_builder_or_host：新增 identified=D50ABC、target=D66 两个参数。
+test_a_zone_label_prefix_is_not_accepted_as_the_requested_zone
+tests/vln/test_visual_loop_inputs.py
+test_a_target_echo_contradiction_stops_the_loop_before_the_host
+
+Host 阻断的直接证据：上述测试断言 builder.calls == 0 且 host.builds == 0。项目中的 parking.move Stub 只能经 HostClient.send 到达；Host 工厂从未构造、发送次数为零，因此 Stub 调用次数为零。test_nav_execution.py 使用 _UntouchedHost，一旦构造 Host 会直接抛错，属于比计数更强的断言。
+
+文件变更清单
+
+本次任务实际修改的文件（均为既有未跟踪文件）：
+
+src/vln/nav/visual_decision.py
+src/vln/nav/errors.py
+tests/vln/test_visual_decision.py
+tests/vln/test_nav_execution.py
+tests/vln/test_visual_loop_inputs.py
+
+未修改任何已跟踪文件。 git diff 中的 pyproject.toml、src/vln/pipeline.py、src/vln/vlm/__init__.py、src/vln/vlm/server_client.py、tests/vln/test_server_client.py 是任务前既有的未提交修改，本次未触碰。
+
+需要负责人决定的语义问题（非阻断）
+
+Evidence 自由文本没有词表：Visible: 是 + Evidence: 无法确定 当前仍会被接受。要拒绝"模型明确表示证据不足"，需要先定义 Evidence 的判定词表或规则；本次未擅自发明规则。
+文本块未知额外字段：当前忽略未知字段行（如 Direction: RIGHT），且它不能覆盖 Next direction。若要求严格封闭字段集，需要先定义如何区分"未知字段"与解析器已容忍的第 1-4 步说明文字。
+调用方传入 expected_identity="无法确定"：这是调用方输入边界问题，不是模型输出问题；当前未拒绝。是否在入口增加守卫，需要负责人决定。
+08A 已知限制仍在：带目标名称的提示可能诱导模型声明未真正读到的身份；链内校验无法区分"声明"与"真实读取"。该限制已有记录，本次未声称修复。
+
+最终状态
+
+ACCEPTED_WITH_NOTES
+
+两个有直接证据的目标身份误放行缺陷已修复并有回归测试；验证失败到 Host 的阻断边界与闭环停止语义已验证；剩余问题均为需要负责人定义词表/严格度的非阻断语义问题。
+
+建议下一步：在 NAV-12B 中定义 Evidence 的可用/不可用判定规则，并明确文本块是否要求严格字段集关闭；在此之前保持当前 fail-closed 行为。

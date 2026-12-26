@@ -48,15 +48,26 @@ performs the one POST the caller asks for.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import time
 from dataclasses import dataclass, field
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Optional, Sequence
 from urllib import error as urlerror
 from urllib import request as urlrequest
 from urllib.parse import urlsplit
 
+from vln.observability.trace import get_recorder
+
 from .image_input import ImagePart, load_image_part
+from .image_provenance import (
+    EVIDENCE_LEVEL,
+    PROVENANCE_SCHEMA,
+    extract_payload_images,
+    summarize_image_provenance,
+)
 from .model_client import ModelCallError
 from .zdtaichu_backend import _build_message_parts
 from .zdtaichu_client import PreparedObservation
@@ -73,6 +84,7 @@ __all__ = [
     "UnsupportedServerInputError",
     "ZDTaichuServerBackend",
     "build_image_messages",
+    "build_image_messages_multi",
 ]
 
 #: Environment variable the owner injects the API key through. Nothing else is
@@ -162,6 +174,7 @@ def _build_payload(
     max_new_tokens: int,
     temperature: float,
     enable_thinking: Optional[bool],
+    stop: Optional[list[str]] = None,
 ) -> bytes:
     """Serialise the confirmed ``ChatRequest`` fields for one request."""
 
@@ -175,7 +188,77 @@ def _build_payload(
         payload["model"] = model_name
     if enable_thinking is not None:
         payload["enable_thinking"] = bool(enable_thinking)
+    if stop:
+        payload["stop"] = list(stop)
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
+def _unavailable_provenance(part: ImagePart, error: object) -> dict:
+    """Record that the payload image could not be read; never invent a hash."""
+
+    return {
+        "schema": PROVENANCE_SCHEMA,
+        "evidence_level": EVIDENCE_LEVEL,
+        "image_index": 0,
+        "source_image_path": part.path,
+        "source_image_sha256": part.sha256,
+        "backend_input_sha256": part.sha256,
+        "serialized_image_sha256": None,
+        "image_encoding": part.media_type,
+        "image_width": part.width,
+        "image_height": part.height,
+        "payload_image_count": None,
+        "serialized_status": "FAILED",
+        "serialized_reason": f"{type(error).__name__}: {error}",
+        "derivation": "unknown",
+        "checks": {},
+        "provenance_status": "UNAVAILABLE",
+        "request_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _image_provenance_metadata(part: ImagePart, body: bytes) -> dict:
+    """Describe the image inside the *final* serialized HTTP body.
+
+    The body is parsed back and the ``data:`` URI is decoded, so the recorded
+    digest is the one an observer of the wire payload would compute. It is not
+    copied from the input file.
+    """
+
+    payload = extract_payload_images(body)
+    status = payload.get("status")
+    reason = payload.get("reason")
+    images = payload.get("images") or []
+    if status == "NOT_APPLICABLE":
+        status = "FAILED"
+        reason = reason or "serialized payload carried no image part"
+    first = images[0] if images else {}
+    serialized_sha256 = first.get("sha256")
+    summary = summarize_image_provenance(
+        backend_sha256=part.sha256,
+        serialized_sha256=serialized_sha256,
+        payload_status=status,
+        image_index=0,
+    )
+    return {
+        **summary,
+        "source_image_path": part.path,
+        "source_image_sha256": part.sha256,
+        "backend_input_sha256": part.sha256,
+        "serialized_image_sha256": serialized_sha256,
+        "image_encoding": part.media_type,
+        "image_width": part.width,
+        "image_height": part.height,
+        "serialized_image_encoding": first.get("media_type"),
+        "serialized_image_width": first.get("width"),
+        "serialized_image_height": first.get("height"),
+        "serialized_image_bytes": first.get("bytes"),
+        "payload_image_count": payload.get("count", 0),
+        "payload_images": images,
+        "serialized_status": status,
+        "serialized_reason": reason,
+        "request_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def build_image_messages(part: ImagePart, instruction: str) -> list:
@@ -201,6 +284,36 @@ def build_image_messages(part: ImagePart, instruction: str) -> list:
         {
             "role": "user",
             "content": [part.content_part(), {"type": "text", "text": instruction}],
+        }
+    ]
+
+
+def build_image_messages_multi(
+    parts: Sequence[ImagePart], instruction: str
+) -> list:
+    """Build one user message carrying several images plus the instruction."""
+
+    if not isinstance(parts, (list, tuple)) or not parts:
+        raise UnsupportedServerInputError(
+            "at least one ImagePart is required for a multi-image request"
+        )
+    for index, part in enumerate(parts):
+        if not isinstance(part, ImagePart):
+            raise UnsupportedServerInputError(
+                f"image[{index}] must be an ImagePart, got "
+                f"{type(part).__name__}"
+            )
+    if type(instruction) is not str or instruction.strip() == "":
+        raise UnsupportedServerInputError(
+            "instruction must be a non-blank str for an image request"
+        )
+    return [
+        {
+            "role": "user",
+            "content": [
+                *[part.content_part() for part in parts],
+                {"type": "text", "text": instruction},
+            ],
         }
     ]
 
@@ -246,13 +359,20 @@ _OPENER = urlrequest.build_opener(_RefuseRedirects())
 
 
 def _post_once(
-    endpoint: str, api_key: Optional[str], body: bytes, timeout: float
+    endpoint: str,
+    api_key: Optional[str],
+    body: bytes,
+    timeout: float,
+    *,
+    response_meta: Optional[dict] = None,
 ) -> dict:
     """Send exactly one POST through :data:`_OPENER` and decode its JSON object.
 
     Never retried and never redirected: a 3xx raises before any second request
     could be built. ``api_key`` is ``None`` when the owner configured none, in
-    which case no ``Authorization`` header is added at all.
+    which case no ``Authorization`` header is added at all. When
+    ``response_meta`` is supplied it receives the HTTP status and raw response
+    size; it is evidence only and never changes the request.
     """
 
     headers = {"Content-Type": "application/json"}
@@ -266,7 +386,12 @@ def _post_once(
     )
     try:
         with _OPENER.open(request, timeout=timeout) as response:
+            if response_meta is not None:
+                response_meta["http_status"] = getattr(response, "status", None)
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
+            if response_meta is not None:
+                response_meta["response_bytes"] = len(raw)
+                response_meta["response_sha256"] = hashlib.sha256(raw).hexdigest()
     except urlerror.HTTPError as exc:
         # `from None` keeps the request object (which holds the header) out of
         # the exception chain and out of any traceback a caller may print.
@@ -335,6 +460,7 @@ class ZDTaichuServerBackend:
     max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS
     temperature: float = DEFAULT_TEMPERATURE
     enable_thinking: Optional[bool] = False
+    stop: Optional[list[str]] = None
     model_name: Optional[str] = None
     _endpoint: str = field(init=False, repr=False, compare=False)
 
@@ -364,9 +490,61 @@ class ZDTaichuServerBackend:
             max_new_tokens=self.max_new_tokens,
             temperature=self.temperature,
             enable_thinking=self.enable_thinking,
+            stop=self.stop,
         )
         api_key = _optional_api_key(self.api_key_env)
-        return _assistant_content(_post_once(self._endpoint, api_key, body, self.timeout))
+        response_meta: dict = {}
+        recorder = get_recorder()
+        started = time.perf_counter()
+        with recorder.span(
+            "model.http",
+            metadata={
+                "phase": "text",
+                "endpoint": self._endpoint,
+                "requested_max_tokens": self.max_new_tokens,
+                "temperature": self.temperature,
+                "enable_thinking": self.enable_thinking,
+                "model_name": self.model_name,
+                "body_bytes": len(body),
+            },
+        ) as item:
+            try:
+                payload = _post_once(
+                    self._endpoint,
+                    api_key,
+                    body,
+                    self.timeout,
+                    response_meta=response_meta,
+                )
+                content = _assistant_content(payload)
+            except Exception as error:
+                item.set(
+                    http_status=response_meta.get("http_status"),
+                    response_bytes=response_meta.get("response_bytes"),
+                    error=f"{type(error).__name__}: {error}",
+                )
+                raise
+            http_ms = round((time.perf_counter() - started) * 1000.0, 3)
+            item.set(
+                http_status=response_meta.get("http_status", 200),
+                response_bytes=response_meta.get("response_bytes"),
+                usage=payload.get("usage"),
+                usage_source=(
+                    "server_response_usage" if payload.get("usage") else "unavailable"
+                ),
+                server_response_id=payload.get("id"),
+                finish_reason=(payload.get("choices") or [{}])[0].get(
+                    "finish_reason"
+                ),
+                assistant_chars=len(content),
+                client_timing_ms={"http_roundtrip": http_ms},
+                ttft_ms=None,
+                ttft_status="unavailable_non_streaming",
+                prefill_ms=None,
+                decode_ms=None,
+                model_internal_timing_status="unavailable_server_does_not_expose",
+            )
+        return content
 
     def generate_image(self, image_path: str, instruction: str) -> str:
         """Return the server's raw assistant text for one image + instruction.
@@ -382,14 +560,279 @@ class ZDTaichuServerBackend:
         the call is made once and a redirect is refused rather than followed.
         """
 
-        part = load_image_part(image_path)
-        messages = build_image_messages(part, instruction)
-        body = _build_payload(
-            messages,
-            model_name=self.model_name,
-            max_new_tokens=self.max_new_tokens,
-            temperature=self.temperature,
-            enable_thinking=self.enable_thinking,
-        )
-        api_key = _optional_api_key(self.api_key_env)
-        return _assistant_content(_post_once(self._endpoint, api_key, body, self.timeout))
+        return self.generate_image_with_metadata(image_path, instruction)[0]
+
+    def generate_image_with_metadata(
+        self, image_path: str, instruction: str
+    ) -> tuple[str, dict]:
+        """One image request plus the response identifiers the evidence needs.
+
+        The network path is exactly the same as :meth:`generate_image`: one
+        POST, one attempt, no redirects, image by data URI. The returned
+        metadata is read from the server's own response and request body; it is
+        evidence, not a second inference call.
+        """
+
+        recorder = get_recorder()
+        response_meta: dict = {}
+        started = time.perf_counter()
+        with recorder.span(
+            "model.http",
+            metadata={
+                "phase": "image",
+                "endpoint": self._endpoint,
+                "requested_max_tokens": self.max_new_tokens,
+                "temperature": self.temperature,
+                "enable_thinking": self.enable_thinking,
+                "model_name": self.model_name,
+                "image_path": os.fspath(image_path),
+                "instruction_chars": len(instruction),
+            },
+        ) as item:
+            try:
+                part = load_image_part(image_path)
+                prepared = time.perf_counter()
+                messages = build_image_messages(part, instruction)
+                messages_built = time.perf_counter()
+                body = _build_payload(
+                    messages,
+                    model_name=self.model_name,
+                    max_new_tokens=self.max_new_tokens,
+                    temperature=self.temperature,
+                    enable_thinking=self.enable_thinking,
+                    stop=self.stop,
+                )
+                payload_built = time.perf_counter()
+                try:
+                    provenance = _image_provenance_metadata(part, body)
+                except Exception as error:  # evidence must never fail the call
+                    provenance = _unavailable_provenance(part, error)
+                api_key = _optional_api_key(self.api_key_env)
+                payload = _post_once(
+                    self._endpoint,
+                    api_key,
+                    body,
+                    self.timeout,
+                    response_meta=response_meta,
+                )
+                http_done = time.perf_counter()
+                content = _assistant_content(payload)
+                choice = (payload.get("choices") or [{}])[0]
+                message = choice.get("message") if isinstance(choice, dict) else None
+                message = message if isinstance(message, dict) else {}
+                usage = payload.get("usage")
+                metadata = {
+                    "server_response_id": payload.get("id"),
+                    "response_model": payload.get("model"),
+                    "finish_reason": choice.get("finish_reason")
+                    if isinstance(choice, dict)
+                    else None,
+                    "usage": usage,
+                    "usage_source": (
+                        "server_response_usage" if usage else "unavailable"
+                    ),
+                    "reasoning_content": message.get("reasoning_content"),
+                    "request_body_sha256": hashlib.sha256(body).hexdigest(),
+                    "assistant_content_sha256": hashlib.sha256(
+                        content.encode("utf-8")
+                    ).hexdigest(),
+                    "image": part.safe_description(),
+                    "image_provenance": provenance,
+                    "request_body_bytes": len(body),
+                    "http_status": response_meta.get("http_status", 200),
+                    "response_bytes": response_meta.get("response_bytes"),
+                    "response_body_sha256": response_meta.get("response_sha256"),
+                    "ttft_ms": None,
+                    "ttft_status": "unavailable_non_streaming",
+                    "prefill_ms": None,
+                    "decode_ms": None,
+                    "model_internal_timing_status": (
+                        "unavailable_server_does_not_expose"
+                    ),
+                }
+                finished = time.perf_counter()
+                timing = {
+                    "image_prepare": round((prepared - started) * 1000.0, 3),
+                    "message_build": round((messages_built - prepared) * 1000.0, 3),
+                    "payload_build": round((payload_built - messages_built) * 1000.0, 3),
+                    "http_roundtrip": round((http_done - payload_built) * 1000.0, 3),
+                    "response_parse": round((finished - http_done) * 1000.0, 3),
+                    "total": round((finished - started) * 1000.0, 3),
+                }
+                metadata["client_timing_ms"] = timing
+                item.set(
+                    http_status=metadata["http_status"],
+                    response_bytes=metadata["response_bytes"],
+                    body_bytes=len(body),
+                    image_bytes=part.size_bytes,
+                    image_encoded_chars=len(part.data_uri),
+                    image_media_type=part.media_type,
+                    image_width=provenance.get("image_width"),
+                    image_height=provenance.get("image_height"),
+                    source_image_sha256=provenance.get("source_image_sha256"),
+                    serialized_image_sha256=provenance.get(
+                        "serialized_image_sha256"
+                    ),
+                    image_provenance_status=provenance.get("provenance_status"),
+                    image_provenance_derivation=provenance.get("derivation"),
+                    usage=usage,
+                    usage_source=metadata["usage_source"],
+                    server_response_id=metadata["server_response_id"],
+                    finish_reason=metadata["finish_reason"],
+                    assistant_chars=len(content),
+                    client_timing_ms=timing,
+                    ttft_ms=None,
+                    ttft_status="unavailable_non_streaming",
+                    prefill_ms=None,
+                    decode_ms=None,
+                    model_internal_timing_status=(
+                        "unavailable_server_does_not_expose"
+                    ),
+                )
+                return content, metadata
+            except Exception as error:
+                item.set(
+                    http_status=response_meta.get("http_status"),
+                    response_bytes=response_meta.get("response_bytes"),
+                    elapsed_ms=round((time.perf_counter() - started) * 1000.0, 3),
+                    error=f"{type(error).__name__}: {error}",
+                )
+                raise
+
+    def generate_images_with_metadata(
+        self, image_paths: Sequence[str | os.PathLike[str]], instruction: str
+    ) -> tuple[str, dict]:
+        """One request carrying several real local images + the instruction.
+
+        Every image is validated and sent as its own ``data:`` URI in the same
+        user message (the server's ``to_openai_messages`` accepts multiple
+        image parts). One POST, one attempt, no redirects, raw assistant text
+        returned verbatim with request/image provenance metadata.
+        """
+
+        if not isinstance(image_paths, (list, tuple)) or not image_paths:
+            raise UnsupportedServerInputError(
+                "generate_images_with_metadata requires at least one image path"
+            )
+        if type(instruction) is not str or instruction.strip() == "":
+            raise UnsupportedServerInputError(
+                "instruction must be a non-blank str for an image request"
+            )
+        recorder = get_recorder()
+        response_meta: dict = {}
+        started = time.perf_counter()
+        with recorder.span(
+            "model.http",
+            metadata={
+                "phase": "image_multi",
+                "endpoint": self._endpoint,
+                "requested_max_tokens": self.max_new_tokens,
+                "temperature": self.temperature,
+                "enable_thinking": self.enable_thinking,
+                "model_name": self.model_name,
+                "image_count": len(image_paths),
+                "instruction_chars": len(instruction),
+            },
+        ) as item:
+            try:
+                parts = tuple(
+                    load_image_part(os.fspath(path))
+                    for path in image_paths
+                )
+                messages = build_image_messages_multi(parts, instruction)
+                body = _build_payload(
+                    messages,
+                    model_name=self.model_name,
+                    max_new_tokens=self.max_new_tokens,
+                    temperature=self.temperature,
+                    enable_thinking=self.enable_thinking,
+                    stop=self.stop,
+                )
+                try:
+                    payload_images = extract_payload_images(body)
+                except Exception as error:  # evidence must not fail the call
+                    payload_images = {
+                        "status": "UNAVAILABLE",
+                        "reason": f"{type(error).__name__}: {error}",
+                    }
+                api_key = _optional_api_key(self.api_key_env)
+                payload = _post_once(
+                    self._endpoint,
+                    api_key,
+                    body,
+                    self.timeout,
+                    response_meta=response_meta,
+                )
+                content = _assistant_content(payload)
+                choice = (payload.get("choices") or [{}])[0]
+                message = (
+                    choice.get("message")
+                    if isinstance(choice, dict)
+                    else None
+                )
+                message = message if isinstance(message, dict) else {}
+                usage = payload.get("usage")
+                finished = time.perf_counter()
+                metadata = {
+                    "server_response_id": payload.get("id"),
+                    "response_model": payload.get("model"),
+                    "finish_reason": (
+                        choice.get("finish_reason")
+                        if isinstance(choice, dict)
+                        else None
+                    ),
+                    "usage": usage,
+                    "usage_source": (
+                        "server_response_usage" if usage else "unavailable"
+                    ),
+                    "reasoning_content": message.get("reasoning_content"),
+                    "request_body_sha256": hashlib.sha256(body).hexdigest(),
+                    "assistant_content_sha256": hashlib.sha256(
+                        content.encode("utf-8")
+                    ).hexdigest(),
+                    "images": [
+                        part.safe_description() for part in parts
+                    ],
+                    "image_count": len(parts),
+                    "payload_image_count": payload_images.get("count"),
+                    "payload_images": payload_images.get("images"),
+                    "image_provenance": payload_images,
+                    "request_body_bytes": len(body),
+                    "http_status": response_meta.get("http_status", 200),
+                    "response_bytes": response_meta.get("response_bytes"),
+                    "response_body_sha256": response_meta.get(
+                        "response_sha256"
+                    ),
+                    "client_timing_ms": {
+                        "total": round(
+                            (finished - started) * 1000.0, 3
+                        ),
+                    },
+                    "ttft_ms": None,
+                    "ttft_status": "unavailable_non_streaming",
+                    "model_internal_timing_status": (
+                        "unavailable_server_does_not_expose"
+                    ),
+                }
+                item.set(
+                    http_status=metadata["http_status"],
+                    response_bytes=metadata["response_bytes"],
+                    body_bytes=len(body),
+                    image_count=len(parts),
+                    payload_image_count=payload_images.get("count"),
+                    usage=usage,
+                    usage_source=metadata["usage_source"],
+                    server_response_id=metadata["server_response_id"],
+                    assistant_chars=len(content),
+                )
+                return content, metadata
+            except Exception as error:
+                item.set(
+                    http_status=response_meta.get("http_status"),
+                    response_bytes=response_meta.get("response_bytes"),
+                    elapsed_ms=round(
+                        (time.perf_counter() - started) * 1000.0, 3
+                    ),
+                    error=f"{type(error).__name__}: {error}",
+                )
+                raise

@@ -1,0 +1,31 @@
+{
+  "scenario_id": "ab02_02_05_near_staging_bay11_joint",
+  "description": "AB-02-02-05: real joint parking from a declared aisle spawn 1.98 m before the bay11 Alignment staging pose. The evaluated terminal is a straight lead-in (last 1.5 m heading change <= 5 deg), so the production Alignment can reach the staging pose. bay11 is bound by the same real Gate A artifact; live Target Verification runs from the execution stop.",
+  "start_node": "w6",
+  "start_previous_node": "w5",
+  "start_yaw_deg": -80.0,
+  "spawn": {
+    "x": -4.5,
+    "y": -9.0,
+    "z": 6.7,
+    "yaw_deg": -80.0
+  },
+  "target_bay": "bay11",
+  "target_slot_node": "bay11_slot",
+  "parked_obstacle_bay": "bay03",
+  "instruction": "请将车辆停入左侧靠近出口的空闲车位",
+  "expected_navigable_approach": [
+    "w6",
+    "w7",
+    "bay11_turn",
+    "bay11_slot"
+  ],
+  "success_conditions": [
+    "ALIGNMENT_COMPLETED",
+    "ENTRY_COMPLETED",
+    "PARKING_COMPLETED",
+    "zero collisions",
+    "Kernel-authorized motion only",
+    "leftover_vln_actors=0"
+  ]
+}

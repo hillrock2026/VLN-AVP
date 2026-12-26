@@ -1,0 +1,1874 @@
+
+================================================================================
+FILE: src/vln/parking/alignment.py (modified vs HEAD)
+================================================================================
+diff --git a/src/vln/parking/alignment.py b/src/vln/parking/alignment.py
+index fe6f105..e662ad6 100644
+--- a/src/vln/parking/alignment.py
++++ b/src/vln/parking/alignment.py
+@@ -58,6 +58,8 @@ __all__ = [
+     "AlignmentBudget",
+     "measure_stability",
+     "measure_alignment",
++    "terminal_tolerance_violations",
++    "measurement_terminal_violations",
+     "verify_alignment",
+     "authorize_alignment",
+     "alignment_refusal_authorization",
+@@ -596,6 +598,56 @@ class AlignmentMeasurement:
+         }
+ 
+ 
++def terminal_tolerance_violations(
++    target: AlignmentTarget,
++    *,
++    longitudinal_error_m: float,
++    lateral_error_m: float,
++    heading_error_deg: float,
++) -> tuple[str, ...]:
++    """Return the production terminal-tolerance violations of one pose."""
++
++    if not isinstance(target, AlignmentTarget):
++        raise TypeError("target must be an AlignmentTarget")
++    tol = target.tolerances
++    eps = 1e-9
++    reasons: list[str] = []
++    if abs(longitudinal_error_m) > tol.longitudinal_m + eps:
++        reasons.append(
++            "terminal_longitudinal_out_of_tolerance:"
++            f"{longitudinal_error_m:.4f}>{tol.longitudinal_m}"
++        )
++    if abs(lateral_error_m) > tol.lateral_m + eps:
++        reasons.append(
++            "terminal_lateral_out_of_tolerance:"
++            f"{lateral_error_m:.4f}>{tol.lateral_m}"
++        )
++    if abs(heading_error_deg) > tol.heading_deg + eps:
++        reasons.append(
++            "terminal_heading_out_of_tolerance:"
++            f"{heading_error_deg:.4f}>{tol.heading_deg}"
++        )
++    return tuple(reasons)
++
++
++def measurement_terminal_violations(
++    target: AlignmentTarget,
++    measurement: AlignmentMeasurement,
++) -> tuple[str, ...]:
++    """Return terminal-tolerance violations of a measured pose."""
++
++    if not isinstance(target, AlignmentTarget):
++        raise TypeError("target must be an AlignmentTarget")
++    if not isinstance(measurement, AlignmentMeasurement):
++        raise TypeError("measurement must be an AlignmentMeasurement")
++    return terminal_tolerance_violations(
++        target,
++        longitudinal_error_m=measurement.longitudinal_error_m,
++        lateral_error_m=measurement.lateral_error_m,
++        heading_error_deg=measurement.heading_error_deg,
++    )
++
++
+ def measure_alignment(
+     target: AlignmentTarget,
+     *,
+
+================================================================================
+FILE: src/vln/carla/alignment_route.py (modified vs HEAD)
+================================================================================
+diff --git a/src/vln/carla/alignment_route.py b/src/vln/carla/alignment_route.py
+index 6efcbea..df3dc79 100644
+--- a/src/vln/carla/alignment_route.py
++++ b/src/vln/carla/alignment_route.py
+@@ -20,7 +20,7 @@ from __future__ import annotations
+ 
+ import math
+ from dataclasses import dataclass
+-from typing import Sequence
++from typing import Optional, Sequence
+ 
+ from vln.carla.parking_geometry import (
+     Footprint,
+@@ -32,6 +32,7 @@ from vln.parking.alignment import (
+     AlignmentMeasurement,
+     AlignmentPhase,
+     AlignmentTarget,
++    terminal_tolerance_violations,
+ )
+ 
+ __all__ = [
+@@ -40,10 +41,16 @@ __all__ = [
+     "AlignmentRouteResult",
+     "plan_alignment_round",
+     "validate_alignment_poses",
++    "terminal_pose_violations",
+     "ALIGNMENT_STEP_M",
++    "ALIGNMENT_ENDPOINT_SEARCH_STEP_M",
+ ]
+ 
+ ALIGNMENT_STEP_M = 0.05
++#: Reverse endpoint search resolution. The feasible terminal interval can be
++#: narrower than the 0.05 m path sampling step, so the integrator searches at
++#: a finer resolution before materialising the bounded execution path.
++ALIGNMENT_ENDPOINT_SEARCH_STEP_M = 0.0005
+ WHEELBASE_M = 3.0
+ #: The phase controller stops at ``travelled >= max_distance`` and then brakes;
+ #: the extra braking ticks move the vehicle a few millimetres past the planned
+@@ -67,6 +74,7 @@ class AlignmentRouteStatus:
+     REFUSED_CLEARANCE = "refused_clearance"
+     REFUSED_BUDGET = "refused_budget"
+     REFUSED_NO_IMPROVEMENT = "refused_no_improvement"
++    REFUSED_TERMINAL = "refused_terminal"
+ 
+     ALL = frozenset(
+         {
+@@ -77,6 +85,7 @@ class AlignmentRouteStatus:
+             REFUSED_CLEARANCE,
+             REFUSED_BUDGET,
+             REFUSED_NO_IMPROVEMENT,
++            REFUSED_TERMINAL,
+         }
+     )
+     REFUSED = frozenset(ALL - {SELECTED, ALREADY_ALIGNED})
+@@ -266,6 +275,65 @@ def validate_alignment_poses(
+     return tuple(dict.fromkeys(reasons))
+ 
+ 
++def terminal_pose_violations(
++    target: AlignmentTarget,
++    x: float,
++    y: float,
++    yaw: float,
++) -> tuple[str, ...]:
++    """Production terminal-tolerance check for one planned/observed pose."""
++
++    if not isinstance(target, AlignmentTarget):
++        raise TypeError("target must be an AlignmentTarget")
++    return terminal_tolerance_violations(
++        target,
++        longitudinal_error_m=_longitudinal_error_m(target, x, y),
++        lateral_error_m=_lateral_error_m(target, x, y),
++        heading_error_deg=math.degrees(_heading_error_rad(target, yaw)),
++    )
++
++
++def _reverse_step(
++    target: AlignmentTarget,
++    x: float,
++    y: float,
++    yaw: float,
++    step: float,
++) -> tuple[float, float, float]:
++    heading_error = _heading_error_rad(target, yaw)
++    steer = _clamp(-10.0 * heading_error, -0.9, 0.9)
++    yaw_next = yaw + (math.tan(steer) / WHEELBASE_M) * (-step)
++    mid = 0.5 * (yaw + yaw_next)
++    x_next = x + math.cos(mid) * (-step)
++    y_next = y + math.sin(mid) * (-step)
++    return x_next, y_next, yaw_next
++
++
++def _resample_fine_path(
++    fine: Sequence[tuple[float, float, float, float]],
++    end_index: int,
++) -> tuple[list[tuple[float, float]], list[tuple[float, float, float]], float]:
++    points: list[tuple[float, float]] = []
++    poses: list[tuple[float, float, float]] = []
++    next_mark = 0.0
++    for s, x, y, yaw in fine[: end_index + 1]:
++        if s + 1e-12 >= next_mark:
++            points.append((x, y))
++            poses.append((x, y, yaw))
++            next_mark = s + ALIGNMENT_STEP_M
++    end_s, end_x, end_y, end_yaw = fine[end_index]
++    if not poses or poses[-1] != (end_x, end_y, end_yaw):
++        if poses and math.hypot(
++            poses[-1][0] - end_x, poses[-1][1] - end_y
++        ) <= 1e-9:
++            poses[-1] = (end_x, end_y, end_yaw)
++            points[-1] = (end_x, end_y)
++        else:
++            points.append((end_x, end_y))
++            poses.append((end_x, end_y, end_yaw))
++    return points, poses, end_s
++
++
+ def _integrate_reverse(
+     target: AlignmentTarget,
+     start: tuple[float, float, float],
+@@ -274,25 +342,51 @@ def _integrate_reverse(
+     max_sim_seconds: float,
+ ) -> tuple[list[tuple[float, float]], list[tuple[float, float, float]], float]:
+     x, y, yaw = start
+-    points = [(x, y)]
+-    poses = [(x, y, yaw)]
+-    travelled = 0.0
+     north_limit = target.region_y_max - 0.02
++    fine: list[tuple[float, float, float, float]] = [(0.0, x, y, yaw)]
++    travelled = 0.0
++    tol = target.tolerances
++    best_by_interval_start: Optional[int] = None
++    best_score = math.inf
++    in_feasible_interval = False
++    feasible_found = False
++    search_step = min(ALIGNMENT_ENDPOINT_SEARCH_STEP_M, max_distance_m)
+     while travelled < max_distance_m - 1e-9:
+-        heading_error = _heading_error_rad(target, yaw)
+-        steer = _clamp(-10.0 * heading_error, -0.9, 0.9)
+-        step = min(ALIGNMENT_STEP_M, max_distance_m - travelled)
+-        yaw_next = yaw + (math.tan(steer) / WHEELBASE_M) * (-step)
+-        mid = 0.5 * (yaw + yaw_next)
+-        x_next = x + math.cos(mid) * (-step)
+-        y_next = y + math.sin(mid) * (-step)
++        step = min(search_step, max_distance_m - travelled)
++        x_next, y_next, yaw_next = _reverse_step(
++            target, x, y, yaw, step
++        )
+         if y_next > north_limit:
+             break
+-        points.append((x_next, y_next))
+-        poses.append((x_next, y_next, yaw_next))
+         travelled += step
+         x, y, yaw = x_next, y_next, yaw_next
+-    return points, poses, travelled
++        fine.append((travelled, x, y, yaw))
++        index = len(fine) - 1
++        violations = terminal_pose_violations(target, x, y, yaw)
++        if not violations:
++            feasible_found = True
++            in_feasible_interval = True
++            score = max(
++                abs(_longitudinal_error_m(target, x, y))
++                / max(float(tol.longitudinal_m), 1e-9),
++                abs(_lateral_error_m(target, x, y))
++                / max(float(tol.lateral_m), 1e-9),
++                abs(math.degrees(_heading_error_rad(target, yaw)))
++                / max(float(tol.heading_deg), 1e-9),
++            )
++            if best_by_interval_start is None or score < best_score:
++                best_by_interval_start = index
++                best_score = score
++        elif in_feasible_interval:
++            # First feasible interval has closed; never continue toward the
++            # distance budget after passing a valid terminal region.
++            break
++    if feasible_found and best_by_interval_start is not None:
++        return _resample_fine_path(fine, best_by_interval_start)
++    # No feasible terminal endpoint exists in the budget. Return the full
++    # integrated path; _plan still rejects it through the mandatory terminal
++    # gate and never manufactures a feasible endpoint.
++    return _resample_fine_path(fine, len(fine) - 1)
+ 
+ 
+ def _integrate_forward(
+@@ -390,6 +484,16 @@ def _plan(
+         return AlignmentRouteResult(status, "; ".join(violations[:6]), None)
+ 
+     end = poses[-1]
++    terminal_violations = terminal_pose_violations(
++        target, end[0], end[1], end[2]
++    )
++    if terminal_violations:
++        return AlignmentRouteResult(
++            AlignmentRouteStatus.REFUSED_TERMINAL,
++            f"{phase} terminal pose outside tolerance: "
++            + "; ".join(terminal_violations),
++            None,
++        )
+     heading_after_deg = math.degrees(_heading_error_rad(target, end[2]))
+     longitudinal_after = _longitudinal_error_m(target, end[0], end[1])
+     improved = (
+@@ -434,7 +538,11 @@ def _plan(
+         heading_target_rad=target.reference_heading_rad,
+         speed_cap_mps=speed_cap,
+         max_sim_seconds=budget.max_phase_sim_seconds,
+-        max_distance_m=max_distance,
++        # The reverse controller stops on its distance limit; cap that limit at
++        # the validated terminal endpoint so it cannot drive past it.
++        max_distance_m=(
++            length if phase == AlignmentPhase.REVERSE_ALIGN else max_distance
++        ),
+         heading_before_deg=measurement.heading_error_deg,
+         longitudinal_before_m=measurement.longitudinal_error_m,
+         lateral_before_m=measurement.lateral_error_m,
+@@ -454,6 +562,7 @@ def _plan(
+             ),
+             "ends_north_of_staging_line": end[1]
+             >= target.reference_xy[1] - 0.06,
++            "terminal_tolerances_satisfied": True,
+         },
+     )
+     return AlignmentRouteResult(
+
+================================================================================
+FILE: src/vln/carla/alignment_control.py (modified vs HEAD)
+================================================================================
+diff --git a/src/vln/carla/alignment_control.py b/src/vln/carla/alignment_control.py
+index 7879c2c..f5a0cbe 100644
+--- a/src/vln/carla/alignment_control.py
++++ b/src/vln/carla/alignment_control.py
+@@ -26,6 +26,7 @@ from vln.parking.alignment import (
+     AlignmentMeasurement,
+     AlignmentPhase,
+     AlignmentTarget,
++    measurement_terminal_violations,
+ )
+ 
+ __all__ = [
+@@ -282,6 +283,9 @@ def alignment_round_improved(
+             or abs(after.longitudinal_error_m) <= tol.longitudinal_m
+         ):
+             reasons.append("forward_phase_did_not_reduce_longitudinal")
++    # A heading-only improvement is not a completed phase: the observed pose
++    # must also be inside the production terminal tolerances.
++    reasons.extend(measurement_terminal_violations(target, after))
+     return (not reasons, tuple(dict.fromkeys(reasons)))
+ 
+ 
+
+================================================================================
+FILE: src/vln/carla/alignment_lateral.py (modified vs HEAD)
+================================================================================
+diff --git a/src/vln/carla/alignment_lateral.py b/src/vln/carla/alignment_lateral.py
+index 2ad26dd..d772205 100644
+--- a/src/vln/carla/alignment_lateral.py
++++ b/src/vln/carla/alignment_lateral.py
+@@ -30,6 +30,7 @@ from vln.carla.parking_geometry import footprint_polygon_clearance
+ from vln.carla.reposition_maneuvers import (
+     build_reposition_phases,
+     plan_reposition,
++    sample_maneuver,
+ )
+ from vln.parking.alignment import (
+     AlignmentMeasurement,
+@@ -373,14 +374,37 @@ def plan_lateral_correction(
+             predicted_errors=None,
+             searched=best_searches,
+         )
++    maneuver_samples = sample_maneuver(selected.maneuver)
++    if len(maneuver_samples) < 2:
++        return LateralCorrectionPlan(
++            status=LATERAL_CORRECTION_INFEASIBLE,
++            reason="lateral_correction_maneuver_not_sampled",
++            reposition_plan=plan,
++            phases=(),
++            goal_pose=goal,
++            predicted_errors=None,
++            searched=best_searches,
++        )
++    terminal_sample = maneuver_samples[-1]
++    terminal_x = float(terminal_sample[1])
++    terminal_y = float(terminal_sample[2])
++    terminal_yaw = float(terminal_sample[3])
+     predicted = measure_alignment(
+         target,
+-        x=goal[0],
+-        y=goal[1],
+-        yaw_rad=goal[2],
++        x=terminal_x,
++        y=terminal_y,
++        yaw_rad=terminal_yaw,
+         speed_mps=0.0,
+         stopped=True,
+     )
++    structural_error = {
++        "x": round(terminal_x, 6),
++        "y": round(terminal_y, 6),
++        "yaw_deg": round(math.degrees(terminal_yaw), 6),
++        "lateral_error_m": predicted.lateral_error_m,
++        "heading_error_deg": predicted.heading_error_deg,
++        "longitudinal_error_m": predicted.longitudinal_error_m,
++    }
+     return LateralCorrectionPlan(
+         status=LATERAL_CORRECTION_FEASIBLE,
+         reason=None,
+@@ -388,9 +412,14 @@ def plan_lateral_correction(
+         phases=phases,
+         goal_pose=goal,
+         predicted_errors={
++            "source": "selected_maneuver_sampled_endpoint",
+             "lateral_error_m": predicted.lateral_error_m,
+             "heading_error_deg": predicted.heading_error_deg,
+             "longitudinal_error_m": predicted.longitudinal_error_m,
++            "structural_maneuver_endpoint_error": structural_error,
++            "expected_tracking_error": None,
++            "expected_execution_error": None,
++            "expected_tracking_error_status": "no_grounded_estimate",
+         },
+         searched=best_searches,
+         tracking_boundary_clearance_m=tracking_clearance,
+
+================================================================================
+FILE: src/vln/parking/restage_lifecycle.py (modified vs HEAD)
+================================================================================
+diff --git a/src/vln/parking/restage_lifecycle.py b/src/vln/parking/restage_lifecycle.py
+index 89ae847..9a4db30 100644
+--- a/src/vln/parking/restage_lifecycle.py
++++ b/src/vln/parking/restage_lifecycle.py
+@@ -33,6 +33,9 @@ from vln.parking.alignment import (
+     AlignmentBudget,
+     AlignmentMeasurement,
+     AlignmentTarget,
++    measurement_terminal_violations,
++    terminal_tolerance_violations,
++    wrap_degrees,
+ )
+ 
+ __all__ = [
+@@ -86,6 +89,30 @@ def _finite(value: object) -> bool:
+     )
+ 
+ 
++def _pose_terminal_violations(
++    target: AlignmentTarget, pose: Sequence[float]
++) -> tuple[str, ...]:
++    if not isinstance(target, AlignmentTarget):
++        raise TypeError("target must be an AlignmentTarget")
++    if len(pose) != 3:
++        return ("terminal_pose_malformed",)
++    x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
++    if not all(math.isfinite(value) for value in (x, y, yaw)):
++        return ("terminal_pose_nonfinite",)
++    forward = target.forward
++    left = target.left
++    dx = x - target.reference_xy[0]
++    dy = y - target.reference_xy[1]
++    return terminal_tolerance_violations(
++        target,
++        longitudinal_error_m=-(dx * forward[0] + dy * forward[1]),
++        lateral_error_m=dx * left[0] + dy * left[1],
++        heading_error_deg=wrap_degrees(
++            math.degrees(yaw - target.reference_heading_rad)
++        ),
++    )
++
++
+ def _state_finite(state: Mapping[str, Any]) -> bool:
+     return all(
+         _finite(state.get(key))
+@@ -103,6 +130,8 @@ class PhaseExecutionValidity:
+     stopped: bool
+     safety_stop: bool
+     collision_count: int
++    terminal_feasible: bool = True
++    terminal_reasons: tuple[str, ...] = ()
+ 
+     def __post_init__(self) -> None:
+         if self.ok and self.reasons:
+@@ -117,6 +146,10 @@ class PhaseExecutionValidity:
+             raise ValueError("safety_stop must be a bool")
+         if type(self.collision_count) is not int or self.collision_count < 0:
+             raise ValueError("collision_count must be a non-negative int")
++        if type(self.terminal_feasible) is not bool:
++            raise ValueError("terminal_feasible must be a bool")
++        if type(self.terminal_reasons) is not tuple:
++            raise ValueError("terminal_reasons must be a tuple")
+ 
+     def to_metadata(self) -> dict:
+         return {
+@@ -127,8 +160,19 @@ class PhaseExecutionValidity:
+             "stopped": self.stopped,
+             "safety_stop": self.safety_stop,
+             "collision_count": self.collision_count,
++            "terminal_feasible": self.terminal_feasible,
++            "terminal_reasons": list(self.terminal_reasons),
+         }
+ 
++    @property
++    def terminal_only_failure(self) -> bool:
++        if self.ok or self.terminal_feasible:
++            return False
++        terminal = set(self.terminal_reasons)
++        return bool(self.reasons) and all(
++            reason in terminal for reason in self.reasons
++        )
++
+ 
+ @dataclass(frozen=True)
+ class RestageContinuation:
+@@ -140,6 +184,9 @@ class RestageContinuation:
+     next_phase_available: bool
+     next_preflight_ok: bool
+     budget_ok: bool
++    post_terminal_feasible: bool = True
++    terminal_reasons: tuple[str, ...] = ()
++    recovery_phase_validated: bool = False
+ 
+     def __post_init__(self) -> None:
+         if self.action not in (
+@@ -153,9 +200,13 @@ class RestageContinuation:
+             "next_phase_available",
+             "next_preflight_ok",
+             "budget_ok",
++            "post_terminal_feasible",
++            "recovery_phase_validated",
+         ):
+             if type(getattr(self, name)) is not bool:
+                 raise ValueError(f"{name} must be a bool")
++        if type(self.terminal_reasons) is not tuple:
++            raise ValueError("terminal_reasons must be a tuple")
+ 
+     def to_metadata(self) -> dict:
+         return {
+@@ -166,6 +217,9 @@ class RestageContinuation:
+             "next_phase_available": self.next_phase_available,
+             "next_preflight_ok": self.next_preflight_ok,
+             "budget_ok": self.budget_ok,
++            "post_terminal_feasible": self.post_terminal_feasible,
++            "terminal_reasons": list(self.terminal_reasons),
++            "recovery_phase_validated": self.recovery_phase_validated,
+         }
+ 
+ 
+@@ -345,6 +399,8 @@ def validate_phase_execution(
+     if budget_after.rounds_used > budget_after.max_rounds:
+         reasons.append("budget_rounds_overrun")
+ 
++    terminal_reasons = measurement_terminal_violations(target, measurement)
++    reasons.extend(terminal_reasons)
+     return PhaseExecutionValidity(
+         ok=not reasons,
+         reasons=tuple(dict.fromkeys(reasons)),
+@@ -352,6 +408,8 @@ def validate_phase_execution(
+         stopped=stopped,
+         safety_stop=safety_stop,
+         collision_count=collision_count,
++        terminal_feasible=not terminal_reasons,
++        terminal_reasons=terminal_reasons,
+     )
+ 
+ 
+@@ -363,6 +421,9 @@ def decide_phase_continuation(
+     next_phase_available: bool,
+     next_preflight_ok: bool,
+     budget_ok: bool,
++    post_terminal_feasible: Optional[bool] = None,
++    terminal_reasons: Optional[Sequence[str]] = None,
++    recovery_phase_validated: bool = False,
+ ) -> RestageContinuation:
+     """Decide the next action without treating improvement as a safety gate."""
+ 
+@@ -374,11 +435,22 @@ def decide_phase_continuation(
+         ("next_phase_available", next_phase_available),
+         ("next_preflight_ok", next_preflight_ok),
+         ("budget_ok", budget_ok),
++        ("recovery_phase_validated", recovery_phase_validated),
+     ):
+         if type(value) is not bool:
+             raise TypeError(f"{name} must be a bool")
+-
+-    if not phase_validity.ok:
++    if post_terminal_feasible is None:
++        post_terminal_feasible = phase_validity.terminal_feasible
++    elif type(post_terminal_feasible) is not bool:
++        raise TypeError("post_terminal_feasible must be a bool or None")
++    if terminal_reasons is None:
++        terminal_reasons = phase_validity.terminal_reasons
++    terminal_reason_tuple = tuple(str(item) for item in terminal_reasons)
++
++    if not phase_validity.ok and not (
++        phase_validity.terminal_only_failure
++        and not post_terminal_feasible
++    ):
+         return RestageContinuation(
+             action=PHASE_ACTION_STOP,
+             reasons=tuple(
+@@ -390,8 +462,11 @@ def decide_phase_continuation(
+             next_phase_available=next_phase_available,
+             next_preflight_ok=next_preflight_ok,
+             budget_ok=budget_ok,
++            post_terminal_feasible=post_terminal_feasible,
++            terminal_reasons=terminal_reason_tuple,
++            recovery_phase_validated=recovery_phase_validated,
+         )
+-    if final_verified:
++    if final_verified and post_terminal_feasible:
+         return RestageContinuation(
+             action=PHASE_ACTION_COMPLETE,
+             reasons=(),
+@@ -399,6 +474,9 @@ def decide_phase_continuation(
+             next_phase_available=next_phase_available,
+             next_preflight_ok=next_preflight_ok,
+             budget_ok=budget_ok,
++            post_terminal_feasible=True,
++            terminal_reasons=(),
++            recovery_phase_validated=recovery_phase_validated,
+         )
+     if not budget_ok:
+         return RestageContinuation(
+@@ -408,6 +486,46 @@ def decide_phase_continuation(
+             next_phase_available=next_phase_available,
+             next_preflight_ok=next_preflight_ok,
+             budget_ok=False,
++            post_terminal_feasible=post_terminal_feasible,
++            terminal_reasons=terminal_reason_tuple,
++            recovery_phase_validated=recovery_phase_validated,
++        )
++    if not post_terminal_feasible:
++        recovery_ok = (
++            recovery_phase_validated
++            and next_phase_available
++            and next_preflight_ok
++        )
++        if not recovery_ok:
++            return RestageContinuation(
++                action=PHASE_ACTION_STOP,
++                reasons=tuple(
++                    dict.fromkeys(
++                        (
++                            "post_phase_outside_terminal_tolerance",
++                            *terminal_reason_tuple,
++                            *(("no_validated_recovery_phase",) if not recovery_phase_validated else ()),
++                        )
++                    )
++                ),
++                phase_improved=phase_improved,
++                next_phase_available=next_phase_available,
++                next_preflight_ok=next_preflight_ok,
++                budget_ok=budget_ok,
++                post_terminal_feasible=False,
++                terminal_reasons=terminal_reason_tuple,
++                recovery_phase_validated=recovery_phase_validated,
++            )
++        return RestageContinuation(
++            action=PHASE_ACTION_CONTINUE,
++            reasons=("post_phase_outside_terminal_tolerance_recovery_validated",),
++            phase_improved=phase_improved,
++            next_phase_available=True,
++            next_preflight_ok=True,
++            budget_ok=True,
++            post_terminal_feasible=False,
++            terminal_reasons=terminal_reason_tuple,
++            recovery_phase_validated=True,
+         )
+     if not next_phase_available:
+         return RestageContinuation(
+@@ -417,6 +535,9 @@ def decide_phase_continuation(
+             next_phase_available=False,
+             next_preflight_ok=next_preflight_ok,
+             budget_ok=budget_ok,
++            post_terminal_feasible=post_terminal_feasible,
++            terminal_reasons=terminal_reason_tuple,
++            recovery_phase_validated=recovery_phase_validated,
+         )
+     if not next_preflight_ok:
+         return RestageContinuation(
+@@ -426,6 +547,9 @@ def decide_phase_continuation(
+             next_phase_available=True,
+             next_preflight_ok=False,
+             budget_ok=budget_ok,
++            post_terminal_feasible=post_terminal_feasible,
++            terminal_reasons=terminal_reason_tuple,
++            recovery_phase_validated=recovery_phase_validated,
+         )
+     reasons = (
+         ("phase_improved_false_continue_for_next_phase",)
+@@ -439,6 +563,9 @@ def decide_phase_continuation(
+         next_phase_available=True,
+         next_preflight_ok=True,
+         budget_ok=True,
++        post_terminal_feasible=post_terminal_feasible,
++        terminal_reasons=terminal_reason_tuple,
++        recovery_phase_validated=recovery_phase_validated,
+     )
+ 
+ 
+@@ -524,6 +651,19 @@ def run_restage_phase_loop(
+                 budget=budget,
+             )
+         plan = route.plan
++        planned_terminal_violations = _pose_terminal_violations(
++            target, getattr(plan, "end_pose", ())
++        )
++        if planned_terminal_violations:
++            return RestagePhaseLoopResult(
++                status=RESTAGE_LOOP_STOP,
++                reason="phase_plan_outside_terminal_tolerance: "
++                + "; ".join(planned_terminal_violations),
++                phases=tuple(phases),
++                final_measurement=current,
++                final_verification=verification,
++                budget=budget,
++            )
+         preflight = dict(preflight_phase(plan))
+         if preflight.get("ok") is not True:
+             return RestagePhaseLoopResult(
+@@ -580,17 +720,23 @@ def run_restage_phase_loop(
+             budget_after=budget_after,
+         )
+ 
++        after_terminal_reasons = measurement_terminal_violations(
++            target, after_measurement
++        )
++        phase_handoff_ok = validity.ok or validity.terminal_only_failure
+         after_verification = (
+-            verify_phase(after_measurement) if validity.ok else None
++            verify_phase(after_measurement) if phase_handoff_ok else None
+         )
+         final_verified = bool(
+             after_verification is not None
+             and getattr(after_verification, "completed", False)
++            and not after_terminal_reasons
+         )
+         next_phase_available = False
+         next_preflight_ok = False
++        next_route_plan_terminal_ok = False
+         if (
+-            validity.ok
++            phase_handoff_ok
+             and not final_verified
+             and round_index < max_rounds
+             and budget_after.can_start_round
+@@ -598,8 +744,14 @@ def run_restage_phase_loop(
+             next_route = plan_phase(after_measurement, budget_after, round_index + 1)
+             next_phase_available = bool(getattr(next_route, "ok", False))
+             if next_phase_available:
+-                next_preflight = preflight_phase(next_route.plan)
+-                next_preflight_ok = next_preflight.get("ok") is True
++                next_plan_violations = _pose_terminal_violations(
++                    target, getattr(next_route.plan, "end_pose", ())
++                )
++                next_route_plan_terminal_ok = not next_plan_violations
++                next_phase_available = next_route_plan_terminal_ok
++                if next_phase_available:
++                    next_preflight = preflight_phase(next_route.plan)
++                    next_preflight_ok = next_preflight.get("ok") is True
+ 
+         decision = decide_phase_continuation(
+             phase_validity=validity,
+@@ -608,6 +760,13 @@ def run_restage_phase_loop(
+             next_phase_available=next_phase_available,
+             next_preflight_ok=next_preflight_ok,
+             budget_ok=budget_after.can_start_round,
++            post_terminal_feasible=not after_terminal_reasons,
++            terminal_reasons=after_terminal_reasons,
++            recovery_phase_validated=bool(
++                next_phase_available
++                and next_route_plan_terminal_ok
++                and next_preflight_ok
++            ),
+         )
+         record = {
+             "round": round_index,
+@@ -629,6 +788,11 @@ def run_restage_phase_loop(
+             },
+             "phase_validity": validity.to_metadata(),
+             "continuation": decision.to_metadata(),
++            "terminal_feasibility": {
++                "ok": not after_terminal_reasons,
++                "reasons": list(after_terminal_reasons),
++                "measurement_source": "fresh_observed_pose",
++            },
+             "post_measurement": after_measurement.to_metadata(),
+             "post_state": dict(after_state),
+             "budget_after": budget_after.to_metadata(),
+
+================================================================================
+FILE: scripts/carla_cap07b03_align.py (modified vs HEAD)
+================================================================================
+diff --git a/scripts/carla_cap07b03_align.py b/scripts/carla_cap07b03_align.py
+index b256a72..99e8760 100644
+--- a/scripts/carla_cap07b03_align.py
++++ b/scripts/carla_cap07b03_align.py
+@@ -91,6 +91,7 @@ from vln.carla.alignment_control import (  # noqa: E402
+ from vln.carla.alignment_route import (  # noqa: E402
+     AlignmentRouteStatus,
+     plan_alignment_round,
++    terminal_pose_violations,
+     validate_alignment_poses,
+ )
+ from vln.carla.target_profiles import require_target_profile  # noqa: E402
+@@ -127,6 +128,7 @@ from vln.parking.alignment import (  # noqa: E402
+     consume_alignment_authorization,
+     measure_alignment,
+     measure_stability,
++    measurement_terminal_violations,
+     revoke_alignment_authorization,
+     verify_alignment,
+ )
+@@ -503,6 +505,13 @@ def _preflight(session, ego, target, plan) -> dict:
+     if blocked:
+         reasons.append("safety_ray_or_floor_blocked")
+     reasons.extend(violations)
++    terminal_violations = terminal_pose_violations(
++        target,
++        float(plan.end_pose[0]),
++        float(plan.end_pose[1]),
++        float(plan.end_pose[2]),
++    )
++    reasons.extend(terminal_violations)
+     if not current_measurement.inside_allowed_region:
+         reasons.append("current_pose_outside_region")
+     if (
+@@ -514,6 +523,7 @@ def _preflight(session, ego, target, plan) -> dict:
+     return {
+         "ok": not reasons,
+         "reasons": reasons,
++        "terminal_violations": list(terminal_violations),
+         "blocked": bool(blocked),
+         "min_hit_m": None if min_hit is None else round(min_hit, 4),
+         "ground_z": ground,
+@@ -929,6 +939,24 @@ def _run_round_via_kernel(
+     experiment: DriverExperiment | None = None,
+ ) -> dict:
+     global CONTEXT_REVISION
++    planned_terminal_violations = terminal_pose_violations(
++        target,
++        float(plan.end_pose[0]),
++        float(plan.end_pose[1]),
++        float(plan.end_pose[2]),
++    )
++    if planned_terminal_violations:
++        return {
++            "ok": False,
++            "error": "terminal_pose_infeasible: "
++            + "; ".join(planned_terminal_violations),
++            "kernel": {
++                "called": False,
++                "plan_phase": plan.phase,
++                "terminal_violations": list(planned_terminal_violations),
++            },
++            "execution": None,
++        }
+     pre = _state(session, ego)
+     intent_id = f"{TASK_ID}-r{round_index:02d}-{pre['frame']}"
+     intent = AgentIntent(
+@@ -3086,6 +3114,10 @@ def _run_lateral_correction(
+         "ok": False,
+         "reason": None,
+         "plan": plan.to_metadata(),
++        "actual_endpoint_error": None,
++        "expected_tracking_error": None,
++        "expected_execution_error": None,
++        "expected_tracking_error_status": "no_grounded_estimate",
+         "attempts": [],
+         "preflights": [],
+         "total_moved_m": 0.0,
+@@ -3433,6 +3465,15 @@ def _run_lateral_correction(
+                 "y": round(after_state["y"], 4),
+                 "yaw_deg": round(after_state["yaw_deg"], 4),
+             },
++            "actual_endpoint_error": {
++                "source": "measured_carla_pose",
++                "x": round(after_state["x"], 4),
++                "y": round(after_state["y"], 4),
++                "yaw_deg": round(after_state["yaw_deg"], 4),
++                "lateral_error_m": after_measurement.lateral_error_m,
++                "heading_error_deg": after_measurement.heading_error_deg,
++                "longitudinal_error_m": after_measurement.longitudinal_error_m,
++            },
+             "final_measurement": after_measurement.to_metadata(),
+             "final_verification": final_verification.to_metadata(),
+             "phase_validity": validity.to_metadata(),
+@@ -5649,12 +5690,20 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
+                 before=before_round_measurement,
+                 after=post_measurement,
+             )
++            post_terminal_violations = measurement_terminal_violations(
++                target, post_measurement
++            )
+             round_record["improvement"] = {
+                 "ok": improved,
+                 "reasons": list(improvement_reasons),
+                 "before": before_round_measurement.to_metadata(),
+                 "after": post_measurement.to_metadata(),
+             }
++            round_record["terminal_feasibility"] = {
++                "ok": not post_terminal_violations,
++                "reasons": list(post_terminal_violations),
++                "measurement_source": "fresh_observed_pose",
++            }
+             budget = budget.record_round(moved)
+             round_record["budget_after"] = budget.to_metadata()
+             round_records.append(round_record)
+@@ -5662,6 +5711,12 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
+                 out_dir / "alignment_rounds.json",
+                 {"rounds": round_records},
+             )
++            if post_terminal_violations:
++                stop_reason = (
++                    "post_phase_outside_terminal_tolerance: "
++                    + "; ".join(post_terminal_violations)
++                )
++                break
+             if not improved:
+                 stop_reason = "phase_did_not_improve: " + ", ".join(
+                     improvement_reasons
+
+================================================================================
+FILE: tests/vln/test_cap18_03_08_26_alignment_terminal.py (new file)
+================================================================================
+diff --git a/tests/vln/test_cap18_03_08_26_alignment_terminal.py b/tests/vln/test_cap18_03_08_26_alignment_terminal.py
+new file mode 100644
+index 0000000..4ea5aa2
+--- /dev/null
++++ b/tests/vln/test_cap18_03_08_26_alignment_terminal.py
+@@ -0,0 +1,571 @@
++"""CAP-18.03-08-26 regression tests: terminal feasibility and Lateral endpoint."""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass, replace
++from types import SimpleNamespace
++
++import pytest
++
++from vln.carla.alignment_control import alignment_round_improved
++from vln.carla.alignment_lateral import plan_lateral_correction
++from vln.carla.alignment_route import (
++    ALIGNMENT_ENDPOINT_SEARCH_STEP_M,
++    ALIGNMENT_STEP_M,
++    AlignmentPhase,
++    AlignmentRouteStatus,
++    plan_alignment_round,
++    terminal_pose_violations,
++    validate_alignment_poses,
++)
++from vln.carla.alignment_scene import bay03_alignment_target
++from vln.carla.north_w6_connector_search import Pose2D, line_primitive
++from vln.carla.reposition_maneuvers import (
++    RepositionCandidate,
++    RepositionManeuver,
++    RepositionPlan,
++    sample_maneuver,
++)
++from vln.parking.alignment import (
++    AlignmentBudget,
++    AlignmentStability,
++    measure_alignment,
++)
++from vln.parking.restage_lifecycle import (
++    PHASE_ACTION_CONTINUE,
++    PHASE_ACTION_STOP,
++    RESTAGE_LOOP_STOP,
++    decide_phase_continuation,
++    run_restage_phase_loop,
++    validate_phase_execution,
++)
++
++FAR_OBSTACLES = ((100.0, 100.0), (101.0, 100.0), (100.0, 101.0))
++CAP25_P1 = (-3.4347, -16.2564, math.radians(-86.9262))
++CAP25_P2 = (-3.524, -14.9517, math.radians(-89.0981))
++# Old CAP-25 phase-1 plan endpoint: predicted longitudinal +1.2334 m.
++OLD_P1_END = (-3.4487, -14.9566, math.radians(-89.9748))
++# Old CAP-25 phase-2 plan endpoint: predicted longitudinal +1.7621 m.
++OLD_P2_END = (-3.5366, -14.4279, math.radians(-89.2994))
++
++
++def _cap25_target():
++    base = bay03_alignment_target(
++        task_id="cap18-03-08-26", obstacle_points=FAR_OBSTACLES
++    )
++    return replace(
++        base,
++        reference_xy=(-3.4, -16.19),
++        reference_heading_rad=math.radians(-90.0),
++        approach_terminal_xy=(-3.4, -16.19),
++        region_x_min=-4.837246200843438,
++        region_x_max=-2.65,
++        region_y_min=-18.0,
++        region_y_max=-11.674360360439811,
++    )
++
++
++def _measure(target, pose):
++    return measure_alignment(
++        target,
++        x=pose[0],
++        y=pose[1],
++        yaw_rad=pose[2],
++        speed_mps=0.0,
++        stopped=True,
++        stability=AlignmentStability(3, 0.0, 0.0, True),
++    )
++
++
++def _state(pose):
++    return {
++        "x": pose[0],
++        "y": pose[1],
++        "yaw_rad": pose[2],
++        "speed": 0.0,
++    }
++
++
++def _execution_for(pose):
++    return {
++        "status": "completed",
++        "stop_reason": "distance_limit",
++        "safety_stop": False,
++        "phase_success": True,
++        "stopped": True,
++        "collision_count": 0,
++        "travelled_m": 0.30,
++        "sim_seconds": 5.0,
++        "post_state": {
++            "x": pose[0],
++            "y": pose[1],
++            "yaw_rad": pose[2],
++            "speed": 0.0,
++        },
++    }
++
++
++@dataclass(frozen=True)
++class _FakePlan:
++    phase: str
++    reverse: bool
++    end: tuple
++
++    @property
++    def end_pose(self):
++        return self.end
++
++    def to_metadata(self) -> dict:
++        return {"phase": self.phase, "reverse": self.reverse}
++
++
++@dataclass(frozen=True)
++class _FakeRoute:
++    status: str = AlignmentRouteStatus.SELECTED
++    reason: str = ""
++    plan: object = None
++
++    @property
++    def ok(self) -> bool:
++        return self.status == AlignmentRouteStatus.SELECTED
++
++
++def test_cap25_phase1_infeasible_reverse_endpoint_is_rejected_before_kernel():
++    target = _cap25_target()
++    measurement = _measure(target, CAP25_P1)
++
++    # The planner now finds the narrow feasible terminal interval and never
++    # selects the old +1.2334 m endpoint.
++    route = plan_alignment_round(
++        target, measurement, budget=AlignmentBudget(), round_index=1
++    )
++    assert route.status == AlignmentRouteStatus.SELECTED, route.reason
++    assert route.plan.phase == AlignmentPhase.REVERSE_ALIGN
++    assert (
++        abs(route.plan.checks["longitudinal_after_m"])
++        <= target.tolerances.longitudinal_m
++    )
++    assert route.plan.length_m < 0.5
++    assert terminal_pose_violations(target, *OLD_P1_END)
++
++    # Even an executable-looking legacy plan is refused by the progression
++    # gate before preflight/execute callbacks are reached.
++    execute_calls = []
++    old_plan = _FakePlan(AlignmentPhase.REVERSE_ALIGN, True, OLD_P1_END)
++    result = run_restage_phase_loop(
++        target=target,
++        initial_measurement=measurement,
++        budget=AlignmentBudget(max_rounds=2),
++        max_rounds=2,
++        verify_phase=lambda _m: SimpleNamespace(completed=False),
++        plan_phase=lambda _m, _b, _r: _FakeRoute(plan=old_plan),
++        preflight_phase=lambda _p: {"ok": True},
++        execute_phase=lambda p, r: execute_calls.append((p, r))
++        or {"ok": True, "execution": _execution_for(CAP25_P1)},
++        measure_state=lambda: (
++            _measure(target, CAP25_P1),
++            _state(CAP25_P1),
++            [],
++        ),
++        phase_improved=lambda _p, _b, _a: (False, ()),
++    )
++    assert result.status == RESTAGE_LOOP_STOP
++    assert "phase_plan_outside_terminal_tolerance" in (result.reason or "")
++    assert "terminal_longitudinal_out_of_tolerance" in (result.reason or "")
++    assert execute_calls == []
++
++
++def test_cap25_phase2_observed_outside_tolerance_blocks_ordinary_phase():
++    target = _cap25_target()
++    before = _measure(target, CAP25_P1)
++    observed = _measure(target, CAP25_P2)
++    assert observed.longitudinal_error_m == pytest.approx(1.2383, abs=1e-4)
++    assert terminal_pose_violations(target, *OLD_P2_END) != ()
++
++    # The fresh planner never selects the old +1.7621 m reverse endpoint; it
++    # may only choose a terminal-feasible alternative phase.
++    route = plan_alignment_round(
++        target, observed, budget=AlignmentBudget(), round_index=2
++    )
++    assert not (
++        route.ok
++        and abs(route.plan.checks["longitudinal_after_m"])
++        > target.tolerances.longitudinal_m
++    )
++    if route.ok:
++        assert route.plan.phase == AlignmentPhase.FORWARD_TO_STAGING
++        assert (
++            abs(route.plan.checks["longitudinal_after_m"])
++            <= target.tolerances.longitudinal_m
++        )
++
++    plans = iter(
++        [
++            _FakeRoute(
++                plan=_FakePlan(
++                    AlignmentPhase.FORWARD_TO_STAGING,
++                    False,
++                    (-3.4, -16.19, math.radians(-90.0)),
++                )
++            ),
++            _FakeRoute(
++                plan=_FakePlan(
++                    AlignmentPhase.REVERSE_ALIGN, True, OLD_P2_END
++                )
++            ),
++        ]
++    )
++    executed = []
++    records = []
++    result = run_restage_phase_loop(
++        target=target,
++        initial_measurement=before,
++        budget=AlignmentBudget(max_rounds=3),
++        max_rounds=3,
++        verify_phase=lambda _m: SimpleNamespace(completed=False),
++        plan_phase=lambda _m, _b, _r: next(plans),
++        preflight_phase=lambda _p: {"ok": True},
++        execute_phase=lambda p, r: executed.append(p.phase)
++        or {"ok": True, "execution": _execution_for(CAP25_P2)},
++        measure_state=lambda: (
++            observed,
++            _state(CAP25_P2),
++            [],
++        ),
++        phase_improved=lambda p, b, a: alignment_round_improved(
++            target, phase=p.phase, before=b, after=a
++        ),
++        on_phase=lambda record, _m, _s, _e: records.append(record),
++    )
++    assert executed == [AlignmentPhase.FORWARD_TO_STAGING]
++    assert result.status == RESTAGE_LOOP_STOP
++    assert "post_phase_outside_terminal_tolerance" in (result.reason or "")
++    assert "terminal_longitudinal_out_of_tolerance:1.2383" in (
++        result.reason or ""
++    )
++    assert len(records) == 1
++    assert records[0]["terminal_feasibility"]["ok"] is False
++    assert records[0]["improvement"]["ok"] is False
++    assert any(
++        "terminal_longitudinal_out_of_tolerance" in reason
++        for reason in records[0]["improvement"]["reasons"]
++    )
++
++
++def test_reverse_infeasible_forward_recovery_can_be_selected():
++    target = _cap25_target()
++    measurement = _measure(target, CAP25_P2)
++    route = plan_alignment_round(
++        target, measurement, budget=AlignmentBudget(), round_index=2
++    )
++    assert route.status == AlignmentRouteStatus.SELECTED, route.reason
++    assert route.plan.phase == AlignmentPhase.FORWARD_TO_STAGING
++    end = route.plan.end_pose
++    assert terminal_pose_violations(target, *end) == ()
++    assert not validate_alignment_poses(target, route.plan.poses)
++
++
++def test_staging_line_crossing_and_boundary_clearance_remain_rejected():
++    target = _cap25_target()
++    crossing = validate_alignment_poses(
++        target,
++        [(-3.4, target.reference_xy[1] - 0.20, math.radians(-90.0))],
++    )
++    assert "pose_0_south_of_staging_line" in crossing
++
++    # Move the bay boundary so the whole path violates the 0.10 m clearance.
++    tight = replace(
++        target,
++        bay_polygon=(
++            (-5.0, -18.0),
++            (-4.45, -18.0),
++            (-4.45, -16.0),
++            (-5.0, -16.0),
++        ),
++    )
++    route = plan_alignment_round(
++        tight,
++        _measure(tight, CAP25_P1),
++        budget=AlignmentBudget(),
++        round_index=1,
++    )
++    assert route.status == AlignmentRouteStatus.REFUSED_CLEARANCE
++    assert "boundary_clearance" in route.reason
++    assert not route.ok
++
++
++def test_genuinely_feasible_endpoint_within_all_tolerances_is_executable():
++    target = _cap25_target()
++    measurement = _measure(target, CAP25_P1)
++    route = plan_alignment_round(
++        target, measurement, budget=AlignmentBudget(), round_index=1
++    )
++    assert route.status == AlignmentRouteStatus.SELECTED, route.reason
++    plan = route.plan
++    end = plan.end_pose
++    assert terminal_pose_violations(target, *end) == ()
++    measurement_after = _measure(target, end)
++    assert abs(measurement_after.longitudinal_error_m) <= (
++        target.tolerances.longitudinal_m
++    )
++    assert abs(measurement_after.lateral_error_m) <= target.tolerances.lateral_m
++    assert abs(measurement_after.heading_error_deg) <= (
++        target.tolerances.heading_deg
++    )
++    assert not validate_alignment_poses(target, plan.poses)
++
++
++def test_narrow_reverse_feasible_interval_is_not_skipped():
++    target = _cap25_target()
++    measurement = _measure(target, CAP25_P1)
++    assert ALIGNMENT_ENDPOINT_SEARCH_STEP_M < ALIGNMENT_STEP_M
++    route = plan_alignment_round(
++        target, measurement, budget=AlignmentBudget(), round_index=1
++    )
++    assert route.status == AlignmentRouteStatus.SELECTED, route.reason
++    plan = route.plan
++    assert plan.phase == AlignmentPhase.REVERSE_ALIGN
++    # The feasible terminal interval (about 0.025 m wide) is narrower than the
++    # 0.05 m path integration step; the fine search must still land inside it.
++    assert 0.08 < plan.length_m < 0.20
++    end = plan.end_pose
++    assert terminal_pose_violations(target, *end) == ()
++
++    # At the legacy 0.05 m sampling none of the grid samples satisfy all
++    # terminal tolerances, proving the fine endpoint search did the work.
++    from vln.carla.alignment_route import (
++        _heading_error_rad,
++        _lateral_error_m,
++        _longitudinal_error_m,
++        _reverse_step,
++    )
++
++    x, y, yaw = CAP25_P1
++    grid_endpoints = []
++    travelled = 0.0
++    while travelled < 1.30 - 1e-9:
++        step = min(ALIGNMENT_STEP_M, 1.30 - travelled)
++        x, y, yaw = _reverse_step(target, x, y, yaw, step)
++        travelled += step
++        if (
++            abs(_longitudinal_error_m(target, x, y))
++            <= target.tolerances.longitudinal_m
++            and abs(_lateral_error_m(target, x, y))
++            <= target.tolerances.lateral_m
++            and abs(math.degrees(_heading_error_rad(target, yaw)))
++            <= target.tolerances.heading_deg
++        ):
++            grid_endpoints.append((travelled, x, y, yaw))
++    assert grid_endpoints == []
++
++
++def test_lateral_prediction_uses_selected_maneuver_endpoint_not_goal(
++    monkeypatch,
++):
++    import vln.carla.alignment_lateral as lateral_module
++
++    target = replace(
++        _cap25_target(),
++        reference_xy=(-3.4, -16.19),
++        reference_heading_rad=math.radians(-90.0),
++        approach_terminal_xy=(-3.4, -16.19),
++    )
++    start = (-3.10, -16.19, math.radians(-88.5))
++    measurement = _measure(target, start)
++
++    def fake_plan_reposition(**kwargs):
++        start_pose = tuple(kwargs["start_pose"])
++        goal_pose = tuple(kwargs["goal_pose"])
++        primitive = line_primitive(Pose2D(*start_pose), 0.20)
++        end = primitive.end
++        maneuver = RepositionManeuver(
++            maneuver_id="test-straight",
++            topology="FORWARD_STRAIGHT",
++            start_pose=start_pose,
++            goal_pose=goal_pose,
++            primitives=(primitive,),
++            points=((start_pose[0], start_pose[1]), (end.x, end.y)),
++            directions=("FORWARD",),
++            gear_sequence=("FORWARD",),
++        )
++        candidate = RepositionCandidate(
++            maneuver=maneuver,
++            feasible=True,
++            reasons=(),
++            reason_code=None,
++            required_steer_deg=1.0,
++            min_radius_m=None,
++            min_obstacle_clearance_m=1.0,
++            min_boundary_clearance_m=1.0,
++            endpoint_position_error_m=0.0,
++            endpoint_heading_error_deg=1.5,
++            total_budget_m=0.20,
++            remaining_budget_m=5.0,
++        )
++        return RepositionPlan(
++            status="FEASIBLE",
++            reasons=(),
++            selected=candidate,
++            candidates=(candidate,),
++            checked=1,
++        )
++
++    monkeypatch.setattr(
++        lateral_module, "plan_reposition", fake_plan_reposition
++    )
++    plan = plan_lateral_correction(
++        target=target,
++        measurement=measurement,
++        budget_remaining_m=6.0,
++        obstacle_points=FAR_OBSTACLES,
++        bay_polygon=target.bay_polygon,
++        telemetry={"evidence_valid": True, "support_envelope_deg": 31.99},
++    )
++    assert plan.ok, plan.reason
++    maneuver = plan.reposition_plan.selected.maneuver
++    terminal = sample_maneuver(maneuver)[-1]
++    expected = _measure(
++        target,
++        (float(terminal[1]), float(terminal[2]), float(terminal[3])),
++    )
++    predicted = plan.predicted_errors
++    assert predicted["source"] == "selected_maneuver_sampled_endpoint"
++    assert predicted["lateral_error_m"] == pytest.approx(
++        expected.lateral_error_m
++    )
++    assert predicted["heading_error_deg"] == pytest.approx(
++        expected.heading_error_deg
++    )
++    assert predicted["longitudinal_error_m"] == pytest.approx(
++        expected.longitudinal_error_m
++    )
++    goal_measurement = _measure(target, plan.goal_pose)
++    assert abs(predicted["heading_error_deg"]) > 1.0
++    assert abs(
++        predicted["heading_error_deg"] - goal_measurement.heading_error_deg
++    ) > 1.0
++    structural = predicted["structural_maneuver_endpoint_error"]
++    assert structural["heading_error_deg"] == pytest.approx(
++        expected.heading_error_deg
++    )
++    assert predicted["expected_tracking_error"] is None
++
++
++def test_post_execution_progression_uses_fresh_pose_not_heading_only():
++    target = _cap25_target()
++    initial = _measure(target, CAP25_P1)
++    fresh_pose = CAP25_P2
++    observed = _measure(target, fresh_pose)
++    assert observed.heading_error_deg == pytest.approx(0.9019, abs=1e-3)
++    assert observed.longitudinal_error_m == pytest.approx(1.2383, abs=1e-4)
++
++    verify_inputs = []
++    records = []
++
++    def verify_phase(measurement_candidate):
++        verify_inputs.append(measurement_candidate)
++        # Even an over-optimistic verification result must not mark a pose
++        # outside terminal tolerance as complete Alignment.
++        return SimpleNamespace(
++            completed=measurement_candidate.longitudinal_error_m > 1.0
++        )
++
++    plans = iter(
++        [
++            _FakeRoute(
++                plan=_FakePlan(
++                    AlignmentPhase.REVERSE_ALIGN,
++                    True,
++                    (-3.4, -16.19, math.radians(-90.0)),
++                )
++            ),
++            _FakeRoute(
++                status=AlignmentRouteStatus.REFUSED_TERMINAL,
++                reason="no_valid_recovery",
++                plan=None,
++            ),
++        ]
++    )
++    result = run_restage_phase_loop(
++        target=target,
++        initial_measurement=initial,
++        budget=AlignmentBudget(max_rounds=3),
++        max_rounds=3,
++        verify_phase=verify_phase,
++        plan_phase=lambda _m, _b, _r: next(plans),
++        preflight_phase=lambda _p: {"ok": True},
++        execute_phase=lambda _p, _r: {
++            "ok": True,
++            "execution": _execution_for(fresh_pose),
++        },
++        measure_state=lambda: (
++            observed,
++            _state(fresh_pose),
++            [],
++        ),
++        phase_improved=lambda p, b, a: alignment_round_improved(
++            target, phase=p.phase, before=b, after=a
++        ),
++        on_phase=lambda record, _m, _s, _e: records.append(record),
++    )
++    assert result.status == RESTAGE_LOOP_STOP
++    assert "post_phase_outside_terminal_tolerance" in (result.reason or "")
++    assert "terminal_longitudinal_out_of_tolerance:1.2383" in (
++        result.reason or ""
++    )
++    assert len(records) == 1
++    record = records[0]
++    assert record["terminal_feasibility"]["measurement_source"] == (
++        "fresh_observed_pose"
++    )
++    assert record["post_measurement"]["longitudinal_error_m"] == pytest.approx(
++        1.2383, abs=1e-4
++    )
++    assert record["post_measurement"]["heading_error_deg"] == pytest.approx(
++        0.9019, abs=1e-3
++    )
++    # The fresh measurement (not the planned endpoint) reached verification.
++    assert any(
++        item.longitudinal_error_m == pytest.approx(1.2383, abs=1e-4)
++        for item in verify_inputs
++    )
++
++    budget_before = AlignmentBudget(max_rounds=4)
++    budget_after = budget_before.record_round(0.30)
++    validity = validate_phase_execution(
++        execution=_execution_for(fresh_pose),
++        actual_state=_state(fresh_pose),
++        measurement=observed,
++        target=target,
++        budget_before=budget_before,
++        budget_after=budget_after,
++    )
++    assert validity.ok is False
++    assert validity.terminal_only_failure is True
++    assert validity.terminal_feasible is False
++    assert any(
++        "terminal_longitudinal_out_of_tolerance" in reason
++        for reason in validity.terminal_reasons
++    )
++    stop_decision = decide_phase_continuation(
++        phase_validity=validity,
++        phase_improved=True,
++        final_verified=True,
++        next_phase_available=True,
++        next_preflight_ok=True,
++        budget_ok=True,
++    )
++    assert stop_decision.action == PHASE_ACTION_STOP
++    assert "post_phase_outside_terminal_tolerance" in stop_decision.reasons
++    recovery_decision = decide_phase_continuation(
++        phase_validity=validity,
++        phase_improved=True,
++        final_verified=False,
++        next_phase_available=True,
++        next_preflight_ok=True,
++        budget_ok=True,
++        recovery_phase_validated=True,
++    )
++    assert recovery_decision.action == PHASE_ACTION_CONTINUE
++    assert recovery_decision.recovery_phase_validated is True
+
+================================================================================
+FILE: tests/vln/test_alignment_route_control.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_alignment_route_control.py b/tests/vln/test_alignment_route_control.py
+index b69a934..f066286 100644
+--- a/tests/vln/test_alignment_route_control.py
++++ b/tests/vln/test_alignment_route_control.py
+@@ -91,7 +91,7 @@ def _simulate_phase(target, plan, pose):
+     return (x, y, yaw), travelled, records
+ 
+ 
+-def test_initial_pose_produces_a_bounded_reverse_plan() -> None:
++def test_initial_pose_with_infeasible_terminal_pose_is_refused() -> None:
+     target = _target()
+     measurement = _measure(target, *START)
+     assert abs(measurement.heading_error_deg) > target.tolerances.heading_deg
+@@ -101,55 +101,68 @@ def test_initial_pose_produces_a_bounded_reverse_plan() -> None:
+         budget=AlignmentBudget(),
+         round_index=1,
+     )
+-    assert result.status == AlignmentRouteStatus.SELECTED
+-    plan = result.plan
+-    assert plan.phase == AlignmentPhase.REVERSE_ALIGN
+-    assert plan.reverse
+-    assert 0.15 <= plan.length_m <= 1.30
+-    assert plan.end_pose[1] > START[1]  # reverse moves north
+-    assert abs(plan.checks["heading_after_deg"]) < abs(
+-        measurement.heading_error_deg
+-    )
+-    assert plan.checks["stays_north_of_staging_line"]
+-    assert plan.checks["boundary_clearance_min_m"] >= 0.10
++    # The old reverse plan drove 1.30 m north to heading alignment and ended
++    # +1.31 m past the staging line; it must now be rejected before execution.
++    assert result.status == AlignmentRouteStatus.REFUSED_TERMINAL
++    assert result.plan is None
++    assert "terminal_longitudinal_out_of_tolerance" in result.reason
+ 
+ 
+ def test_two_phase_kinematic_cycle_completes_alignment() -> None:
+-    target = _target()
+-    pose = START
++    from dataclasses import replace
++
++    target = replace(
++        _target(),
++        reference_xy=(-3.4, -16.19),
++        reference_heading_rad=math.radians(-90.0),
++        approach_terminal_xy=(-3.4, -16.19),
++        region_x_min=-4.837246200843438,
++        region_x_max=-2.65,
++        region_y_min=-18.0,
++        region_y_max=-11.674360360439811,
++    )
++    pose = (-3.4347, -16.2564, math.radians(-86.9262))
+     budget = AlignmentBudget()
+     measurement = _measure(target, *pose)
+-    for round_index in (1, 2):
+-        result = plan_alignment_round(
+-            target, measurement, budget=budget, round_index=round_index
+-        )
+-        assert result.ok, result.reason
+-        plan = result.plan
+-        before = measurement
+-        pose, travelled, records = _simulate_phase(target, plan, pose)
+-        measurement = _measure(target, *pose)
+-        improved, reasons = alignment_round_improved(
+-            target, phase=plan.phase, before=before, after=measurement
+-        )
+-        assert improved, reasons
+-        assert not validate_alignment_poses(target, records)
+-        budget = budget.record_round(travelled)
++    result = plan_alignment_round(
++        target, measurement, budget=budget, round_index=1
++    )
++    assert result.ok, result.reason
++    plan = result.plan
++    assert plan.phase == AlignmentPhase.REVERSE_ALIGN
++    checks = plan.checks
++    assert abs(checks["longitudinal_after_m"]) <= target.tolerances.longitudinal_m
++    assert abs(checks["lateral_after_m"]) <= target.tolerances.lateral_m
++    assert abs(checks["heading_after_deg"]) <= target.tolerances.heading_deg
++    assert not validate_alignment_poses(target, plan.poses)
+     verification = verify_alignment(
+-        target, binding=_Binding(), measurement=measurement
++        target,
++        binding=_Binding(),
++        measurement=_measure(target, *plan.end_pose),
+     )
+     assert verification.stage == AlignmentStage.COMPLETED
+-    assert abs(measurement.heading_error_deg) <= 2.0
+-    assert abs(measurement.lateral_error_m) <= 0.15
+-    assert abs(measurement.longitudinal_error_m) <= 0.08
+ 
+ 
+ def test_plan_never_crosses_the_staging_line_or_bay() -> None:
+-    target = _target()
+-    measurement = _measure(target, *START)
++    from dataclasses import replace
++
++    target = replace(
++        _target(),
++        reference_xy=(-3.4, -16.19),
++        reference_heading_rad=math.radians(-90.0),
++        approach_terminal_xy=(-3.4, -16.19),
++        region_x_min=-4.837246200843438,
++        region_x_max=-2.65,
++        region_y_min=-18.0,
++        region_y_max=-11.674360360439811,
++    )
++    measurement = _measure(
++        target, -3.4347, -16.2564, math.radians(-86.9262)
++    )
+     result = plan_alignment_round(
+         target, measurement, budget=AlignmentBudget(), round_index=1
+     )
+-    assert result.ok
++    assert result.ok, result.reason
+     assert not validate_alignment_poses(target, result.plan.poses)
+     for x, y, _ in result.plan.poses:
+         assert y >= target.reference_xy[1] - 0.10
+
+================================================================================
+FILE: tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py b/tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py
+index df1d7e3..1abda52 100644
+--- a/tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py
++++ b/tests/vln/test_cap18_03_08_06_01_restage_lifecycle.py
+@@ -581,19 +581,10 @@ def test_run13_reverse_phase_does_not_abort_the_restage():
+         on_phase=lambda record, _a, _s, _e: records.append(record),
+     )
+ 
+-    assert execute_count["n"] == 2
+-    assert records[0]["phase"] == "REVERSE_ALIGN"
+-    assert records[0]["improvement"]["ok"] is False
+-    assert any(
+-        "lateral_worsened" in reason
+-        for reason in records[0]["improvement"]["reasons"]
+-    )
+-    assert records[0]["phase_validity"]["ok"] is True
+-    assert records[0]["continuation"]["action"] == PHASE_ACTION_CONTINUE
+-    assert records[0]["continuation"]["reasons"] == [
+-        "phase_improved_false_continue_for_next_phase"
+-    ]
+-    assert result.executed_phase_count == 2
++    assert execute_count["n"] == 0
++    assert result.status == RESTAGE_LOOP_STOP
++    assert "refused_terminal" in (result.reason or "")
++    assert records == []
+ 
+ 
+ def test_case8_two_phase_restage_does_not_imply_entry_feasible():
+
+================================================================================
+FILE: tests/vln/test_cap18_03_08_06_02_alignment_lateral.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_cap18_03_08_06_02_alignment_lateral.py b/tests/vln/test_cap18_03_08_06_02_alignment_lateral.py
+index b1c19bf..a5d1121 100644
+--- a/tests/vln/test_cap18_03_08_06_02_alignment_lateral.py
++++ b/tests/vln/test_cap18_03_08_06_02_alignment_lateral.py
+@@ -77,7 +77,38 @@ def test_run15_final_pose_generates_a_bounded_lateral_correction():
+         abs(plan.predicted_errors["lateral_error_m"])
+         <= target.tolerances.lateral_m + 1e-9
+     )
+-    assert abs(plan.predicted_errors["heading_error_deg"]) <= 1e-6
++    # Predicted endpoint error comes from the selected maneuver's sampled
++    # trajectory endpoint, never from the goal pose itself.
++    from vln.carla.reposition_maneuvers import sample_maneuver
++
++    terminal = sample_maneuver(maneuver)[-1]
++    expected = measure_alignment(
++        target,
++        x=float(terminal[1]),
++        y=float(terminal[2]),
++        yaw_rad=float(terminal[3]),
++        speed_mps=0.0,
++        stopped=True,
++    )
++    assert plan.predicted_errors["source"] == (
++        "selected_maneuver_sampled_endpoint"
++    )
++    assert abs(
++        plan.predicted_errors["heading_error_deg"]
++        - expected.heading_error_deg
++    ) <= 1e-9
++    assert abs(
++        plan.predicted_errors["lateral_error_m"]
++        - expected.lateral_error_m
++    ) <= 1e-9
++    assert abs(
++        plan.predicted_errors["longitudinal_error_m"]
++        - expected.longitudinal_error_m
++    ) <= 1e-9
++    # This PRESERVED 4x4 5.25 m S-curve carries the start heading; the goal
++    # pose heading is not the actual predicted terminal heading.
++    assert abs(plan.predicted_errors["heading_error_deg"]) > 1e-6
++    assert plan.predicted_errors["expected_tracking_error"] is None
+ 
+ 
+ def test_run13_heading_residual_generates_a_correction():
+@@ -289,7 +320,7 @@ def test_alignment_phase_never_plans_into_the_budget_settle_margin():
+ 
+     target = _target()
+     measurement = _measurement(
+-        target, (-3.10, -15.24, math.radians(-86.0))
++        target, (-3.1081, -15.2357, math.radians(-86.6371))
+     )
+     budget = AlignmentBudget(max_rounds=4, distance_used_m=6.0 - 1.24)
+     route = plan_alignment_round(
+
+================================================================================
+FILE: tests/vln/test_ab02_02_05_alignment_reachability.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_ab02_02_05_alignment_reachability.py b/tests/vln/test_ab02_02_05_alignment_reachability.py
+index 96bd548..68e6b5c 100644
+--- a/tests/vln/test_ab02_02_05_alignment_reachability.py
++++ b/tests/vln/test_ab02_02_05_alignment_reachability.py
+@@ -140,7 +140,9 @@ def test_region_margin_rejects_the_boundary_reverse_phase_before_execution() ->
+         round_index=1,
+     )
+     assert unmargined.status == AlignmentRouteStatus.SELECTED
+-    assert unmargined.plan.phase == AlignmentPhase.REVERSE_ALIGN
++    # The reverse terminal pose is infeasible under the production terminal
++    # gate; the valid alternative is the forward phase.
++    assert unmargined.plan.phase == AlignmentPhase.FORWARD_TO_STAGING
+ 
+     margined = plan_alignment_round(
+         target,
+
+================================================================================
+FILE: tests/vln/test_approach_feasibility.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_approach_feasibility.py b/tests/vln/test_approach_feasibility.py
+index 4f21754..935479e 100644
+--- a/tests/vln/test_approach_feasibility.py
++++ b/tests/vln/test_approach_feasibility.py
+@@ -156,14 +156,13 @@ def test_historical_corrective_poses_are_rejected_at_the_endpoint_itself(pose):
+     )
+ 
+     assert not evaluation.ok
+-    assert evaluation.alignment_status == "CORRECTIVE_PHASE"
+-    # The predicted post-Alignment pose is feasible ...
+-    assert evaluation.metrics["entry_required_steer_deg"] == pytest.approx(40.121)
+-    # ... but the endpoint itself is not, so the candidate is rejected.
+-    assert evaluation.metrics["endpoint_entry_required_steer_deg"] > 45.0
+-    assert evaluation.metrics["endpoint_entry_audit_ok"] is False
++    # A single bounded heading/longitudinal phase cannot reach all terminal
++    # tolerances from this pose; the planner fails closed before any
++    # predicted post-Alignment or Entry audit is derived.
++    assert evaluation.alignment_status == "refused_terminal"
++    assert evaluation.metrics.get("entry_required_steer_deg") is None
+     assert any(
+-        reason.startswith("endpoint_entry:required_steer_exceeds_limit:")
++        reason.startswith("alignment_refused:refused_terminal:")
+         for reason in evaluation.reasons
+     )
+ 
+
+================================================================================
+FILE: tests/vln/test_cap18_02_03_descriptor_and_endpoint.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_cap18_02_03_descriptor_and_endpoint.py b/tests/vln/test_cap18_02_03_descriptor_and_endpoint.py
+index 1d898ef..b9101da 100644
+--- a/tests/vln/test_cap18_02_03_descriptor_and_endpoint.py
++++ b/tests/vln/test_cap18_02_03_descriptor_and_endpoint.py
+@@ -260,10 +260,20 @@ def _route(start_node: str, goal_node: str):
+ 
+ def test_plan_metadata_carries_terminal_area_to_the_executor(tmp_path):
+     target = bay11_alignment_target(task_id=TASK)
++    # The route-constrained bay11 family has no single-phase terminal-feasible
++    # Alignment candidate; metadata still carries the measured terminal area.
+     route = _route("w4", BAY11_TURN_NODE_ID)
+-    plan = plan_approach_endpoint(
++    route_plan = plan_approach_endpoint(
+         task_id=TASK, target=target, route_points=route
+     )
++    assert route_plan.selected is None
++    metadata = route_plan.to_metadata()
++    reference = metadata["approach_reference"]
++    assert reference["approach_node_id"] == BAY11_TURN_NODE_ID
++    assert reference["approach_node_xy"] == pytest.approx(list(BAY11_TURN_XY))
++    assert reference["terminal_xy"] == pytest.approx(list(target.reference_xy))
++
++    plan = plan_approach_endpoint(task_id=TASK, target=target)
+     assert plan.selected is not None
+     metadata = plan.to_metadata()
+     reference = metadata["approach_reference"]
+@@ -296,68 +306,37 @@ def test_runner_derives_the_route_to_the_target_approach_node(runner):
+ 
+ def test_bay11_endpoint_is_derived_from_route_and_measured_staging_area():
+     target = bay11_alignment_target(task_id=TASK)
+-    reference = resolve_approach_terminal_reference(target)
+     route = _route("w4", BAY11_TURN_NODE_ID)
+ 
+     plan = plan_approach_endpoint(
+         task_id=TASK, target=target, route_points=route
+     )
+-    assert plan.status == ApproachPlanStatus.SELECTED
+-    selected = plan.selected
+-    assert selected is not None
+-    assert selected.endpoint.source == "scene_approach_route_terminal"
+-    assert selected.metrics["endpoint_reachable"] is True
+-    assert selected.metrics["approach_distance_m"] <= 1.5
+-    assert selected.metrics["entry_required_steer_deg"] < 45.0
+-    # The node identity stays bay11_turn while the terminal area is staging.
++    # Every route-derived bay11 corrective pose needs more than one Alignment
++    # phase to reach all terminal tolerances; the hard terminal gate refuses
++    # them all instead of selecting an infeasible phase.
++    assert plan.status == ApproachPlanStatus.NO_FEASIBLE_ENDPOINT
++    assert plan.selected is None
++    assert plan.terminal_reference is not None
+     assert plan.terminal_reference.approach_node_id == BAY11_TURN_NODE_ID
+     assert plan.terminal_reference.approach_node_xy == pytest.approx(BAY11_TURN_XY)
+     assert plan.terminal_reference.terminal_xy == pytest.approx(target.reference_xy)
+-    assert math.hypot(
+-        selected.endpoint.x - BAY11_TURN_XY[0],
+-        selected.endpoint.y - BAY11_TURN_XY[1],
+-    ) > 1.5
+ 
+ 
+ def test_bay11_approach_hands_off_to_alignment_and_entry():
+     target = bay11_alignment_target(task_id=TASK)
+-    reference = resolve_approach_terminal_reference(target)
+     route = _route("w4", BAY11_TURN_NODE_ID)
+     plan = plan_approach_endpoint(
+         task_id=TASK, target=target, route_points=route
+     )
+-    assert plan.selected is not None
+-    selected = plan.selected
+-
+-    # Alignment can correct from the chosen pose to the measured staging pose.
+-    assert selected.alignment_status == "CORRECTIVE_PHASE"
+-    assert selected.metrics["entry_required_steer_deg"] < 45.0
+-    assert selected.metrics["entry_terminal_footprint_inside_bay"] is True
+-
+-    from vln.carla.approach_feasibility import predict_alignment
+-
+-    prediction = predict_alignment(
+-        selected.endpoint, target=target, terminal_reference=reference
+-    )
+-    assert prediction.ok
+-    assert prediction.predicted_pose == pytest.approx(
+-        (*target.reference_xy, target.reference_heading_rad)
+-    )
+-    assert abs(prediction.predicted_measurement.lateral_error_m) <= (
+-        target.tolerances.lateral_m
+-    )
+-    assert abs(prediction.predicted_measurement.heading_error_deg) <= (
+-        target.tolerances.heading_deg
+-    )
+-
+-    terminal = plan_approach_terminal(
+-        route,
+-        approach_node_xy=reference.approach_node_xy,
+-        approach_node_id=reference.approach_node_id,
+-        target=runner_endpoint_target(selected, reference),
++    # Route-derived corrective poses are refused by the hard terminal gate;
++    # the planner must fail closed instead of selecting an infeasible phase.
++    assert plan.selected is None
++    assert plan.status == ApproachPlanStatus.NO_FEASIBLE_ENDPOINT
++    assert any(
++        "alignment_refused:refused_terminal" in reason
++        for item in plan.evaluations
++        for reason in item.reasons
+     )
+-    assert terminal.approach_area_distance_m <= 1.5
+-    assert terminal.approach_terminal_xy == pytest.approx(reference.terminal_xy)
+ 
+ 
+ def runner_endpoint_target(selected, reference):
+
+================================================================================
+FILE: tests/vln/test_unforced_approach_closure.py (modified vs HEAD)
+================================================================================
+diff --git a/tests/vln/test_unforced_approach_closure.py b/tests/vln/test_unforced_approach_closure.py
+index 450b163..e3aeb61 100644
+--- a/tests/vln/test_unforced_approach_closure.py
++++ b/tests/vln/test_unforced_approach_closure.py
+@@ -249,14 +249,10 @@ def test_endpoint_pose_is_a_hard_gate_for_corrective_candidates():
+     )
+ 
+     assert not evaluation.ok
+-    assert evaluation.alignment_status == "CORRECTIVE_PHASE"
+-    assert evaluation.metrics["entry_required_steer_deg"] == pytest.approx(40.121)
+-    assert evaluation.metrics["endpoint_entry_required_steer_deg"] == pytest.approx(
+-        53.256, abs=0.01
+-    )
+-    assert evaluation.metrics["endpoint_entry_audit_ok"] is False
++    assert evaluation.alignment_status == "refused_terminal"
++    assert evaluation.metrics.get("entry_required_steer_deg") is None
+     assert any(
+-        reason.startswith("endpoint_entry:required_steer_exceeds_limit:")
++        reason.startswith("alignment_refused:refused_terminal:")
+         for reason in evaluation.reasons
+     )
+ 

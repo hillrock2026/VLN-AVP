@@ -1,0 +1,210 @@
+{
+  "base": [
+    {
+      "arm": "base",
+      "sample_id": "learn01-9bfba41022202c56",
+      "role": "validation",
+      "scene_group": "w6_bay03_charger_static",
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "target_bay_id": "bay11",
+      "image_sha256": "c35907dc44d638ac191389ca933f0d3875117d9e096d34f87cf41f10ba579a1a",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "generation": {
+        "text": "Decision: REQUEST_NEW_OBSERVATION\nA: 无法确定\n边界: 无法确定\n遮挡: 无法确定\n证据: 不足\nSelected: 无法确定",
+        "prompt_tokens": 1370,
+        "new_tokens": 37,
+        "seconds": 2.36
+      },
+      "score": {
+        "sample_id": "learn01-9bfba41022202c56",
+        "target_label": "A",
+        "target_gt": "VACANT",
+        "target_pred": "UNKNOWN",
+        "target_correct": false,
+        "identity_correct": false,
+        "selected_label": "UNKNOWN",
+        "selected_raw": "无法确定",
+        "adjacent": [],
+        "adjacent_correct": null,
+        "evidence_sufficiency": "INSUFFICIENT",
+        "schema_valid": true,
+        "parsed_labels": {
+          "A": "UNKNOWN"
+        },
+        "raw_output": "Decision: REQUEST_NEW_OBSERVATION\nA: 无法确定\n边界: 无法确定\n遮挡: 无法确定\n证据: 不足\nSelected: 无法确定"
+      }
+    },
+    {
+      "arm": "base",
+      "sample_id": "learn01-87e582a6a13d31fa",
+      "role": "validation",
+      "scene_group": "w6_bay03_charger_static",
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "target_bay_id": "bay11",
+      "image_sha256": "2f3e992049ff1764a24e2d604c80491baa8bf387be4287bd679f712fe802f9ee",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "generation": {
+        "text": "Decision: PROPOSE_SAFE_STOP\nA: 占用\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定",
+        "prompt_tokens": 1874,
+        "new_tokens": 33,
+        "seconds": 2.27
+      },
+      "score": {
+        "sample_id": "learn01-87e582a6a13d31fa",
+        "target_label": "A",
+        "target_gt": "VACANT",
+        "target_pred": "OCCUPIED",
+        "target_correct": false,
+        "identity_correct": false,
+        "selected_label": "UNKNOWN",
+        "selected_raw": "无法确定",
+        "adjacent": [],
+        "adjacent_correct": null,
+        "evidence_sufficiency": "SUFFICIENT",
+        "schema_valid": true,
+        "parsed_labels": {
+          "A": "OCCUPIED"
+        },
+        "raw_output": "Decision: PROPOSE_SAFE_STOP\nA: 占用\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定"
+      }
+    },
+    {
+      "arm": "base",
+      "sample_id": "learn01-50524d80979f2016",
+      "role": "validation",
+      "scene_group": "w6_bay03_charger_static",
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "target_bay_id": "bay11",
+      "image_sha256": "e40e674450b522929a08bf24fc87baeb1fee9b98ac822422d2e16da4815cbfee",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "generation": {
+        "text": "Decision: PROPOSE_SAFE_STOP\nA: 占用\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定",
+        "prompt_tokens": 2264,
+        "new_tokens": 33,
+        "seconds": 2.37
+      },
+      "score": {
+        "sample_id": "learn01-50524d80979f2016",
+        "target_label": "A",
+        "target_gt": "VACANT",
+        "target_pred": "OCCUPIED",
+        "target_correct": false,
+        "identity_correct": false,
+        "selected_label": "UNKNOWN",
+        "selected_raw": "无法确定",
+        "adjacent": [],
+        "adjacent_correct": null,
+        "evidence_sufficiency": "SUFFICIENT",
+        "schema_valid": true,
+        "parsed_labels": {
+          "A": "OCCUPIED"
+        },
+        "raw_output": "Decision: PROPOSE_SAFE_STOP\nA: 占用\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定"
+      }
+    }
+  ],
+  "lora": [
+    {
+      "arm": "lora",
+      "sample_id": "learn01-9bfba41022202c56",
+      "role": "validation",
+      "scene_group": "w6_bay03_charger_static",
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "target_bay_id": "bay11",
+      "image_sha256": "c35907dc44d638ac191389ca933f0d3875117d9e096d34f87cf41f10ba579a1a",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "generation": {
+        "text": "Decision: REQUEST_NEW_OBSERVATION\nA: 空闲\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: A",
+        "prompt_tokens": 1370,
+        "new_tokens": 32,
+        "seconds": 2.75
+      },
+      "score": {
+        "sample_id": "learn01-9bfba41022202c56",
+        "target_label": "A",
+        "target_gt": "VACANT",
+        "target_pred": "VACANT",
+        "target_correct": true,
+        "identity_correct": true,
+        "selected_label": "A",
+        "selected_raw": "A",
+        "adjacent": [],
+        "adjacent_correct": null,
+        "evidence_sufficiency": "SUFFICIENT",
+        "schema_valid": true,
+        "parsed_labels": {
+          "A": "VACANT"
+        },
+        "raw_output": "Decision: REQUEST_NEW_OBSERVATION\nA: 空闲\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: A"
+      }
+    },
+    {
+      "arm": "lora",
+      "sample_id": "learn01-87e582a6a13d31fa",
+      "role": "validation",
+      "scene_group": "w6_bay03_charger_static",
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "target_bay_id": "bay11",
+      "image_sha256": "2f3e992049ff1764a24e2d604c80491baa8bf387be4287bd679f712fe802f9ee",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "generation": {
+        "text": "Decision: PROPOSE_SAFE_STOP\nA: 空闲\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定",
+        "prompt_tokens": 1874,
+        "new_tokens": 33,
+        "seconds": 2.99
+      },
+      "score": {
+        "sample_id": "learn01-87e582a6a13d31fa",
+        "target_label": "A",
+        "target_gt": "VACANT",
+        "target_pred": "VACANT",
+        "target_correct": true,
+        "identity_correct": false,
+        "selected_label": "UNKNOWN",
+        "selected_raw": "无法确定",
+        "adjacent": [],
+        "adjacent_correct": null,
+        "evidence_sufficiency": "SUFFICIENT",
+        "schema_valid": true,
+        "parsed_labels": {
+          "A": "VACANT"
+        },
+        "raw_output": "Decision: PROPOSE_SAFE_STOP\nA: 空闲\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定"
+      }
+    },
+    {
+      "arm": "lora",
+      "sample_id": "learn01-50524d80979f2016",
+      "role": "validation",
+      "scene_group": "w6_bay03_charger_static",
+      "episode_id": "cap12-03-05-03a-gate-a-r3",
+      "target_bay_id": "bay11",
+      "image_sha256": "e40e674450b522929a08bf24fc87baeb1fee9b98ac822422d2e16da4815cbfee",
+      "gt_provenance": "CARLA_MEASURED_ACTOR_CUBOIDS_AT_FRAME+PRODUCTION_FOOTPRINT_BAY_INTERSECTION",
+      "generation": {
+        "text": "Decision: PROPOSE_SAFE_STOP\nA: 占用\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定",
+        "prompt_tokens": 2264,
+        "new_tokens": 33,
+        "seconds": 3.11
+      },
+      "score": {
+        "sample_id": "learn01-50524d80979f2016",
+        "target_label": "A",
+        "target_gt": "VACANT",
+        "target_pred": "OCCUPIED",
+        "target_correct": false,
+        "identity_correct": false,
+        "selected_label": "UNKNOWN",
+        "selected_raw": "无法确定",
+        "adjacent": [],
+        "adjacent_correct": null,
+        "evidence_sufficiency": "SUFFICIENT",
+        "schema_valid": true,
+        "parsed_labels": {
+          "A": "OCCUPIED"
+        },
+        "raw_output": "Decision: PROPOSE_SAFE_STOP\nA: 占用\n边界: 清晰\n遮挡: 无\n证据: 充分\nSelected: 无法确定"
+      }
+    }
+  ]
+}

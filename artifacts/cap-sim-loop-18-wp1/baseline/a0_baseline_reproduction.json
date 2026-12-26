@@ -1,0 +1,367 @@
+{
+ "experiment": "CAP-SIM-LOOP-18-WP1-A0-baseline-reproduction",
+ "harness_provenance": {
+  "occupancy": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/cap-sim-loop-17/wp1-occupancy-validation/clusters/cluster-01/occupancy_capture.json",
+  "plan": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/cap-sim-loop-17/wp2-joint-plans/dyn-edd75145/joint_plan.json",
+  "west_wall": "x=-14.8 east face of the c01 solid obstacle column (CAP-SIM-LOOP-17 C7 note); spans the full occupancy coverage y-range",
+  "wheel_stop": "conservative surrogate strip at the recorded bay closed end x=[3.723, 3.923] y=[-22.69, -20.31]; the connector path never enters the bay so this can only tighten clearance",
+  "south_line": "occupancy coverage south edge (non-collision bookkeeping)",
+  "east_visual_boundary": "occupancy coverage east edge x=3.605",
+  "known_obstacles": "empty: the recorded plan has min_known_clearance_m=null (obstacles only participate as occupancy cells)",
+  "footprint": "PARKING_FOOTPRINT 5.006 x 1.88 m",
+  "tolerances": "AlignmentTolerances() production defaults",
+  "vehicle_model": {
+   "wheelbase_m": 3.0,
+   "max_steer_deg": 45.0,
+   "steer_command_limit": 0.9,
+   "commandable_steer_deg": 40.5
+  }
+ },
+ "production_functions": [
+  "vln.carla.north_w6_connector_search.solve_lal",
+  "vln.carla.north_w6_connector_search.evaluate_candidate",
+  "vln.carla.north_w6_connector_search.run_search"
+ ],
+ "commandable_steer_limit_deg": 40.5,
+ "recorded": {
+  "candidate_id": "dyn-edd75145:joint-c1",
+  "endpoint_id": "dyn-edd75145_mouth_s+0.000_l-0.100",
+  "search_candidate_id": "LAL_R3.10_dyn-edd75145_mouth_s+0.000_l-0.100",
+  "path_length_m": 8.48664061306418,
+  "max_required_steer_deg": 44.060809054264425,
+  "classification_then": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+  "min_boundary_clearance_m": 3.847686638977157,
+  "min_known_clearance_m": null,
+  "pose_count": 87
+ },
+ "evaluation_under_fixed_gate": {
+  "candidate_id": "LAL_R3.10_dyn-edd75145_mouth_s+0.000_l-0.100",
+  "family": "LAL",
+  "endpoint_id": "dyn-edd75145_mouth_s+0.000_l-0.100",
+  "target": {
+   "x_m": -2.582828,
+   "y_m": -21.6,
+   "yaw_deg": 0.0
+  },
+  "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+  "hard_failures": [
+   "steering_limit_exceeded:44.061deg>40.500deg"
+  ],
+  "unknown_reasons": [],
+  "start_position_error_m": 0.0,
+  "start_heading_error_deg": 0.0,
+  "target_position_error_m": 0.0,
+  "target_longitudinal_error_m": 0.0,
+  "target_lateral_error_m": 0.0,
+  "target_heading_error_deg": 0.0,
+  "path_length_m": 8.486641,
+  "sample_count": 87,
+  "sample_step_m": 0.1,
+  "max_required_steer_deg": 44.060809,
+  "steering_margin_deg": -3.560809,
+  "min_arc_radius_m": 3.1,
+  "min_known_clearance_m": null,
+  "min_known_obstacle_id": null,
+  "min_unknown_clearance_m": null,
+  "min_unknown_obstacle_id": null,
+  "min_boundary_clearance_m": 3.802828,
+  "min_boundary_id": "wheel_stop",
+  "worst_known_pose": null,
+  "worst_boundary_pose": {
+   "pose_index": 86,
+   "station_m": 8.486641,
+   "x_m": -2.582828,
+   "y_m": -21.6,
+   "yaw_deg": 0.0,
+   "constraint_id": "wheel_stop",
+   "clearance_m": 3.802828
+  },
+  "unknown_pose_count": 0,
+  "known_cell_pose_count": 0,
+  "footprint_outside_cell_coverage_poses": 0,
+  "east_visual_boundary_crossed_poses": 30,
+  "max_footprint_x_m": -0.079828,
+  "curvature_step_deg": 44.060809,
+  "max_primitive_position_gap_m": 0.0,
+  "max_primitive_heading_gap_deg": 0.0,
+  "steering_continuity": {
+   "max_joint_steer_step_deg": 44.060809,
+   "status": "DISCONTINUOUS_CURVATURE_STEP",
+   "note": "geometric curvature steps at line/arc joints are not a claim that the production controller can execute them"
+  },
+  "primitives": [
+   {
+    "kind": "ARC",
+    "direction": "LEFT",
+    "steer_direction": "LEFT",
+    "gear": "FORWARD",
+    "start": {
+     "x_m": -9.3,
+     "y_m": -18.5,
+     "yaw_deg": -90.0
+    },
+    "end": {
+     "x_m": -6.2,
+     "y_m": -21.6,
+     "yaw_deg": 0.0
+    },
+    "length_m": 4.869469,
+    "signed_curvature_1pm": 0.322580645,
+    "radius_m": 3.1,
+    "delta_psi_deg": 90.0
+   },
+   {
+    "kind": "LINE",
+    "direction": "STRAIGHT",
+    "steer_direction": "STRAIGHT",
+    "gear": "FORWARD",
+    "start": {
+     "x_m": -6.2,
+     "y_m": -21.6,
+     "yaw_deg": 0.0
+    },
+    "end": {
+     "x_m": -2.582828,
+     "y_m": -21.6,
+     "yaw_deg": 0.0
+    },
+    "length_m": 3.617172,
+    "signed_curvature_1pm": 0.0,
+    "radius_m": null,
+    "delta_psi_deg": 0.0
+   }
+  ],
+  "notes": [
+   "curvature step at a line/arc joint; geometry continuity does not prove controller-executable steering continuity",
+   "footprint crosses the x=-3.0 painted/visual boundary; cells east of it are measured clear, but the boundary is not a verified curb"
+  ]
+ },
+ "evaluation_pose_count": 87,
+ "evaluation_steering": {
+  "max_required_steer_deg": 44.060809054264425,
+  "commandable_limit_deg": 40.5,
+  "margin_deg": -3.560809054264425,
+  "old_45deg_gate_would_pass": true
+ },
+ "solver_reproduction": {
+  "solve_reason": null,
+  "arc_length_m": 4.869468613064179,
+  "arc_radius_m": 3.1,
+  "arc_delta_psi_deg": 90.0,
+  "arc_end": {
+   "x_m": -6.2,
+   "y_m": -21.6,
+   "yaw_deg": 0.0
+  },
+  "line_length_m": 3.617172000000001,
+  "path_length_m": 8.48664061306418,
+  "matches_recorded_arc_length": true,
+  "matches_recorded_line_length": true,
+  "matches_recorded_total_length": true
+ },
+ "run_search": {
+  "config": {
+   "sample_step_m": 0.1,
+   "lal_radii_m": [
+    3.0,
+    3.05,
+    3.1,
+    3.15,
+    3.2
+   ],
+   "lal_turn_modes": [
+    "short",
+    "long"
+   ],
+   "lal_candidate_count_per_endpoint": 10,
+   "lal_lal_radii_m": [
+    3.0,
+    3.5,
+    4.5,
+    6.0
+   ],
+   "lal_lal_leading_straight_m": [
+    0.0,
+    0.5,
+    1.5,
+    2.5
+   ],
+   "lal_lal_angle_sets_deg": [
+    {
+     "family": "LALAL_RR",
+     "delta1_deg": -30.0,
+     "delta2_deg": -75.0
+    },
+    {
+     "family": "LALAL_RR",
+     "delta1_deg": -50.0,
+     "delta2_deg": -55.0
+    },
+    {
+     "family": "LALAL_RR",
+     "delta1_deg": -70.0,
+     "delta2_deg": -35.0
+    },
+    {
+     "family": "LALAL_RL",
+     "delta1_deg": -120.0,
+     "delta2_deg": 15.0
+    },
+    {
+     "family": "LALAL_RL",
+     "delta1_deg": -140.0,
+     "delta2_deg": 35.0
+    },
+    {
+     "family": "LALAL_RL",
+     "delta1_deg": -155.0,
+     "delta2_deg": 50.0
+    },
+    {
+     "family": "LALAL_LR",
+     "delta1_deg": 20.0,
+     "delta2_deg": -125.0
+    },
+    {
+     "family": "LALAL_LR",
+     "delta1_deg": 40.0,
+     "delta2_deg": -145.0
+    },
+    {
+     "family": "LALAL_LR",
+     "delta1_deg": 55.0,
+     "delta2_deg": -160.0
+    },
+    {
+     "family": "LALAL_LL",
+     "delta1_deg": 105.0,
+     "delta2_deg": 150.0
+    },
+    {
+     "family": "LALAL_LL",
+     "delta1_deg": 127.5,
+     "delta2_deg": 127.5
+    },
+    {
+     "family": "LALAL_LL",
+     "delta1_deg": 150.0,
+     "delta2_deg": 105.0
+    }
+   ]
+  },
+  "summary": {
+   "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+   "generated_candidate_count": 8,
+   "classification_counts": {
+    "INFEASIBLE_WITHIN_SEARCHED_FAMILY": 8
+   },
+   "family_counts": {
+    "LAL": 3,
+    "LAL_LONG": 5
+   },
+   "family_classifications": {
+    "LAL": {
+     "INFEASIBLE_WITHIN_SEARCHED_FAMILY": 3
+    },
+    "LAL_LONG": {
+     "INFEASIBLE_WITHIN_SEARCHED_FAMILY": 5
+    }
+   },
+   "generation_rejection_counts": {
+    "lal_short:negative_leading_straight": 2,
+    "lalal_ll:arc_angles_do_not_match_target_heading": 192,
+    "lalal_lr:arc_angles_do_not_match_target_heading": 192,
+    "lalal_rl:arc_angles_do_not_match_target_heading": 192,
+    "lalal_rr:arc_angles_do_not_match_target_heading": 192
+   },
+   "searched_families": [
+    "LAL",
+    "LAL_LONG",
+    "LALAL_RR",
+    "LALAL_RL",
+    "LALAL_LR",
+    "LALAL_LL"
+   ],
+   "best_candidate_id": null,
+   "best_endpoint_id": null,
+   "best_exact_center_candidate_id": null,
+   "representative_candidate_id": "LAL_R3.10_dyn-edd75145_mouth_s+0.000_l-0.100"
+  },
+  "candidates": [
+   {
+    "candidate_id": "LAL_R3.00_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:45.000deg>40.500deg"
+    ],
+    "max_required_steer_deg": 45.0
+   },
+   {
+    "candidate_id": "LAL_R3.05_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:44.526deg>40.500deg"
+    ],
+    "max_required_steer_deg": 44.5265
+   },
+   {
+    "candidate_id": "LAL_R3.10_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:44.061deg>40.500deg"
+    ],
+    "max_required_steer_deg": 44.0608
+   },
+   {
+    "candidate_id": "LAL_LONG_R3.00_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:45.000deg>40.500deg",
+     "footprint_intersects_known_obstacle_cell",
+     "west_wall_clearance_below_required"
+    ],
+    "max_required_steer_deg": 45.0
+   },
+   {
+    "candidate_id": "LAL_LONG_R3.05_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:44.526deg>40.500deg",
+     "footprint_intersects_known_obstacle_cell",
+     "west_wall_clearance_below_required"
+    ],
+    "max_required_steer_deg": 44.5265
+   },
+   {
+    "candidate_id": "LAL_LONG_R3.10_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:44.061deg>40.500deg",
+     "footprint_intersects_known_obstacle_cell",
+     "west_wall_clearance_below_required"
+    ],
+    "max_required_steer_deg": 44.0608
+   },
+   {
+    "candidate_id": "LAL_LONG_R3.15_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:43.603deg>40.500deg",
+     "footprint_intersects_known_obstacle_cell",
+     "west_wall_clearance_below_required"
+    ],
+    "max_required_steer_deg": 43.6028
+   },
+   {
+    "candidate_id": "LAL_LONG_R3.20_dyn-edd75145_mouth_s+0.000_l-0.100",
+    "classification": "INFEASIBLE_WITHIN_SEARCHED_FAMILY",
+    "hard_failures": [
+     "steering_limit_exceeded:43.152deg>40.500deg",
+     "footprint_intersects_known_obstacle_cell",
+     "west_wall_clearance_below_required"
+    ],
+    "max_required_steer_deg": 43.1524
+   }
+  ]
+ }
+}

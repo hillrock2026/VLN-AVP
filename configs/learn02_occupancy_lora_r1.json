@@ -1,0 +1,65 @@
+{
+  "schema": "vln.learn02.training_config.v1",
+  "experiment": {
+    "name": "learn02-occupancy-sft-r1",
+    "task": "Adjacent Parking Occupancy Understanding",
+    "dataset_id": "learn01-occupancy-v1",
+    "base_model_id": "zdtaichu5.0-9b",
+    "adapter_id": "taichu-occupancy-lora-r1"
+  },
+  "model": {
+    "path": "/home/gaosong/workspace/models/ZDTaichu5.0-9B",
+    "dtype": "bfloat16",
+    "device": "cpu",
+    "trust_remote_code": true
+  },
+  "dataset": {
+    "dir": "docs/learning/learn-01-occupancy-v1",
+    "r1_dir": "docs/learning/learn-02-occupancy-sft-r1"
+  },
+  "roles": {
+    "train": "train",
+    "validation": "validation"
+  },
+  "lora": {
+    "r": 8,
+    "lora_alpha": 16,
+    "lora_dropout": 0.05,
+    "bias": "none",
+    "task_type": "CAUSAL_LM",
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "optim": {
+    "learning_rate": 0.0002,
+    "weight_decay": 0.0,
+    "betas": [0.9, 0.999],
+    "grad_clip": 1.0,
+    "epochs": 1,
+    "batch_size": 1,
+    "gradient_accumulation_steps": 1,
+    "warmup_steps": 4,
+    "seed": 42,
+    "checkpoint_steps": [24]
+  },
+  "runtime": {
+    "torch_threads": 32,
+    "log_every_steps": 1,
+    "validation_at_end": true
+  },
+  "output_dir": "artifacts/learning/models/taichu-occupancy-lora-r1",
+  "evaluation": {
+    "max_new_tokens": 48,
+    "do_sample": false,
+    "roles": ["validation", "same_scene_test", "cross_scene_test"],
+    "include_real03": true,
+    "output_dir": "docs/learning/learn-02-occupancy-sft-r1/evaluation"
+  }
+}

@@ -328,6 +328,7 @@ def test_request_uses_the_confirmed_contract_and_returns_raw_content(
     assert payload["max_tokens"] == ZDTaichuServerBackend().max_new_tokens
     assert payload["temperature"] == 0.0
     assert payload["enable_thinking"] is False
+    assert "stop" not in payload
     assert "model" not in payload  # the server's own default applies
     (message,) = payload["messages"]
     assert message["role"] == "user"
@@ -343,6 +344,18 @@ def test_thinking_and_model_name_are_configurable(fake_urlopen, with_key) -> Non
     payload = json.loads(opener.calls[0]["request"].data.decode("utf-8"))
     assert payload["enable_thinking"] is True
     assert payload["model"] == "ZDTaichu5.0-9B"
+
+
+def test_thinking_off_can_carry_the_contract_boundary_stop(
+    fake_urlopen, with_key
+) -> None:
+    opener = fake_urlopen(result=_Response(_chat_response(_VALID_TEXT)))
+    _backend(enable_thinking=False, stop=["</think>"]).generate(
+        PreparedObservation(text="scene"), "park"
+    )
+    payload = json.loads(opener.calls[0]["request"].data.decode("utf-8"))
+    assert payload["enable_thinking"] is False
+    assert payload["stop"] == ["</think>"]
 
 
 def test_empty_input_is_rejected_before_any_request(fake_urlopen, with_key) -> None:
@@ -925,3 +938,59 @@ def test_the_four_repository_images_are_all_loadable() -> None:
         part = load_image_part(path)
         assert part.media_type == "image/png"
         assert part.content_part()["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_image_metadata_records_stage_timing_and_exact_usage(
+    fake_urlopen, png_file, tmp_path
+) -> None:
+    from vln.observability import trace as trace_module
+
+    body = _chat_response(
+        _VALID_TEXT,
+        usage={"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
+    )
+    fake_urlopen(result=_Response(body))
+    recorder = trace_module.TraceRecorder(
+        tmp_path / "trace.jsonl", session_id="s-model"
+    )
+    with trace_module.temporary_recorder(recorder):
+        content, metadata = _backend().generate_image_with_metadata(
+            str(png_file), _INSTRUCTION
+        )
+    recorder.close()
+
+    assert content == _VALID_TEXT
+    timing = metadata["client_timing_ms"]
+    for key in (
+        "image_prepare",
+        "message_build",
+        "payload_build",
+        "http_roundtrip",
+        "response_parse",
+        "total",
+    ):
+        assert timing[key] >= 0.0
+    assert metadata["usage"] == {
+        "prompt_tokens": 11,
+        "completion_tokens": 5,
+        "total_tokens": 16,
+    }
+    assert metadata["usage_source"] == "server_response_usage"
+    assert metadata["ttft_status"] == "unavailable_non_streaming"
+    assert metadata["model_internal_timing_status"] == (
+        "unavailable_server_does_not_expose"
+    )
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    row = {item["event_name"]: item for item in rows}["model.http"]
+    assert row["session_id"] == "s-model"
+    assert row["metadata"]["usage"]["prompt_tokens"] == 11
+    assert row["metadata"]["usage_source"] == "server_response_usage"
+    assert row["metadata"]["ttft_ms"] is None
+    assert row["metadata"]["prefill_ms"] is None
+    assert row["metadata"]["decode_ms"] is None
+    assert row["metadata"]["client_timing_ms"]["http_roundtrip"] >= 0.0

@@ -1,0 +1,1424 @@
+========== 1. GIT BASELINE ==========
+cap-learn-04-trajectory-to-skill
+cb262eaf2f5004b3112339ac485d979e9f869962
+ M scripts/carla_cap07b03_align.py
+ M scripts/carla_cap07b04_entry.py
+ M scripts/carla_cap08c02_live_parking.py
+ M scripts/carla_vln_navigate.py
+ M src/vln/carla/__init__.py
+ M src/vln/carla/alignment_control.py
+ M src/vln/carla/entry_route.py
+ M src/vln/carla/entry_scene.py
+ M src/vln/carla/entry_terminal.py
+ M src/vln/carla/north_w6_required_region_capture.py
+ M src/vln/carla/parking_control.py
+ M src/vln/carla/route_control.py
+ M src/vln/learning/trajectory_skills/__init__.py
+ M src/vln/learning/trajectory_skills/cli.py
+ M src/vln/learning/trajectory_skills/expressions.py
+ M src/vln/learning/trajectory_skills/ingest.py
+ M src/vln/learning/trajectory_skills/schema.py
+ M src/vln/learning/trajectory_skills/validation.py
+ M src/vln/parking/entry_recovery.py
+ M tests/vln/test_learn04_trajectory_skill_learning.py
+ M tests/vln/test_north_w6_required_region_capture.py
+?? "-files --others --exclude-standard"
+?? artifacts/
+?? cap15_03_03_fix_git_state.txt
+?? cap15_03_04_02_01_git_state.txt
+?? cap15_03_04_03_live_graph_execution_status.txt
+?? cap15_06_03_01_carla_python_runtime_check.txt
+?? cap15_06_03_01_carla_runtime_resolution_check.txt
+?? cap15_06_03_02_stage_a_r2_result_summary.txt
+?? cap15_06_03_02_stage_a_r2_stdout.txt
+?? cap15_carla_live_state_check.txt
+?? cap15_execution_chain_snapshot.txt
+?? cap16_02_03_02a02_audit.txt
+?? cap_learn_02_05_runtime_state_snapshot.txt
+?? configs/ab02_02_04_w4_bay11_joint.json
+?? configs/ab02_02_05_near_staging_bay11_joint.json
+?? configs/ab03_06_w7_yaw90.json
+?? configs/ab03_07_baseline_run04.json
+?? configs/ab03_07_baseline_run04_r2.json
+?? configs/ab03_07_w4_bay11.json
+?? configs/ab03_07_w4_bay11_scenario.json
+?? configs/ab03_08_02a_w7_ahead.json
+?? configs/ab03_08_02a_w7_ahead_r1.json
+?? configs/ab03_08_03a_start03_heading_r1.json
+?? configs/ab03_08_03a_w7_ahead_nominal.json
+?? configs/ab03_08_03a_w7_ahead_nominal_r1.json
+?? configs/cap15_05_06_01a_w7_bay03_intent_consistent.json
+?? configs/cap_learn_02_02_acquisition.json
+?? configs/cap_learn_02_02_acquisition_declared.json
+?? configs/cap_learn_02_02_acquisition_declared_start2.json
+?? configs/cap_learn_02_02_smoke.json
+?? configs/cap_learn_02_02_w7_bay03_yaw100.json
+?? docs/CAP-15-AUTO-SKILL-DEMO-01A-UNSEEN-SCENE-BOOTSTRAP.md
+?? docs/M1-VLN-AVP-CAP-13-01-02-REVIEW.md
+?? docs/evidence/ab-01/
+?? docs/evidence/ab-02-02-02a/
+?? docs/evidence/ab-02-02-03/
+?? docs/evidence/ab-02-02-04/
+?? docs/evidence/ab-02-02-05/
+?? docs/evidence/ab-02-02-06/
+?? docs/evidence/ab-02-02-08/
+?? docs/evidence/ab-02-02-09/
+?? docs/evidence/ab-02-02-10-02/
+?? docs/evidence/ab-02-02-10-03/
+?? docs/evidence/ab-02/
+?? docs/evidence/ab-03-01-01/
+?? docs/evidence/ab-03-01-02/
+?? docs/evidence/ab-03-02-01/
+?? docs/evidence/ab-03-02-02/
+?? docs/evidence/ab-03-02-03/
+?? docs/evidence/ab-03-02-04/
+?? docs/evidence/ab-03-02-05/
+?? docs/evidence/ab-03-03-02/
+?? docs/evidence/ab-03-03-03-01/
+?? docs/evidence/ab-03-03-04/
+?? docs/evidence/ab-03-03-05/
+?? docs/evidence/c2-01/
+?? docs/evidence/cap-08a-01/
+?? docs/evidence/cap-08b-01-attempt1-arg-validation/
+?? docs/evidence/cap-08b-01-attempt2-stopped-before-model/
+?? docs/evidence/cap-08b-01-attempt3-stale-floor/
+?? docs/evidence/cap-08b-01-attempt4-real-model-arbitration-bug/
+?? docs/evidence/cap-08b-01/
+?? docs/evidence/cap-08b-02/
+?? docs/evidence/cap-08c-01-attempt1-keyerror/
+?? docs/evidence/cap-08c-01-attempt2-session-mismatch/
+?? docs/evidence/cap-08c-01-preflight/
+?? docs/evidence/cap-08c-01/
+?? docs/evidence/cap-12-03-07-02/
+?? docs/evidence/cap-12-03-07-03-03-01/
+?? docs/evidence/cap-12-03-07-03-03-02/
+?? docs/evidence/cap-12-03-07-03-03-03a/
+?? docs/evidence/cap-12-03-07-03-03-03b/
+?? docs/evidence/cap-12-03-07-03-03-03c/03b-merged-run-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03d-analysis-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03e-alternative-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/03i-03-02-capture-01/
+?? docs/evidence/cap-12-03-07-03-03-03c/required_region_capture_r1/
+Dirty entries:
+507
+========== 2. RUNNING PROCESSES ==========
+191944 /bin/bash -c . '/home/gaosong/.zcode/cli/exec/shell-snapshots/snapshot-bash-1796214348839-przv69.sh' 2>/dev/null || true . '/home/gaosong/.zcode/cli/exec/bash-startup/sess_049566b9-bdbe-4d18-bdaf-3413f6fd5f4d/embedded-search-startup-3bcdfa73ca8e35cf.sh' ls /home/gaosong/models/ZDTaichu5.0-9B 2>/dev/null | head -3; cd /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux && nohup ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000 > /tmp/carla_restart_cap160201.log 2>&1 & echo "CARLA_LAUNCH_PID=$!" __zcode_status=$? if [ "$__zcode_status" -eq 0 ]; then pwd -P > '/tmp/zcode-4e1501e5-ae7c-4264-aab1-a089d3b83d55-cwd'; fi exit "$__zcode_status"
+191945 /bin/sh ./CarlaUnreal.sh -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+191952 /home/gaosong/workspace/CARLA_0.10.0-src/BuildFork/Package/Carla-0.10.0-Linux-Shipping/Linux/CarlaUnreal/Binaries/Linux/CarlaUnreal-Linux-Shipping CarlaUnreal -RenderOffScreen -nosound -quality-level=Epic -graphicsadapter=1 -carla-rpc-port=2000
+193200 /bin/bash -c . '/home/gaosong/.zcode/cli/exec/shell-snapshots/snapshot-bash-1796214348839-przv69.sh' 2>/dev/null || true . '/home/gaosong/.zcode/cli/exec/bash-startup/sess_049566b9-bdbe-4d18-bdaf-3413f6fd5f4d/embedded-search-startup-3bcdfa73ca8e35cf.sh' ls /home/gaosong/workspace/models/ZDTaichu5.0-9B | head -5; cd /home/gaosong/workspace/taichu_server && MODEL_PATH=/home/gaosong/workspace/models/ZDTaichu5.0-9B MODEL_NAME=ZDTaichu5.0-9B HOST=0.0.0.0 PORT=8100 DEVICE_MAP=hybrid DTYPE=bfloat16 MAX_NEW_TOKENS=1024 MAX_INPUT_TOKENS=32768 ENABLE_THINKING=1 API_KEY= PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1 nohup /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python server.py >> server.log 2>&1 & echo $! > /home/gaosong/workspace/taichu_server/server.pid; echo "TAICHU_PID=$(cat /home/gaosong/workspace/taichu_server/server.pid)" __zcode_status=$? if [ "$__zcode_status" -eq 0 ]; then pwd -P > '/tmp/zcode-7426a526-8c28-4421-9310-8dedd1da6666-cwd'; fi exit "$__zcode_status"
+193202 /home/gaosong/anaconda3/envs/vln-zdtaichu/bin/python server.py
+1953260 /bin/bash -c { source '/home/gaosong/.qoder-cn/shell-snapshots/snapshot-bash-1796296224508-6xwvwg.sh' 2>/dev/null || true; } && export PATH="${__QODER_BASH_PATH_PREFIX:+$__QODER_BASH_PATH_PREFIX:}$PATH" && { shopt -u extglob 2>/dev/null || true; } && { source /home/gaosong/.qoder-cn/shell-snapshots/pkill-guard-23526-d1a3d9c18c71a351.sh 2>/dev/null || true; } && eval 'cd /home/gaosong/workspace/Agentic_Program/VLN-AVP { echo "========== 1. GIT BASELINE ==========" git branch --show-current git rev-parse HEAD git status --short | sed -n '"'"'1,100p'"'"' echo "Dirty entries:" git status --short | wc -l  echo "========== 2. RUNNING PROCESSES ==========" pgrep -af '"'"'Carla|carla|taichu|kernel_host'"'"' || true  echo "========== 3. TELEMETRY IMPLEMENTATION ==========" rg -n \   "SteeringTelemetry|steering_telemetry|command_context|command_interval|response_state|pairing_convention|derived_analysis_contract" \   src scripts tests  echo "========== 4. PRODUCTION ENTRY / ALIGNMENT ==========" rg -n \   "apply_control|parking.move|steer|GraphSessionRunner|Session|Permit|transaction" \   scripts/carla_cap07b04_entry.py \   scripts/carla_cap07b03_align.py \   src/vln/carla  echo "========== 5. EXISTING EXPERIMENT / ANALYSIS ==========" rg -n \   "yaw_rate|yaw_rate_rad|speed_horizontal|delta_eff|curvature|reachability|actuator" \   src/vln scripts tests  echo "========== 6. RELEVANT FILES ==========" find src/vln/carla src/vln/learning scripts tests \   -maxdepth 3 -type f \   \( -iname '"'"'*steer*'"'"' -o -iname '"'"'*entry*'"'"' -o -iname '"'"'*align*'"'"' \      -o -iname '"'"'*telemetry*'"'"' -o -iname '"'"'*reachability*'"'"' \) \   2>/dev/null | sort } > cap16_02_03_02a02_audit.txt 2>&1 echo "written: $(wc -l < cap16_02_03_02a02_audit.txt) lines, $(wc -c < cap16_02_03_02a02_audit.txt) bytes"' && pwd -P >| /tmp/qoder-6707-cwd
+========== 3. TELEMETRY IMPLEMENTATION ==========
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:23:from vln.carla import steering_telemetry as telemetry
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:274:def test_response_state_is_anchored_to_one_snapshot_and_actor_frame():
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:278:    response = telemetry.capture_response_state(world, ego)
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:303:def test_response_state_records_unknown_when_snapshot_unavailable():
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:307:    response = telemetry.capture_response_state(world, ego)
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:318:def test_response_state_records_unknown_when_actor_missing():
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:322:    response = telemetry.capture_response_state(world, ego)
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:330:def test_response_state_does_not_fabricate_failed_actor_reads():
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:337:    response = telemetry.capture_response_state(
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:352:def test_command_context_and_interval_keep_the_two_moments_separate():
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:354:    response = telemetry.capture_response_state(_World(snapshot), ego)
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:357:    context = telemetry.build_command_context(
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:360:    interval = telemetry.build_command_interval(
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:410:    assert record["command_context"]["pre_frame"] == 100
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:411:    assert record["response_state"]["frame"] == 123
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:431:    assert result["response_state"]["status"] == telemetry.STATUS_UNAVAILABLE
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:611:    assert result["steering_telemetry"]["run_id"] == "run-test"
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:612:    assert result["steering_telemetry"]["configuration_hash"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:824:        record for record in result["records"] if "command_interval" in record
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:828:        interval = record["command_interval"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:829:        response = record["response_state"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:830:        context = record["command_context"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:848:    assert ordered[1][1] == first["response_state"]["frame"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:853:        if record is not first and "command_interval" not in record:
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:862:        original = entry04.steering_telemetry.build_step_telemetry
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:867:        entry04.steering_telemetry.build_step_telemetry = exploding
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:871:            entry04.steering_telemetry.build_step_telemetry = original
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:876:        record for record in result["records"] if "command_interval" in record
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:879:    assert command_records[0]["response_state"]["status"] == (
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:883:        command_records[0]["response_state"]["errors"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:977:    assert record["command_context"]["pre_frame"] < record["response_state"]["frame"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:978:    assert record["command_interval"]["interval_end_frame"] == (
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:979:        record["response_state"]["frame"]
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:999:        "records": [{"step": 0, "x": 0.1, "command_context": {"pre_frame": 1}}],
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1000:        "steering_telemetry": {
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1040:    assert "steering_telemetry" not in host_vehicle
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1044:    assert tx_vehicle["records"][0]["command_context"] == {"pre_frame": 1}
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1045:    assert tx_vehicle["steering_telemetry"]["configuration_hash"] == "abc"
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1081:        "command_context": {"pre_frame": 10, "pre_x_m": 1.0},
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1082:        "command_interval": {"interval_start_frame": 10, "interval_end_frame": 11},
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1083:        "response_state": {"frame": 11, "sim_time_s": 1.05},
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1089:    assert sample["telemetry"]["command_context"]["pre_frame"] == 10
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:1090:    assert sample["telemetry"]["response_state"]["frame"] == 11
+scripts/carla_cap07b03_align.py:56:from vln.carla import steering_telemetry  # noqa: E402
+scripts/carla_cap07b03_align.py:460:                steering_telemetry.safe_step_telemetry(
+scripts/carla_cap07b03_align.py:1523:            return steering_telemetry.record_configuration(
+scripts/carla_cap07b04_entry.py:51:from vln.carla import steering_telemetry  # noqa: E402
+scripts/carla_cap07b04_entry.py:691:                steering_telemetry.safe_step_telemetry(
+scripts/carla_cap07b04_entry.py:1035:                steering_telemetry.safe_step_telemetry(
+scripts/carla_cap07b04_entry.py:1861:            return steering_telemetry.record_configuration(
+src/vln/carla/steering_telemetry.py:12:* ``command_context``: the pre-tick state the command was computed from;
+src/vln/carla/steering_telemetry.py:13:* ``command_interval``: the exact CARLA frames the command was submitted for;
+src/vln/carla/steering_telemetry.py:14:* ``response_state``: one ``WorldSnapshot`` after the tick, with the ego
+src/vln/carla/steering_telemetry.py:31:* ``command_interval`` is the tick the command was submitted to, not a
+src/vln/carla/steering_telemetry.py:57:    "build_command_context",
+src/vln/carla/steering_telemetry.py:58:    "build_command_interval",
+src/vln/carla/steering_telemetry.py:60:    "capture_response_state",
+src/vln/carla/steering_telemetry.py:68:SCHEMA_VERSION = "vln.carla.steering_telemetry.v1"
+src/vln/carla/steering_telemetry.py:97:        "values for the same tick are in response_state. Legacy route_s and "
+src/vln/carla/steering_telemetry.py:99:        "pre_* names in command_context."
+src/vln/carla/steering_telemetry.py:104:    "pairing_convention": (
+src/vln/carla/steering_telemetry.py:105:        "For record k, the command was computed from command_context[k] and "
+src/vln/carla/steering_telemetry.py:106:        "applied to the tick command_interval[k]; the response is "
+src/vln/carla/steering_telemetry.py:107:        "response_state[k]. delta_yaw = wrap(response_state[k].yaw - "
+src/vln/carla/steering_telemetry.py:108:        "command_context[k].pre_yaw). Do NOT pair command[k] with the yaw "
+src/vln/carla/steering_telemetry.py:112:        "command_context.pre_speed_mps (horizontal_xy_mps)"
+src/vln/carla/steering_telemetry.py:210:def capture_response_state(world: Any, ego: Any) -> dict:
+src/vln/carla/steering_telemetry.py:319:def build_command_context(
+src/vln/carla/steering_telemetry.py:353:def build_command_interval(
+src/vln/carla/steering_telemetry.py:355:    response_state: Mapping[str, Any],
+src/vln/carla/steering_telemetry.py:362:    end_frame = _finite_int(response_state.get("frame"))
+src/vln/carla/steering_telemetry.py:364:    end_sim = _finite(response_state.get("sim_time_s"))
+src/vln/carla/steering_telemetry.py:374:        "interval_end_source": "response_state.frame (single post-tick snapshot)",
+src/vln/carla/steering_telemetry.py:567:        "command_context": None,
+src/vln/carla/steering_telemetry.py:568:        "command_interval": None,
+src/vln/carla/steering_telemetry.py:569:        "response_state": {
+src/vln/carla/steering_telemetry.py:605:        response = capture_response_state(world, ego)
+src/vln/carla/steering_telemetry.py:606:        context = build_command_context(
+src/vln/carla/steering_telemetry.py:612:        interval = build_command_interval(
+src/vln/carla/steering_telemetry.py:622:            "command_context": context,
+src/vln/carla/steering_telemetry.py:623:            "command_interval": interval,
+src/vln/carla/steering_telemetry.py:624:            "response_state": response,
+src/vln/carla/steering_telemetry.py:871:        "derived_analysis_contract": {
+src/vln/carla/steering_telemetry.py:892:    ``steering_telemetry`` key. The Kernel bridge only forwards a fixed
+src/vln/carla/steering_telemetry.py:900:        result["steering_telemetry"] = capture_vehicle_configuration(
+src/vln/carla/steering_telemetry.py:909:        result["steering_telemetry"] = {
+src/vln/learning/trajectory_skills/ingest.py:194:        "command_context": record.get("command_context"),
+src/vln/learning/trajectory_skills/ingest.py:195:        "command_interval": record.get("command_interval"),
+src/vln/learning/trajectory_skills/ingest.py:196:        "response_state": record.get("response_state"),
+========== 4. PRODUCTION ENTRY / ALIGNMENT ==========
+scripts/carla_cap07b03_align.py:12:      -> Agent-Kernel parking.move single-use permit
+scripts/carla_cap07b03_align.py:56:from vln.carla import steering_telemetry  # noqa: E402
+scripts/carla_cap07b03_align.py:130:    "max_steer_eff_rad": MAX_STEER_EFF,
+scripts/carla_cap07b03_align.py:131:    "max_steer_eff_deg": round(math.degrees(MAX_STEER_EFF), 4),
+scripts/carla_cap07b03_align.py:132:    "steer_command_limit": STEER_COMMAND_LIMIT,
+scripts/carla_cap07b03_align.py:134:    "steer_clamp": ALIGNMENT_STEER_CLAMP,
+scripts/carla_cap07b03_align.py:217:        ego.apply_control(
+scripts/carla_cap07b03_align.py:218:            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+scripts/carla_cap07b03_align.py:432:                steer=float(command.steer),
+scripts/carla_cap07b03_align.py:437:            ego.apply_control(control)
+scripts/carla_cap07b03_align.py:460:                steering_telemetry.safe_step_telemetry(
+scripts/carla_cap07b03_align.py:487:        ego.apply_control(
+scripts/carla_cap07b03_align.py:488:            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+scripts/carla_cap07b03_align.py:504:    ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
+scripts/carla_cap07b03_align.py:594:            "Runtime::Run -> registered parking.move invoker"
+scripts/carla_cap07b03_align.py:604:        transaction = bridge.get_transaction(request_id)
+scripts/carla_cap07b03_align.py:606:            response, request, intent, transaction
+scripts/carla_cap07b03_align.py:614:                "transaction": transaction,
+scripts/carla_cap07b03_align.py:621:            transaction.get("vehicle")
+scripts/carla_cap07b03_align.py:622:            if isinstance(transaction, dict)
+scripts/carla_cap07b03_align.py:1290:            session = nav01b.Session(
+scripts/carla_cap07b03_align.py:1316:        ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))
+scripts/carla_cap07b03_align.py:1523:            return steering_telemetry.record_configuration(
+scripts/carla_cap07b03_align.py:1556:            "capability_id": "parking.move",
+scripts/carla_cap07b03_align.py:1996:                transactions = bridge.transactions
+scripts/carla_cap07b03_align.py:1997:                with (out_dir / "kernel_bridge_transactions.jsonl").open(
+scripts/carla_cap07b03_align.py:2000:                    for transaction in transactions:
+scripts/carla_cap07b03_align.py:2002:                            json.dumps(transaction, ensure_ascii=False) + "\n"
+scripts/carla_cap07b04_entry.py:13:      -> Agent-Kernel parking.move single-use permit -> CARLA bridge
+scripts/carla_cap07b04_entry.py:51:from vln.carla import steering_telemetry  # noqa: E402
+scripts/carla_cap07b04_entry.py:122:# Optional persistent Kernel Session extension used by CAP-08A-01. None keeps
+scripts/carla_cap07b04_entry.py:139:    "max_steer_eff_rad": MAX_STEER_EFF,
+scripts/carla_cap07b04_entry.py:140:    "max_steer_eff_deg": round(math.degrees(MAX_STEER_EFF), 4),
+scripts/carla_cap07b04_entry.py:141:    "steer_command_limit": STEER_COMMAND_LIMIT,
+scripts/carla_cap07b04_entry.py:244:        ego.apply_control(
+scripts/carla_cap07b04_entry.py:245:            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+scripts/carla_cap07b04_entry.py:654:            ego.apply_control(
+scripts/carla_cap07b04_entry.py:657:                    steer=float(command.command.steer),
+scripts/carla_cap07b04_entry.py:691:                steering_telemetry.safe_step_telemetry(
+scripts/carla_cap07b04_entry.py:708:        ego.apply_control(
+scripts/carla_cap07b04_entry.py:709:            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+scripts/carla_cap07b04_entry.py:725:    ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
+scripts/carla_cap07b04_entry.py:998:            ego.apply_control(
+scripts/carla_cap07b04_entry.py:1001:                    steer=float(command.command.steer),
+scripts/carla_cap07b04_entry.py:1035:                steering_telemetry.safe_step_telemetry(
+scripts/carla_cap07b04_entry.py:1059:        ego.apply_control(
+scripts/carla_cap07b04_entry.py:1060:            carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0)
+scripts/carla_cap07b04_entry.py:1082:    ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0, steer=0.0))
+scripts/carla_cap07b04_entry.py:1211:            "Runtime::Run -> registered parking.move invoker"
+scripts/carla_cap07b04_entry.py:1221:        transaction = bridge.get_transaction(request_id)
+scripts/carla_cap07b04_entry.py:1223:            response, request, intent, transaction
+scripts/carla_cap07b04_entry.py:1231:                "transaction": transaction,
+scripts/carla_cap07b04_entry.py:1247:            transaction.get("vehicle")
+scripts/carla_cap07b04_entry.py:1248:            if isinstance(transaction, dict)
+scripts/carla_cap07b04_entry.py:1337:            "Runtime::Run -> registered parking.move invoker"
+scripts/carla_cap07b04_entry.py:1348:        transaction = bridge.get_transaction(request_id)
+scripts/carla_cap07b04_entry.py:1350:            response, request, intent, transaction
+scripts/carla_cap07b04_entry.py:1358:                "transaction": transaction,
+scripts/carla_cap07b04_entry.py:1374:            transaction.get("vehicle")
+scripts/carla_cap07b04_entry.py:1375:            if isinstance(transaction, dict)
+scripts/carla_cap07b04_entry.py:1569:            session = nav01b.Session(
+scripts/carla_cap07b04_entry.py:1594:        ego.apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))
+scripts/carla_cap07b04_entry.py:1861:            return steering_telemetry.record_configuration(
+scripts/carla_cap07b04_entry.py:1894:            "capability_id": "parking.move",
+scripts/carla_cap07b04_entry.py:1901:        # Session hook: a caller may perform a real, non-motion verification
+scripts/carla_cap07b04_entry.py:2127:        # Bounded Entry terminal alignment: the validated charger understeers
+scripts/carla_cap07b04_entry.py:2506:                transactions = bridge.transactions
+scripts/carla_cap07b04_entry.py:2507:                with (out_dir / "kernel_bridge_transactions.jsonl").open(
+scripts/carla_cap07b04_entry.py:2510:                    for transaction in transactions:
+scripts/carla_cap07b04_entry.py:2511:                        handle.write(json.dumps(transaction, ensure_ascii=False) + "\n")
+src/vln/carla/refinement_plan.py:640:                    * (math.tan(command.command.steer) / 3.0)
+src/vln/carla/terminal_approach.py:19:  a 45 deg steering limit cannot remove that inside the last metre, so the
+src/vln/carla/terminal_approach.py:27:still authorizes every motion through Agent-Kernel ``parking.move`` with a
+src/vln/carla/terminal_approach.py:569:    curvature_steer = math.atan(WHEELBASE * slope) / MAX_STEER_EFF
+src/vln/carla/terminal_approach.py:570:    feedforward = clamp(curvature_steer, -1.0, 1.0)
+src/vln/carla/terminal_approach.py:580:    steer = clamp(
+src/vln/carla/terminal_approach.py:610:        steer = 0.0
+src/vln/carla/terminal_approach.py:635:        "curvature_steer": round(curvature_steer, 4),
+src/vln/carla/terminal_approach.py:641:    return ControlCommand(throttle=throttle, brake=brake, steer=steer), info
+src/vln/carla/north_w6_connector_search.py:182:    def required_steer_deg(self, wheelbase_m: float) -> float:
+src/vln/carla/north_w6_connector_search.py:1019:    max_required_steer_deg: float
+src/vln/carla/north_w6_connector_search.py:1020:    steering_margin_deg: float
+src/vln/carla/north_w6_connector_search.py:1061:            "max_required_steer_deg": round(self.max_required_steer_deg, 6),
+src/vln/carla/north_w6_connector_search.py:1062:            "steering_margin_deg": round(self.steering_margin_deg, 6),
+src/vln/carla/north_w6_connector_search.py:1109:            "steering_continuity": {
+src/vln/carla/north_w6_connector_search.py:1110:                "max_joint_steer_step_deg": round(self.curvature_step_deg, 6),
+src/vln/carla/north_w6_connector_search.py:1227:    max_steer_deg = 0.0
+src/vln/carla/north_w6_connector_search.py:1230:        steer = primitive.required_steer_deg(w6.wheelbase_m)
+src/vln/carla/north_w6_connector_search.py:1231:        max_steer_deg = max(max_steer_deg, steer)
+src/vln/carla/north_w6_connector_search.py:1238:        if steer > math.degrees(w6.max_steer_rad) + _EPS:
+src/vln/carla/north_w6_connector_search.py:1240:                "steering_limit_exceeded:"
+src/vln/carla/north_w6_connector_search.py:1241:                f"{steer:.3f}deg>"
+src/vln/carla/north_w6_connector_search.py:1242:                f"{math.degrees(w6.max_steer_rad):.3f}deg"
+src/vln/carla/north_w6_connector_search.py:1245:    previous_steer = 0.0
+src/vln/carla/north_w6_connector_search.py:1247:        current_steer = primitive.required_steer_deg(w6.wheelbase_m)
+src/vln/carla/north_w6_connector_search.py:1249:            curvature_step, abs(current_steer - previous_steer)
+src/vln/carla/north_w6_connector_search.py:1251:        previous_steer = current_steer
+src/vln/carla/north_w6_connector_search.py:1252:    curvature_step = max(curvature_step, abs(previous_steer))
+src/vln/carla/north_w6_connector_search.py:1416:            "prove controller-executable steering continuity"
+src/vln/carla/north_w6_connector_search.py:1438:        max_required_steer_deg=max_steer_deg,
+src/vln/carla/north_w6_connector_search.py:1439:        steering_margin_deg=math.degrees(w6.max_steer_rad) - max_steer_deg,
+src/vln/carla/north_w6_connector_search.py:1518:        -candidate.steering_margin_deg,
+src/vln/carla/alignment_control.py:10:* forward: positive yaw error -> positive (left) steer increases yaw;
+src/vln/carla/alignment_control.py:11:* reverse: positive yaw error -> negative (right) steer, and reverse motion
+src/vln/carla/alignment_control.py:12:  with negative steer decreases yaw.
+src/vln/carla/alignment_control.py:65:    steer: float
+src/vln/carla/alignment_control.py:76:            "steer": round(self.steer, 4),
+src/vln/carla/alignment_control.py:162:        steer = max(
+src/vln/carla/alignment_control.py:172:            steer, throttle, brake, True, False, "driving",
+src/vln/carla/alignment_control.py:189:    steer = max(
+src/vln/carla/alignment_control.py:199:        steer, throttle, brake, False, False, "driving",
+src/vln/carla/production_entry_adaptation.py:255:        max_steer_rad=MAX_STEER_EFF,
+src/vln/carla/parking_geometry.py:4:does a candidate centreline fit the vehicle's steering limit, and does its
+src/vln/carla/parking_geometry.py:179:    max_steer_rad: float = math.radians(45.0),
+src/vln/carla/parking_geometry.py:181:    """Return the tightest circumradius and the steering it would require.
+src/vln/carla/parking_geometry.py:189:    max_steer_rad = _finite(max_steer_rad, "max_steer_rad")
+src/vln/carla/parking_geometry.py:192:    if not 0.0 < max_steer_rad < math.pi / 2.0:
+src/vln/carla/parking_geometry.py:193:        raise ValueError("max_steer_rad must be in (0, pi/2)")
+src/vln/carla/parking_geometry.py:217:                "required_steer_deg": round(math.degrees(required), 3),
+src/vln/carla/parking_geometry.py:220:    limit_radius = wheelbase / math.tan(max_steer_rad)
+src/vln/carla/parking_geometry.py:223:        "max_steer_deg": round(math.degrees(max_steer_rad), 3),
+src/vln/carla/parking_geometry.py:226:        "max_required_steer_deg": round(math.degrees(max_required), 3),
+src/vln/carla/parking_geometry.py:228:        "kinematically_feasible": max_required <= max_steer_rad + 1e-9,
+src/vln/carla/parking_geometry.py:514:    max_steer_rad: float = math.radians(45.0),
+src/vln/carla/parking_geometry.py:518:    """Combine steering-limit and sampled-clearance checks for one path."""
+src/vln/carla/parking_geometry.py:523:    turn = turn_metrics(points, wheelbase=wheelbase, max_steer_rad=max_steer_rad)
+src/vln/carla/parking_geometry.py:530:            "required_steer_exceeds_limit: "
+src/vln/carla/parking_geometry.py:531:            f"{turn['max_required_steer_deg']} deg > {turn['max_steer_deg']} deg"
+src/vln/carla/north_strip_w6_reassessment.py:234:    max_steer_rad: float
+src/vln/carla/north_strip_w6_reassessment.py:239:        return self.wheelbase_m / math.tan(self.max_steer_rad)
+src/vln/carla/north_strip_w6_reassessment.py:278:            "max_steer_deg": round(math.degrees(self.max_steer_rad), 6),
+src/vln/carla/north_strip_w6_reassessment.py:419:    max_steer_rad: float = MAX_STEER_EFF,
+src/vln/carla/north_strip_w6_reassessment.py:520:        max_steer_rad=max_steer_rad,
+src/vln/carla/north_strip_w6_reassessment.py:778:        max_steer_rad=inputs.max_steer_rad,
+src/vln/carla/north_strip_w6_reassessment.py:782:            "steering_limit_exceeded:"
+src/vln/carla/north_strip_w6_reassessment.py:783:            f"{kinematics['max_required_steer_deg']:.3f}deg>"
+src/vln/carla/north_strip_w6_reassessment.py:784:            f"{kinematics['max_steer_deg']:.3f}deg"
+src/vln/carla/north_strip_w6_reassessment.py:938:    required_steer = math.atan(inputs.wheelbase_m / max_radius)
+src/vln/carla/north_strip_w6_reassessment.py:943:    satisfies_steering = required_steer <= inputs.max_steer_rad + _EPS
+src/vln/carla/north_strip_w6_reassessment.py:947:    if not satisfies_steering:
+src/vln/carla/north_strip_w6_reassessment.py:950:            f"{math.degrees(required_steer):.3f}deg>"
+src/vln/carla/north_strip_w6_reassessment.py:951:            f"{math.degrees(inputs.max_steer_rad):.3f}deg"
+src/vln/carla/north_strip_w6_reassessment.py:966:        "required_steer_at_max_fillet_deg": round(math.degrees(required_steer), 6),
+src/vln/carla/north_strip_w6_reassessment.py:968:        "satisfies_steering_at_max_fillet": satisfies_steering,
+src/vln/carla/north_strip_w6_reassessment.py:971:            "the 45 deg steering limit"
+src/vln/carla/north_strip_w6_reassessment.py:1006:        raise ValueError("single-arc radius would violate the steering limit")
+src/vln/carla/north_strip_w6_reassessment.py:1032:        "required_steer_deg": round(
+src/vln/carla/north_strip_w6_reassessment.py:1057:            "steering": result.metrics.get("steering"),
+src/vln/carla/north_strip_w6_reassessment.py:1094:    max_steer_rad: float = MAX_STEER_EFF,
+src/vln/carla/north_strip_w6_reassessment.py:1101:        max_steer_rad=max_steer_rad,
+src/vln/carla/north_strip_w6_reassessment.py:1185:    new_steering = sorted(
+src/vln/carla/north_strip_w6_reassessment.py:1190:            if failure.startswith("steering_limit_exceeded")
+src/vln/carla/north_strip_w6_reassessment.py:1243:            "independent_hard_failures_after_reassessment": new_steering,
+src/vln/carla/north_strip_w6_reassessment.py:1245:                bool(old_all_north) and not bool(new_steering)
+src/vln/carla/north_strip_w6_reassessment.py:1256:                "still exceed the 45 deg steering limit. The old INFEASIBLE "
+src/vln/carla/north_strip_w6_reassessment.py:1263:                bool(old_all_north) and not bool(new_steering)
+src/vln/carla/north_strip_w6_reassessment.py:1273:            "steering_conflict_remains": bool(new_steering),
+src/vln/carla/north_strip_w6_reassessment.py:1296:            "no safety threshold was relaxed; steering limit remains 45 deg and obstacle clearance 0.20 m",
+src/vln/carla/targeted_observation.py:24:opens an Agent-Kernel Session; acquisition stays in the existing binding path.
+src/vln/carla/kinodynamic_connector_search.py:11:  minimum radius and 1.5x that radius (steering 45 deg / 33.69 deg for the
+src/vln/carla/kinodynamic_connector_search.py:74:#: steering values are exactly the production 45 deg and 33.69 deg limits.
+src/vln/carla/kinodynamic_connector_search.py:509:    ``wheelbase_m``, ``max_steer_rad`` and ``min_radius_m`` (the planner
+src/vln/carla/scene_entry_maneuvers.py:17:  ``wheelbase / tan(max_steer)``).
+src/vln/carla/scene_entry_maneuvers.py:111:#: minimum radius requires the full steering range, so a real margin is kept.
+src/vln/carla/scene_entry_maneuvers.py:531:    max_steer_rad: float,
+src/vln/carla/scene_entry_maneuvers.py:561:    max_steer = _finite(max_steer_rad, "max_steer_rad")
+src/vln/carla/scene_entry_maneuvers.py:562:    if wheelbase <= 0.0 or max_steer <= 0.0:
+src/vln/carla/scene_entry_maneuvers.py:574:            "radius factors must be > 1 and leave a steering margin"
+src/vln/carla/scene_entry_maneuvers.py:595:    rmin = wheelbase / math.tan(max_steer)
+src/vln/carla/joint_parking.py:451:        max_steer_rad=MAX_STEER_EFF,
+src/vln/carla/joint_parking.py:664:            "max_required_steer_deg": evaluation.get("max_required_steer_deg"),
+src/vln/carla/joint_parking.py:665:            "steering_limit_deg": evaluation.get("steering_limit_deg"),
+src/vln/carla/joint_parking.py:724:            "steering_margin_deg": (
+src/vln/carla/joint_parking.py:726:                if evaluation.get("max_required_steer_deg") is None
+src/vln/carla/joint_parking.py:727:                else float(evaluation.get("steering_limit_deg", 0.0))
+src/vln/carla/joint_parking.py:728:                - float(evaluation.get("max_required_steer_deg", 0.0))
+src/vln/carla/joint_parking.py:732:            "entry_steer_margin_deg": metrics.get("entry_steer_margin_deg"),
+src/vln/carla/joint_parking.py:957:        max_steer_rad=MAX_STEER_EFF,
+src/vln/carla/entry_terminal.py:3:The validated CARLA charger understeers on the 3.56 m Entry arc at low speed:
+src/vln/carla/entry_terminal.py:150:            "steer": round(self.command.steer, 4),
+src/vln/carla/entry_terminal.py:627:        steer = max(-0.6, min(0.6, 3.0 * math.radians(heading_error)))
+src/vln/carla/entry_terminal.py:629:            command = ControlCommand(0.45, 0.0, steer)
+src/vln/carla/entry_terminal.py:631:            command = ControlCommand(0.0, 0.25, steer)
+src/vln/carla/entry_terminal.py:648:    steer = max(-0.5, min(0.5, -2.0 * math.radians(heading_error)))
+src/vln/carla/entry_terminal.py:650:        command = ControlCommand(0.45, 0.0, steer)
+src/vln/carla/entry_terminal.py:652:        command = ControlCommand(0.0, 0.25, steer)
+src/vln/carla/north_strip_approach_feasibility.py:13:* :func:`~vln.carla.parking_geometry.turn_metrics` for steering/curvature;
+src/vln/carla/north_strip_approach_feasibility.py:798:            path, wheelbase=WHEELBASE, max_steer_rad=MAX_STEER_EFF
+src/vln/carla/north_strip_approach_feasibility.py:812:                "steering": {
+src/vln/carla/north_strip_approach_feasibility.py:813:                    "max_required_steer_deg": turn["max_required_steer_deg"],
+src/vln/carla/north_strip_approach_feasibility.py:814:                    "max_steer_deg": turn["max_steer_deg"],
+src/vln/carla/north_strip_approach_feasibility.py:823:                "steering_limit_exceeded:"
+src/vln/carla/north_strip_approach_feasibility.py:824:                f"{turn['max_required_steer_deg']}deg>"
+src/vln/carla/north_strip_approach_feasibility.py:825:                f"{turn['max_steer_deg']}deg"
+src/vln/carla/steering_telemetry.py:1:"""Per-tick steering-response telemetry for the production Entry/Alignment loops.
+src/vln/carla/steering_telemetry.py:3:The production CARLA handlers drive one ``apply_control``/``tick`` step per
+src/vln/carla/steering_telemetry.py:18:  before the next ``apply_control`` -- a control-state readback, not a measured
+src/vln/carla/steering_telemetry.py:19:  physical steering angle;
+src/vln/carla/steering_telemetry.py:20:* ``wheel_steer_raw``: raw ``get_wheel_steer_angle`` probes. Their unit and
+src/vln/carla/steering_telemetry.py:35:* ``wheel_steer_raw`` values carry ``evidence_level=UNKNOWN``; the CARLA 0.10
+src/vln/carla/steering_telemetry.py:64:    "read_wheel_steer_raw",
+src/vln/carla/steering_telemetry.py:68:SCHEMA_VERSION = "vln.carla.steering_telemetry.v1"
+src/vln/carla/steering_telemetry.py:79:#: transaction so a reader does not need the handler source to pair fields.
+src/vln/carla/steering_telemetry.py:119:        "ratio = abs(delta_eff) / (MAX_STEER_EFF * abs(steer_command))"
+src/vln/carla/steering_telemetry.py:398:    steering angle and cannot prove the actuator reached the requested angle.
+src/vln/carla/steering_telemetry.py:403:        "source": "Vehicle.get_control() after tick, before next apply_control()",
+src/vln/carla/steering_telemetry.py:405:        "steer": None,
+src/vln/carla/steering_telemetry.py:412:        "steer_unit": "normalized CARLA VehicleControl.steer",
+src/vln/carla/steering_telemetry.py:434:    steer = _finite(getattr(control, "steer", None))
+src/vln/carla/steering_telemetry.py:439:            "steer": _round(steer),
+src/vln/carla/steering_telemetry.py:449:        value is not None for value in (steer, throttle, brake)
+src/vln/carla/steering_telemetry.py:452:        payload["error"] = "get_control_missing_steer_throttle_brake"
+src/vln/carla/steering_telemetry.py:483:def read_wheel_steer_raw(ego: Any, carla_module: Any = None) -> dict:
+src/vln/carla/steering_telemetry.py:484:    """Probe ``get_wheel_steer_angle`` without claiming a physical wheel angle.
+src/vln/carla/steering_telemetry.py:501:            "Raw get_wheel_steer_angle return values. Unit, sign convention and "
+src/vln/carla/steering_telemetry.py:510:    getter = getattr(ego, "get_wheel_steer_angle", None)
+src/vln/carla/steering_telemetry.py:538:            probe["error"] = "get_wheel_steer_angle_unavailable"
+src/vln/carla/steering_telemetry.py:544:                    f"get_wheel_steer_angle: {type(error).__name__}: {error}"
+src/vln/carla/steering_telemetry.py:549:                    probe["error"] = "non_finite_wheel_steer_angle"
+src/vln/carla/steering_telemetry.py:578:        "wheel_steer_raw": {
+src/vln/carla/steering_telemetry.py:618:        wheels = read_wheel_steer_raw(ego, carla_module)
+src/vln/carla/steering_telemetry.py:626:            "wheel_steer_raw": wheels,
+src/vln/carla/steering_telemetry.py:678:                "max_steer_angle_deg": _finite(
+src/vln/carla/steering_telemetry.py:679:                    getattr(wheel, "max_steer_angle", None)
+src/vln/carla/steering_telemetry.py:681:                "max_steer_angle_unit": "deg (CARLA WheelPhysicsControl)",
+src/vln/carla/steering_telemetry.py:682:                "affected_by_steering": _bool(
+src/vln/carla/steering_telemetry.py:683:                    getattr(wheel, "affected_by_steering", None)
+src/vln/carla/steering_telemetry.py:704:def _steering_curve_payload(physics: Any) -> Optional[list]:
+src/vln/carla/steering_telemetry.py:705:    curve = getattr(physics, "steering_curve", None)
+src/vln/carla/steering_telemetry.py:742:    """Capture steering-relevant vehicle configuration once per execution.
+src/vln/carla/steering_telemetry.py:744:    This section is ``CONFIGURATION_ONLY``: it is not runtime steering-response
+src/vln/carla/steering_telemetry.py:777:            "steering_curve": _steering_curve_payload(physics),
+src/vln/carla/steering_telemetry.py:790:        if configuration["physics_control"]["steering_curve"] is None:
+src/vln/carla/steering_telemetry.py:791:            missing.append("physics_control.steering_curve")
+src/vln/carla/steering_telemetry.py:892:    ``steering_telemetry`` key. The Kernel bridge only forwards a fixed
+src/vln/carla/steering_telemetry.py:893:    whitelist to the Host, so this key stays in the transaction evidence and
+src/vln/carla/steering_telemetry.py:900:        result["steering_telemetry"] = capture_vehicle_configuration(
+src/vln/carla/steering_telemetry.py:909:        result["steering_telemetry"] = {
+src/vln/carla/approach_feasibility.py:5:    entry route rejected: required_steer_exceeds_limit:56.908
+src/vln/carla/approach_feasibility.py:7:The value is not an actuator steering-wheel angle. It is the geometric
+src/vln/carla/approach_feasibility.py:8:front-wheel steering demand computed by
+src/vln/carla/approach_feasibility.py:52:Hard constraints are the existing Entry gate (steering, obstacle clearance,
+src/vln/carla/approach_feasibility.py:120:    "larger Entry steering margin (max_steer - required_steer)",
+src/vln/carla/approach_feasibility.py:733:    required_steer = turn.get("max_required_steer_deg")
+src/vln/carla/approach_feasibility.py:734:    max_steer = turn.get("max_steer_deg")
+src/vln/carla/approach_feasibility.py:736:    endpoint_required_steer = endpoint_turn.get("max_required_steer_deg")
+src/vln/carla/approach_feasibility.py:737:    endpoint_max_steer = endpoint_turn.get("max_steer_deg")
+src/vln/carla/approach_feasibility.py:761:        "entry_required_steer_deg": required_steer,
+src/vln/carla/approach_feasibility.py:762:        "entry_steer_margin_deg": (
+src/vln/carla/approach_feasibility.py:764:            if required_steer is None or max_steer is None
+src/vln/carla/approach_feasibility.py:765:            else round(float(max_steer) - float(required_steer), 3)
+src/vln/carla/approach_feasibility.py:767:        "endpoint_entry_required_steer_deg": endpoint_required_steer,
+src/vln/carla/approach_feasibility.py:768:        "endpoint_entry_steer_margin_deg": (
+src/vln/carla/approach_feasibility.py:770:            if endpoint_required_steer is None or endpoint_max_steer is None
+src/vln/carla/approach_feasibility.py:772:                float(endpoint_max_steer) - float(endpoint_required_steer), 3
+src/vln/carla/approach_feasibility.py:793:        "max_steer_deg": round(math.degrees(MAX_STEER_EFF), 3),
+src/vln/carla/approach_feasibility.py:813:    steer_margin = metrics.get("entry_steer_margin_deg")
+src/vln/carla/approach_feasibility.py:821:        -math.inf if steer_margin is None else -float(steer_margin),
+src/vln/carla/approach_feasibility.py:882:    endpoint_steer = metrics.get("endpoint_entry_required_steer_deg")
+src/vln/carla/approach_feasibility.py:883:    predicted_steer = metrics.get("entry_required_steer_deg")
+src/vln/carla/approach_feasibility.py:884:    if endpoint_steer is not None and endpoint_steer != predicted_steer:
+src/vln/carla/approach_feasibility.py:885:        steering_text = (
+src/vln/carla/approach_feasibility.py:886:            f"endpoint Entry steering {endpoint_steer} deg, "
+src/vln/carla/approach_feasibility.py:887:            f"after Alignment {predicted_steer} deg "
+src/vln/carla/approach_feasibility.py:888:            f"(margin {metrics.get('entry_steer_margin_deg')} deg)"
+src/vln/carla/approach_feasibility.py:891:        steering_text = (
+src/vln/carla/approach_feasibility.py:892:            f"Entry steering {predicted_steer} deg "
+src/vln/carla/approach_feasibility.py:893:            f"(margin {metrics.get('entry_steer_margin_deg')} deg)"
+src/vln/carla/approach_feasibility.py:896:        f"selected {selected.endpoint.endpoint_id}: {steering_text}, "
+src/vln/carla/entry_reachability.py:93:    max_steer_deg: float
+src/vln/carla/entry_reachability.py:96:        "command = atan(wheelbase * curvature) / max_steer_deg, "
+src/vln/carla/entry_reachability.py:103:        if not math.isfinite(self.max_steer_deg) or not (
+src/vln/carla/entry_reachability.py:104:            0.0 < self.max_steer_deg < 90.0
+src/vln/carla/entry_reachability.py:106:            raise ValueError("max_steer_deg must be in (0, 90)")
+src/vln/carla/entry_reachability.py:116:            max_steer_deg=float(math.degrees(MAX_STEER_EFF)),
+src/vln/carla/entry_reachability.py:121:    def max_commandable_steer_deg(self) -> float:
+src/vln/carla/entry_reachability.py:122:        return self.max_steer_deg * self.command_limit
+src/vln/carla/entry_reachability.py:124:    def required_steer_deg(self, curvature_m1: float) -> float:
+src/vln/carla/entry_reachability.py:127:    def required_command(self, required_steer_deg: float) -> float:
+src/vln/carla/entry_reachability.py:128:        return float(required_steer_deg) / self.max_steer_deg
+src/vln/carla/entry_reachability.py:178:#: two Kernel transactions; the vehicle payload of the executed segment carries
+src/vln/carla/entry_reachability.py:179:#: 326 per-tick records, of which 268 are usable speed/steer samples (nonzero
+src/vln/carla/entry_reachability.py:180:#: motion, nonzero steer). For those samples
+src/vln/carla/entry_reachability.py:182:#: ``ratio = |delta_eff| / (MAX_STEER_EFF * |steer|)``. The wheel-angle sensor
+src/vln/carla/entry_reachability.py:189:#: On the 200 high-command (``|steer| >= 0.6``) samples this gives
+src/vln/carla/entry_reachability.py:197:        "kernel_bridge_transactions.jsonl",
+src/vln/carla/entry_reachability.py:213:        "(linear-interpolation / type-7 quantiles); max |steer|=0.816"
+src/vln/carla/entry_reachability.py:226:    physical_steering_status: str
+src/vln/carla/entry_reachability.py:232:    required_steer_deg: Optional[float]
+src/vln/carla/entry_reachability.py:234:    max_physical_steer_deg: float
+src/vln/carla/entry_reachability.py:235:    max_commandable_steer_deg: float
+src/vln/carla/entry_reachability.py:261:            "physical_steering_status": self.physical_steering_status,
+src/vln/carla/entry_reachability.py:268:            "required_steer_deg": _round(self.required_steer_deg, 4),
+src/vln/carla/entry_reachability.py:270:            "max_physical_steer_deg": _round(self.max_physical_steer_deg, 4),
+src/vln/carla/entry_reachability.py:271:            "max_commandable_steer_deg": _round(
+src/vln/carla/entry_reachability.py:272:                self.max_commandable_steer_deg, 4
+src/vln/carla/entry_reachability.py:424:        "turn_max_required_steer_deg": turn.get("max_required_steer_deg"),
+src/vln/carla/entry_reachability.py:429:    required_steer_deg: float,
+src/vln/carla/entry_reachability.py:439:        * model.max_steer_deg
+src/vln/carla/entry_reachability.py:444:        * model.max_steer_deg
+src/vln/carla/entry_reachability.py:447:    if required_steer_deg <= supported + 1e-9:
+src/vln/carla/entry_reachability.py:449:    if required_steer_deg > upper + 1e-9:
+src/vln/carla/entry_reachability.py:454:                "required_steer_exceeds_observed_response:"
+src/vln/carla/entry_reachability.py:455:                f"{required_steer_deg:.3f}>{upper:.3f}",
+src/vln/carla/entry_reachability.py:462:            "required_steer_inside_evidence_gap:"
+src/vln/carla/entry_reachability.py:463:            f"{supported:.3f}<{required_steer_deg:.3f}<={upper:.3f}",
+src/vln/carla/entry_reachability.py:471:    steering_model: Optional[SteeringModel] = None,
+src/vln/carla/entry_reachability.py:482:        model = steering_model or SteeringModel.from_production()
+src/vln/carla/entry_reachability.py:485:            physical_steering_status=LAYER_UNKNOWN,
+src/vln/carla/entry_reachability.py:491:            required_steer_deg=None,
+src/vln/carla/entry_reachability.py:493:            max_physical_steer_deg=model.max_steer_deg,
+src/vln/carla/entry_reachability.py:494:            max_commandable_steer_deg=model.max_commandable_steer_deg,
+src/vln/carla/entry_reachability.py:507:    model = steering_model or SteeringModel.from_production()
+src/vln/carla/entry_reachability.py:521:            physical_steering_status=LAYER_UNKNOWN,
+src/vln/carla/entry_reachability.py:527:            required_steer_deg=None,
+src/vln/carla/entry_reachability.py:529:            max_physical_steer_deg=model.max_steer_deg,
+src/vln/carla/entry_reachability.py:530:            max_commandable_steer_deg=model.max_commandable_steer_deg,
+src/vln/carla/entry_reachability.py:544:    required_steer = model.required_steer_deg(max_curvature)
+src/vln/carla/entry_reachability.py:545:    required_command = model.required_command(required_steer)
+src/vln/carla/entry_reachability.py:563:    physical_feasible = required_steer <= model.max_steer_deg + 1e-9
+src/vln/carla/entry_reachability.py:567:            "required_steer_exceeds_physical_limit:"
+src/vln/carla/entry_reachability.py:568:            f"{required_steer:.3f}>{model.max_steer_deg:.3f}"
+src/vln/carla/entry_reachability.py:582:        required_steer, model, evidence
+src/vln/carla/entry_reachability.py:608:        physical_steering_status=physical_status,
+src/vln/carla/entry_reachability.py:614:        required_steer_deg=round(required_steer, 4),
+src/vln/carla/entry_reachability.py:616:        max_physical_steer_deg=float(model.max_steer_deg),
+src/vln/carla/entry_reachability.py:617:        max_commandable_steer_deg=float(model.max_commandable_steer_deg),
+src/vln/carla/connector_topology_planning.py:32:       is forward-only, joint-continuous and inside the steering limit;
+src/vln/carla/connector_topology_planning.py:355:    """Forward-only, joint-continuity and steering checks for a merged chain."""
+src/vln/carla/connector_topology_planning.py:390:    steer_limit = math.degrees(scene.max_steer_rad)
+src/vln/carla/connector_topology_planning.py:391:    steers = [
+src/vln/carla/connector_topology_planning.py:392:        primitive.required_steer_deg(scene.wheelbase_m)
+src/vln/carla/connector_topology_planning.py:395:    if any(steer > steer_limit + 1e-6 for steer in steers):
+src/vln/carla/connector_topology_planning.py:396:        reasons.append("steering_limit_exceeded")
+src/vln/carla/connector_topology_planning.py:410:        "max_required_steer_deg": round(max(steers), 6),
+src/vln/carla/connector_topology_planning.py:411:        "steering_limit_deg": round(steer_limit, 6),
+src/vln/carla/__init__.py:132:    ExecutionPermit,
+src/vln/carla/__init__.py:277:    "ExecutionPermit",
+src/vln/carla/goal.py:3:A graph node, a waypoint arrival, or one successful ``parking.move`` is not a
+src/vln/carla/kernel_bridge.py:1:"""Authorized CARLA execution bridge for the Agent-Kernel ``parking.move``.
+src/vln/carla/kernel_bridge.py:10:* The Kernel host reaches the registered ``parking.move`` capability through
+src/vln/carla/kernel_bridge.py:46:    "ExecutionPermit",
+src/vln/carla/kernel_bridge.py:50:CAPABILITY_ID = "parking.move"
+src/vln/carla/kernel_bridge.py:109:class ExecutionPermit:
+src/vln/carla/kernel_bridge.py:110:    """One round's authorization to move the vehicle through ``parking.move``.
+src/vln/carla/kernel_bridge.py:132:            transaction = bridge.get_transaction(request.request_id)
+src/vln/carla/kernel_bridge.py:137:        handler: Callable[[ExecutionPermit], Mapping[str, Any]],
+src/vln/carla/kernel_bridge.py:158:        self._permits: dict[str, ExecutionPermit] = {}
+src/vln/carla/kernel_bridge.py:159:        self._transactions: list[dict] = []
+src/vln/carla/kernel_bridge.py:166:    def set_handler(self, handler: Callable[[ExecutionPermit], Mapping[str, Any]]) -> None:
+src/vln/carla/kernel_bridge.py:240:    ) -> ExecutionPermit:
+src/vln/carla/kernel_bridge.py:254:        permit = ExecutionPermit(
+src/vln/carla/kernel_bridge.py:271:    def get_transaction(self, request_id: str) -> Optional[dict]:
+src/vln/carla/kernel_bridge.py:273:            for transaction in reversed(self._transactions):
+src/vln/carla/kernel_bridge.py:274:                if transaction["request_id"] == request_id:
+src/vln/carla/kernel_bridge.py:275:                    return json.loads(json.dumps(transaction))
+src/vln/carla/kernel_bridge.py:279:    def transactions(self) -> list[dict]:
+src/vln/carla/kernel_bridge.py:281:            return json.loads(json.dumps(self._transactions))
+src/vln/carla/kernel_bridge.py:287:    ) -> tuple[Optional[ExecutionPermit], str]:
+src/vln/carla/kernel_bridge.py:298:    def _record(self, transaction: dict) -> None:
+src/vln/carla/kernel_bridge.py:300:            transaction["index"] = len(self._transactions) + 1
+src/vln/carla/kernel_bridge.py:301:            self._transactions.append(transaction)
+src/vln/carla/kernel_bridge.py:376:                raise KernelBridgeError("AgentIntent action is not parking.move")
+src/vln/carla/kernel_bridge.py:500:            # The transaction keeps the full result (control records and the
+src/vln/carla/north_w6_eastward_sweep.py:415:        "max_steer_deg": round(math.degrees(w6.max_steer_rad), 6),
+src/vln/carla/scene_derived_planning.py:395:        max_steer_rad=MAX_STEER_EFF,
+src/vln/carla/scene_derived_planning.py:869:        max_steer_rad=source.w6.max_steer_rad,
+src/vln/carla/north_w6_alternative_connector.py:664:    max_steer = max(
+src/vln/carla/north_w6_alternative_connector.py:665:        primitive.required_steer_deg(inputs.w6.wheelbase_m)
+src/vln/carla/north_w6_alternative_connector.py:669:        primitive.length_m > _EPS and primitive.required_steer_deg(inputs.w6.wheelbase_m)
+src/vln/carla/north_w6_alternative_connector.py:670:        <= math.degrees(inputs.w6.max_steer_rad) + 1e-6
+src/vln/carla/north_w6_alternative_connector.py:716:        "max_required_steer_deg": round(max_steer, 6),
+src/vln/carla/north_w6_alternative_connector.py:717:        "steering_limit_deg": round(math.degrees(inputs.w6.max_steer_rad), 6),
+src/vln/carla/entry_clearance.py:27:* steering feasibility is :func:`vln.carla.parking_geometry.turn_metrics`
+src/vln/carla/entry_clearance.py:28:  with the production wheelbase/steer limit (:data:`WHEELBASE`,
+src/vln/carla/entry_clearance.py:1267:                "max_required_steer_deg": 0.0,
+src/vln/carla/entry_clearance.py:1275:        positions, wheelbase=WHEELBASE, max_steer_rad=MAX_STEER_EFF
+src/vln/carla/entry_clearance.py:1279:        "max_required_steer_deg": turn["max_required_steer_deg"],
+src/vln/carla/entry_clearance.py:1282:        "max_steer_deg": turn["max_steer_deg"],
+src/vln/carla/entry_clearance.py:1291:                "required_steer_exceeds_limit:"
+src/vln/carla/entry_clearance.py:1292:                f"{turn['max_required_steer_deg']}>{turn['max_steer_deg']}",
+src/vln/carla/parking_control.py:68:# extra feed-forward saturated the steer at 45 deg (R=3.0 m instead of 3.5 m)
+src/vln/carla/parking_control.py:77:# for a 0.4 s steer lag).
+src/vln/carla/parking_control.py:177:    steering and launch losses.  Explicit CLI requests and hard caps remain
+src/vln/carla/parking_control.py:303:    Pure Pursuit already gives the exact circular-arc steer when the lookahead
+src/vln/carla/parking_control.py:306:    added to the existing steering command and clamped to the same
+src/vln/carla/parking_control.py:335:                steer=command.steer,
+src/vln/carla/parking_control.py:340:    steer = clamp(
+src/vln/carla/parking_control.py:341:        command.steer + feedforward_gain * feedforward,
+src/vln/carla/parking_control.py:346:        throttle=command.throttle, brake=command.brake, steer=steer
+src/vln/carla/parking_control.py:352:            steer=command.steer,
+src/vln/carla/parking_control.py:359:        steer=steer,
+src/vln/carla/parking_control.py:423:    curvature_steer = math.atan(WHEELBASE * curvature) / MAX_STEER_EFF
+src/vln/carla/parking_control.py:426:    steer = clamp(
+src/vln/carla/parking_control.py:427:        curvature_steer - cross_gain * signed_lateral_m + heading_gain * heading_error,
+src/vln/carla/parking_control.py:437:        steer=steer,
+src/vln/carla/parking_control.py:444:        steer=steer,
+src/vln/carla/entry_maneuver_extension.py:16:* the vehicle footprint and kinematic limits (``wheelbase``, ``max_steer``),
+src/vln/carla/entry_maneuver_extension.py:26:    radius is the direct lever on peak steering demand.
+src/vln/carla/entry_maneuver_extension.py:42:``r_min = wheelbase / tan(max_steer)`` is the kinematic floor,
+src/vln/carla/entry_maneuver_extension.py:43:``r_command = wheelbase / tan(max_steer * command_limit)`` is the smallest
+src/vln/carla/entry_maneuver_extension.py:151:def kinematic_min_radius(wheelbase_m: float, max_steer_rad: float) -> float:
+src/vln/carla/entry_maneuver_extension.py:155:    max_steer = _finite(max_steer_rad, "max_steer_rad")
+src/vln/carla/entry_maneuver_extension.py:156:    if wheelbase <= 0.0 or not 0.0 < max_steer < math.pi / 2.0:
+src/vln/carla/entry_maneuver_extension.py:158:    return wheelbase / math.tan(max_steer)
+src/vln/carla/entry_maneuver_extension.py:162:    wheelbase_m: float, max_steer_rad: float, command_limit: float
+src/vln/carla/entry_maneuver_extension.py:164:    """Smallest radius expressible by ``command = steer / max_steer`` clamp."""
+src/vln/carla/entry_maneuver_extension.py:167:    max_steer = _finite(max_steer_rad, "max_steer_rad")
+src/vln/carla/entry_maneuver_extension.py:169:    if wheelbase <= 0.0 or not 0.0 < max_steer < math.pi / 2.0:
+src/vln/carla/entry_maneuver_extension.py:173:    return wheelbase / math.tan(max_steer * limit)
+src/vln/carla/entry_maneuver_extension.py:520:    max_steer_rad: float,
+src/vln/carla/entry_maneuver_extension.py:548:    r_min = kinematic_min_radius(wheelbase_m, max_steer_rad)
+src/vln/carla/entry_maneuver_extension.py:549:    r_command = command_feasible_radius(wheelbase_m, max_steer_rad, command_limit)
+src/vln/carla/route_control.py:8:  (same lookahead, effective steering limit, speed caps and throttle/brake
+src/vln/carla/route_control.py:15:only input that changes, and throttle/brake/steer always come from the
+src/vln/carla/route_control.py:60:#: Normalized ``VehicleControl.steer`` limit used by every production command
+src/vln/carla/route_control.py:75:#: steering denominator under-steers the final heading correction. The
+src/vln/carla/route_control.py:321:    """Throttle/brake/steer generated by the geometric controller."""
+src/vln/carla/route_control.py:325:    steer: float
+src/vln/carla/route_control.py:331:            "steer": round(self.steer, 3),
+src/vln/carla/route_control.py:342:    steer: float
+src/vln/carla/route_control.py:365:            "steer": round(self.steer, 3),
+src/vln/carla/route_control.py:441:    max_steer_rad: float = MAX_STEER_EFF,
+src/vln/carla/route_control.py:453:    The lookahead point, geometric steering, effective steering limit, speed
+src/vln/carla/route_control.py:455:    CARLA yaw converted to radians; the returned ``steer`` is a normalized
+src/vln/carla/route_control.py:464:    steering magnitude, so BTLC changes the terminal steering geometry only,
+src/vln/carla/route_control.py:484:    if not wheelbase > 0 or not lookahead_max > 0 or not max_steer_rad > 0:
+src/vln/carla/route_control.py:522:    steer_nominal = clamp(
+src/vln/carla/route_control.py:523:        delta_nominal / max_steer_rad, -STEER_COMMAND_LIMIT, STEER_COMMAND_LIMIT
+src/vln/carla/route_control.py:529:        steer = clamp(
+src/vln/carla/route_control.py:530:            delta / max_steer_rad, -STEER_COMMAND_LIMIT, STEER_COMMAND_LIMIT
+src/vln/carla/route_control.py:533:        steer = steer_nominal
+src/vln/carla/route_control.py:535:    if abs(steer_nominal) > 0.45:
+src/vln/carla/route_control.py:548:    command = ControlCommand(throttle=throttle, brake=brake, steer=steer)
+src/vln/carla/route_control.py:554:        steer=steer,
+src/vln/carla/target_staging.py:106:    "smaller maximum required steering (larger margin below the 45 deg limit)",
+src/vln/carla/target_staging.py:377:    max_steer = turn.get("max_required_steer_deg")
+src/vln/carla/target_staging.py:378:    steer_limit = turn.get("max_steer_deg")
+src/vln/carla/target_staging.py:386:        max_steer is not None
+src/vln/carla/target_staging.py:387:        and steer_limit is not None
+src/vln/carla/target_staging.py:388:        and float(max_steer) > float(steer_limit) + 1e-9
+src/vln/carla/target_staging.py:391:            "required_steer_exceeds_limit:"
+src/vln/carla/target_staging.py:392:            f"{max_steer}>{steer_limit}"
+src/vln/carla/target_staging.py:426:        "max_required_steer_deg": max_steer,
+src/vln/carla/target_staging.py:427:        "steer_limit_deg": steer_limit,
+src/vln/carla/target_staging.py:467:    steer = terminal.get("max_required_steer_deg")
+src/vln/carla/target_staging.py:472:        math.inf if steer is None else float(steer),
+src/vln/carla/target_staging.py:497:            "max_steer_deg": round(math.degrees(MAX_STEER_EFF), 4),
+src/vln/carla/target_staging.py:586:        f"required steer {selected['terminal_plan']['max_required_steer_deg']} "
+src/vln/carla/target_slot_geometry.py:15:No binding table, Entry/Alignment/Refinement/FinalVerification stage, Session
+src/vln/carla/alignment_route.py:277:        steer = _clamp(-10.0 * heading_error, -0.9, 0.9)
+src/vln/carla/alignment_route.py:279:        yaw_next = yaw + (math.tan(steer) / WHEELBASE_M) * (-step)
+src/vln/carla/alignment_route.py:306:        steer = _clamp(10.0 * heading_error, -0.9, 0.9)
+src/vln/carla/alignment_route.py:308:        yaw_next = yaw + (math.tan(steer) / WHEELBASE_M) * step
+src/vln/carla/entry_control.py:39:            "steer": round(self.command.steer, 4),
+src/vln/carla/approach_endpoint_execution.py:23:runner still authorizes every motion through Agent-Kernel ``parking.move``; this
+src/vln/carla/approach_endpoint_execution.py:111:#: must satisfy the production wheelbase/steering audit. The primary radius
+src/vln/carla/approach_endpoint_execution.py:112:#: keeps a margin below the 45 deg steering limit; the fallback still never
+src/vln/carla/approach_endpoint_execution.py:122:#: connector radius 3.66 m (39.34 deg required steer) plus a 2.0 m straight.
+src/vln/carla/approach_endpoint_execution.py:265:        required = turn.get("max_required_steer_deg")
+src/vln/carla/approach_endpoint_execution.py:308:                "required_steer_exceeds_limit"
+src/vln/carla/entry_route.py:7:* check steering feasibility;
+src/vln/carla/entry_route.py:179:        route.points, wheelbase=3.0, max_steer_rad=math.radians(45.0)
+src/vln/carla/entry_route.py:184:            f"required_steer_exceeds_limit:{turn['max_required_steer_deg']}"
+src/vln/carla/entry_route.py:263:    local_curvature_steer = math.degrees(
+src/vln/carla/entry_route.py:283:        "local_curvature_required_steer_deg": round(
+src/vln/carla/entry_route.py:284:            float(local_curvature_steer), 4
+src/vln/carla/route_arbitration.py:15:   or fabricated intent is refused; ``target.heading`` is never used to steer.
+src/vln/carla/route_arbitration.py:284:                "steer are produced by the CARLA controller, never by the model "
+src/vln/carla/entry_maneuvers.py:8:rejected it at 47.774 deg required steer (> 45 deg) even though the arc itself
+src/vln/carla/entry_maneuvers.py:19:  (45 deg steering limit, footprint/corridor, bay terminal, obstacle guard);
+src/vln/carla/entry_maneuvers.py:297:    def required_steer_deg(self) -> Optional[float]:
+src/vln/carla/entry_maneuvers.py:298:        return (self.audit.get("turn") or {}).get("max_required_steer_deg")
+src/vln/carla/entry_maneuvers.py:315:        Clearance first (lower risk), then steering demand, gear complexity,
+src/vln/carla/entry_maneuvers.py:320:        steer = self.required_steer_deg
+src/vln/carla/entry_maneuvers.py:323:            0.0 if steer is None else float(steer),
+src/vln/carla/entry_maneuvers.py:347:            "required_steer_deg": self.required_steer_deg,
+src/vln/carla/entry_maneuvers.py:359:            "local_curvature_required_steer_deg": self.audit.get(
+src/vln/carla/entry_maneuvers.py:360:                "local_curvature_required_steer_deg"
+src/vln/carla/entry_maneuvers.py:611:        audit.get("local_curvature_required_steer_deg") is not None
+src/vln/carla/entry_maneuvers.py:612:        and float(audit["local_curvature_required_steer_deg"])
+src/vln/carla/entry_maneuvers.py:617:            "local_curvature_required_steer_exceeds_limit:"
+src/vln/carla/entry_maneuvers.py:618:            f"{audit['local_curvature_required_steer_deg']}"
+src/vln/carla/entry_maneuvers.py:743:    max_steer_rad: float,
+src/vln/carla/entry_maneuvers.py:764:        max_steer_rad=max_steer_rad,
+src/vln/carla/entry_maneuvers.py:831:    max_steer_rad: float,
+src/vln/carla/entry_maneuvers.py:854:        max_steer_rad=float(max_steer_rad),
+src/vln/carla/entry_maneuvers.py:930:    max_steer_rad: float = MAX_STEER_EFF,
+src/vln/carla/entry_maneuvers.py:1027:                max_steer_rad=float(max_steer_rad),
+src/vln/carla/entry_maneuvers.py:1058:                max_steer_rad=float(max_steer_rad),
+src/vln/carla/entry_maneuvers.py:1080:    max_steer_rad: float,
+src/vln/carla/entry_maneuvers.py:1179:                    max_steer_rad=max_steer_rad,
+src/vln/carla/entry_maneuvers.py:1205:                    "required_steer_deg": selected.selected.required_steer_deg,
+src/vln/carla/entry_maneuvers.py:1246:        "suggested_required_steer_deg": best["required_steer_deg"],
+src/vln/carla/entry_maneuvers.py:1300:        max_steer_rad=MAX_STEER_EFF,
+src/vln/carla/entry_maneuvers.py:1317:        float(turn.get("max_required_steer_deg") or 1e9),
+src/vln/carla/entry_maneuvers.py:1487:    steer_lag_s = 0.20
+src/vln/carla/entry_maneuvers.py:1495:    steer = 0.0
+src/vln/carla/entry_maneuvers.py:1500:    max_steer = 0.0
+src/vln/carla/entry_maneuvers.py:1530:        steer += (command.command.steer - steer) * min(1.0, dt / steer_lag_s)
+src/vln/carla/entry_maneuvers.py:1531:        max_steer = max(max_steer, abs(command.command.steer))
+src/vln/carla/entry_maneuvers.py:1543:        yaw += speed / WHEELBASE * math.tan(steer * MAX_STEER_EFF) * dt
+src/vln/carla/entry_maneuvers.py:1558:        "max_abs_command_steer": round(max_steer, 4),
+src/vln/carla/entry_maneuvers.py:1592:    steer = candidate.required_steer_deg
+src/vln/carla/entry_maneuvers.py:1596:        1e9 if steer is None else float(steer),
+src/vln/carla/entry_maneuvers.py:1633:    steer = candidate.required_steer_deg
+src/vln/carla/entry_maneuvers.py:1640:        1e9 if steer is None else float(steer),
+src/vln/carla/entry_maneuvers.py:1664:    steer = candidate.required_steer_deg
+src/vln/carla/entry_maneuvers.py:1665:    if steer is None or float(steer) > math.degrees(MAX_STEER_EFF) + 1e-9:
+src/vln/carla/entry_maneuvers.py:1667:            f"required_steer_exceeds_limit:{steer}>{math.degrees(MAX_STEER_EFF):.3f}"
+src/vln/carla/entry_maneuvers.py:1669:    local_steer = candidate.audit.get(
+src/vln/carla/entry_maneuvers.py:1670:        "local_curvature_required_steer_deg"
+src/vln/carla/entry_maneuvers.py:1672:    if local_steer is None or float(local_steer) > (
+src/vln/carla/entry_maneuvers.py:1676:            "local_curvature_required_steer_exceeds_limit:"
+src/vln/carla/entry_maneuvers.py:1677:            f"{local_steer}>{math.degrees(MAX_STEER_EFF):.3f}"
+src/vln/carla/entry_maneuvers.py:1873:    max_steer_rad: float = MAX_STEER_EFF,
+src/vln/carla/entry_maneuvers.py:1906:        max_steer_rad=max_steer_rad,
+src/vln/carla/entry_maneuvers.py:1965:            max_steer_rad=float(max_steer_rad),
+src/vln/carla/scene_approach_planning.py:167:#: minimum radius requires the full 45 deg steering range; 1.1x keeps a real
+src/vln/carla/scene_approach_planning.py:168:#: steering margin (about 2.7 deg at the 3.0 m wheelbase) without changing the
+src/vln/carla/scene_approach_planning.py:268:    max_steer_rad: float
+src/vln/carla/scene_approach_planning.py:292:        if self.wheelbase_m <= 0.0 or self.max_steer_rad <= 0.0:
+src/vln/carla/scene_approach_planning.py:353:        return self.wheelbase_m / math.tan(self.max_steer_rad)
+src/vln/carla/scene_approach_planning.py:379:            "max_steer_deg": round(math.degrees(self.max_steer_rad), 6),
+src/vln/carla/scene_approach_planning.py:439:    if abs(scene.max_steer_rad - w6.max_steer_rad) > 1e-12:
+src/vln/carla/scene_approach_planning.py:440:        problems.append("max_steer_mismatch")
+src/vln/carla/scene_approach_planning.py:490:        max_steer_rad=w6.max_steer_rad,
+src/vln/carla/scene_approach_planning.py:509:    max_steer_rad: float,
+src/vln/carla/scene_approach_planning.py:568:        max_steer_rad=float(max_steer_rad),
+src/vln/carla/scene_approach_planning.py:814:    the selected path keeps a real steering margin). It is a completeness
+src/vln/carla/scene_approach_planning.py:817:    by the same evaluator and the legal steering limit is unchanged.
+src/vln/carla/scene_approach_planning.py:1066:    steer_limit = math.degrees(scene.max_steer_rad)
+src/vln/carla/scene_approach_planning.py:1067:    steers = [
+src/vln/carla/scene_approach_planning.py:1068:        primitive.required_steer_deg(scene.wheelbase_m) for primitive in primitives
+src/vln/carla/scene_approach_planning.py:1071:    previous_steer = 0.0
+src/vln/carla/scene_approach_planning.py:1072:    for steer in steers:
+src/vln/carla/scene_approach_planning.py:1073:        curvature_step = max(curvature_step, abs(steer - previous_steer))
+src/vln/carla/scene_approach_planning.py:1074:        previous_steer = steer
+src/vln/carla/scene_approach_planning.py:1075:    curvature_step = max(curvature_step, abs(previous_steer))
+src/vln/carla/scene_approach_planning.py:1081:    within_steer = all(steer <= steer_limit + 1e-6 for steer in steers)
+src/vln/carla/scene_approach_planning.py:1091:        and within_steer
+src/vln/carla/scene_approach_planning.py:1102:        "max_required_steer_deg": round(max(steers), 6),
+src/vln/carla/scene_approach_planning.py:1103:        "steering_limit_deg": round(steer_limit, 6),
+src/vln/carla/scene_approach_planning.py:1104:        "steering_within_limit": within_steer,
+src/vln/carla/scene_approach_planning.py:1298:#: ``parking.move`` single-use permit, but no reverse *path-tracking* Entry
+src/vln/carla/scene_approach_planning.py:1445:    """Rank legal maneuvers: larger steering/boundary margin, then shorter."""
+src/vln/carla/scene_approach_planning.py:1447:    margin = record.get("steering_margin_deg")
+src/vln/carla/scene_approach_planning.py:1539:        max_steer_rad=scene.max_steer_rad,
+src/vln/carla/scene_approach_planning.py:1571:                    "steering_margin_deg": None,
+src/vln/carla/scene_approach_planning.py:1572:                    "max_required_steer_deg": None,
+src/vln/carla/scene_approach_planning.py:1607:                        "steering_margin_deg": None,
+src/vln/carla/scene_approach_planning.py:1608:                        "max_required_steer_deg": None,
+src/vln/carla/scene_approach_planning.py:1651:        required = turn.get("max_required_steer_deg")
+src/vln/carla/scene_approach_planning.py:1652:        max_steer = turn.get("max_steer_deg")
+src/vln/carla/scene_approach_planning.py:1673:            "steering_margin_deg": (
+src/vln/carla/scene_approach_planning.py:1675:                if required is None or max_steer is None
+src/vln/carla/scene_approach_planning.py:1676:                else round(float(max_steer) - float(required), 3)
+src/vln/carla/scene_approach_planning.py:1678:            "max_required_steer_deg": required,
+src/vln/carla/scene_approach_planning.py:1754:                    "max_required_steer_deg": required,
+src/vln/carla/scene_approach_planning.py:1755:                    "max_steer_deg": max_steer,
+src/vln/carla/scene_approach_planning.py:2105:    if any(failure.startswith("steering_limit_exceeded") for failure in hard) or (
+src/vln/carla/scene_approach_planning.py:2179:        "max_required_steer_deg": evaluation.max_required_steer_deg,
+src/vln/carla/scene_approach_planning.py:2180:        "steering_limit_deg": math.degrees(scene.max_steer_rad),
+src/vln/carla/scene_approach_planning.py:2522:    unweighted: larger steering margin, larger minimum obstacle clearance,
+src/vln/carla/scene_approach_planning.py:2531:        steering_margin = item["steering_limit_deg"] - item["forward_only"][
+src/vln/carla/scene_approach_planning.py:2532:            "max_required_steer_deg"
+src/vln/carla/scene_approach_planning.py:2537:            -steering_margin,
+src/vln/carla/scene_approach_planning.py:2551:            "steering_margin_deg": round(
+src/vln/carla/scene_approach_planning.py:2552:                item["steering_limit_deg"]
+src/vln/carla/scene_approach_planning.py:2553:                - item["forward_only"]["max_required_steer_deg"],
+src/vln/carla/scene_target_geometry.py:1326:    max_steer_rad: Optional[float] = None,
+src/vln/carla/scene_target_geometry.py:1348:    steer = (
+src/vln/carla/scene_target_geometry.py:1349:        source.w6.max_steer_rad
+src/vln/carla/scene_target_geometry.py:1350:        if max_steer_rad is None
+src/vln/carla/scene_target_geometry.py:1351:        else _finite(max_steer_rad, "max_steer_rad")
+src/vln/carla/scene_target_geometry.py:1377:        max_steer_rad=steer,
+========== 5. EXISTING EXPERIMENT / ANALYSIS ==========
+scripts/cap12030703303b_w6_connector_search.py:225:                "line/arc joints have curvature steps; this is not a claim of "
+src/vln/carla/terminal_approach.py:321:    The production ``plan_approach_terminal`` builds a curvature-bounded start
+src/vln/carla/terminal_approach.py:529:    Steering follows the path tangent (curvature feedforward plus a Stanley-
+src/vln/carla/terminal_approach.py:569:    curvature_steer = math.atan(WHEELBASE * slope) / MAX_STEER_EFF
+src/vln/carla/terminal_approach.py:570:    feedforward = clamp(curvature_steer, -1.0, 1.0)
+src/vln/carla/terminal_approach.py:635:        "curvature_steer": round(curvature_steer, 4),
+src/vln/carla/town10_recovery_east.py:7:``c_goal2 -> n1`` is a junction-interior reachability connector: it lets the
+tests/vln/test_ab02_joint_parking.py:715:    # candidate is correctly rejected by the Alignment reachability gate.
+tests/vln/test_ab02_joint_parking.py:730:    assert candidate.alignment_reachability["ok"] is False
+tests/vln/test_ab02_joint_parking.py:731:    assert candidate.alignment_reachability["terminal_kind"] == "ARC"
+src/vln/carla/route_redecision.py:8:   (matched node, every outgoing edge, relative turn, reachability);
+tests/vln/test_carla_route_arbitration.py:397:    """The action must be compatible with real reachability, not just coherent."""
+src/vln/carla/alignment_reachability.py:1:"""Alignment reachability for one evaluated joint candidate.
+src/vln/carla/alignment_reachability.py:9:This module evaluates that reachability *before* execution:
+src/vln/carla/alignment_reachability.py:42:    "evaluate_alignment_reachability",
+src/vln/carla/alignment_reachability.py:224:            "schema": "vln.carla.alignment_reachability.v1",
+src/vln/carla/alignment_reachability.py:306:def evaluate_alignment_reachability(
+src/vln/carla/north_strip_approach_feasibility.py:13:* :func:`~vln.carla.parking_geometry.turn_metrics` for steering/curvature;
+tests/vln/test_target_agnostic_binding.py:436:    assert terminal["min_curvature_radius_m"] >= 3.3
+tests/vln/test_target_agnostic_binding.py:463:    assert constraints["min_curvature_radius_m"] == pytest.approx(3.3)
+scripts/cap130102_graph_parking.py:139:from vln.carla.alignment_reachability import (  # noqa: E402
+src/vln/carla/joint_execution.py:23:from vln.carla.alignment_reachability import terminal_kind_from_path
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:10:* a delayed/asymmetric curvature window: kept the old route's production
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:35:from vln.carla.parking_geometry import path_curvature_at_s
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:199:# 2. Constant curvature: the geometric feed-forward is the shared law.
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:200:def test_constant_curvature_uses_the_arc_feedforward() -> None:
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:206:    assert path_curvature_at_s(route.points, route.cumulative, s) == pytest.approx(
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:214:def test_curvature_change_has_no_command_jumps() -> None:
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:242:# 5. High curvature command is bounded at the steering limit.
+tests/vln/test_cap16_01_03_03b_entry_tracking.py:243:def test_high_curvature_command_is_bounded() -> None:
+scripts/cap12030703303i01_scene_approach.py:657:            "steering/curvature continuity at joints",
+tests/vln/test_terminal_btlc.py:235:def test_high_curvature_section_beyond_the_range_is_bit_identical() -> None:
+tests/vln/test_ab02_02_05_alignment_reachability.py:1:"""AB-02-02-05: Alignment reachability and terminal lead-in planning."""
+tests/vln/test_ab02_02_05_alignment_reachability.py:9:from vln.carla.alignment_reachability import (
+tests/vln/test_ab02_02_05_alignment_reachability.py:10:    evaluate_alignment_reachability,
+tests/vln/test_ab02_02_05_alignment_reachability.py:55:    reachability = evaluate_alignment_reachability(
+tests/vln/test_ab02_02_05_alignment_reachability.py:58:    assert reachability.ok is False
+tests/vln/test_ab02_02_05_alignment_reachability.py:59:    assert any("alignment_phase_unreachable" in r for r in reachability.reasons)
+tests/vln/test_ab02_02_05_alignment_reachability.py:60:    assert reachability.calibration["mode"] == "measured_terminal_arc"
+tests/vln/test_ab02_02_05_alignment_reachability.py:66:    reachability = evaluate_alignment_reachability(
+tests/vln/test_ab02_02_05_alignment_reachability.py:69:    assert reachability.ok is True
+tests/vln/test_ab02_02_05_alignment_reachability.py:70:    statuses = {item["status"] for item in reachability.tested}
+tests/vln/test_ab02_02_05_alignment_reachability.py:190:    reachability = evaluate_alignment_reachability(
+tests/vln/test_ab02_02_05_alignment_reachability.py:193:    assert reachability.ok is True
+tests/vln/test_ab02_02_05_alignment_reachability.py:194:    calibration = reachability.calibration
+tests/vln/test_ab02_02_05_alignment_reachability.py:210:    reachability = evaluate_alignment_reachability(
+tests/vln/test_ab02_02_05_alignment_reachability.py:213:    assert reachability.ok is False
+tests/vln/test_ab02_02_05_alignment_reachability.py:216:        for reason in reachability.reasons
+src/vln/carla/north_w6_required_region.py:731:                        signed_curvature_1pm=0.0,
+src/vln/carla/north_w6_required_region.py:754:                    signed_curvature_1pm=math.copysign(1.0 / radius, delta),
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:14:from vln.carla.alignment_reachability import (
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:16:    evaluate_alignment_reachability,
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:88:def test_line_and_arc_margins_match_the_reachability_contract() -> None:
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:102:        reachability = evaluate_alignment_reachability(
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:105:        assert reachability.region_margin_m == margin_m
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:122:        evaluate_alignment_reachability(
+tests/vln/test_ab02_02_06_joint_alignment_margin.py:233:    offline = evaluate_alignment_reachability(
+scripts/cap12030703303h_eastward_sweep.py:233:    curvature_step = 0.0
+scripts/cap12030703303h_eastward_sweep.py:236:        curvature_step = max(curvature_step, abs(steer - previous_steer))
+scripts/cap12030703303h_eastward_sweep.py:238:    curvature_step = max(curvature_step, abs(previous_steer))
+scripts/cap12030703303h_eastward_sweep.py:245:    within_curvature = all(
+scripts/cap12030703303h_eastward_sweep.py:246:        abs(primitive.signed_curvature_1pm) <= 1.0 / w6.min_legal_radius_m + 1e-9
+scripts/cap12030703303h_eastward_sweep.py:261:        "curvature_step_deg": round(curvature_step, 6),
+scripts/cap12030703303h_eastward_sweep.py:262:        "curvature_within_min_radius": within_curvature,
+scripts/cap12030703303h_eastward_sweep.py:282:        and within_curvature
+scripts/cap12030703303h_eastward_sweep.py:377:            "steering/curvature continuity at the joint",
+scripts/cap12030703303h_eastward_sweep.py:1258:            "curvature",
+scripts/cap12030703303h_eastward_sweep.py:1271:                "curvature_step_deg": record["forward_only"][
+scripts/cap12030703303h_eastward_sweep.py:1272:                    "curvature_step_deg"
+scripts/cap12030703303h_eastward_sweep.py:1423:            "steering/curvature continuity at joints",
+tests/vln/test_carla_parking_control.py:15:    path_curvature_at_s,
+tests/vln/test_carla_parking_control.py:95:def test_path_curvature_is_negative_on_the_right_turn() -> None:
+tests/vln/test_carla_parking_control.py:98:    curvature = path_curvature_at_s(path, cumulative, 3.0)
+tests/vln/test_carla_parking_control.py:99:    assert curvature < 0.0
+tests/vln/test_carla_parking_control.py:100:    assert curvature == pytest.approx(-1.0 / 3.5, abs=0.02)
+tests/vln/test_carla_parking_control.py:101:    assert abs(path_curvature_at_s(path, cumulative, cumulative[-1])) < 0.02
+tests/vln/test_carla_parking_control.py:185:    # Right turn: the curvature feed-forward is at the -0.9 steering limit.
+scripts/cap12030703303g_obstacle_aware_search.py:338:            "steering/curvature continuity at joints",
+tests/vln/test_cap16_01_04_entry_geometry.py:7:* the improved tangent search produces a C1 candidate with lower curvature
+tests/vln/test_cap16_01_04_entry_geometry.py:262:# 4. Curvature, radius and steering limits, and no larger curvature peak than
+tests/vln/test_cap16_01_04_entry_geometry.py:264:def test_curvature_radius_and_steering_envelope(production_route) -> None:
+tests/vln/test_cap16_01_04_entry_geometry.py:282:    assert improved["max_curvature_m1"] <= 1.0 / 3.0 + 1e-9
+tests/vln/test_cap16_01_04_entry_geometry.py:285:    assert improved["max_curvature_m1"] < baseline["max_curvature_m1"]
+tests/vln/test_cap16_01_04_entry_geometry.py:290:    assert baseline["local_curvature_required_steer_deg"] > 45.0
+tests/vln/test_cap16_01_04_entry_geometry.py:291:    assert improved["local_curvature_required_steer_deg"] <= 45.0
+tests/vln/test_cap16_01_04_entry_geometry.py:294:# 4b. The kinked run-05 baseline is now rejected on local curvature.
+tests/vln/test_cap16_01_04_entry_geometry.py:295:def test_run05_baseline_is_rejected_by_local_curvature(selected_profile) -> None:
+tests/vln/test_cap16_01_04_entry_geometry.py:305:        reason.startswith("local_curvature_required_steer_exceeds_limit")
+tests/vln/test_cap16_01_04_entry_geometry.py:381:    assert audit["max_curvature_m1"] is not None
+tests/vln/test_cap16_01_04_entry_geometry.py:382:    assert audit["curvature_variation_m1"] is not None
+tests/vln/test_approach_terminal_start_connector.py:197:def test_no_curvature_bounded_connector_is_refused_before_motion():
+tests/vln/test_approach_terminal_start_connector.py:202:    assert "no curvature-bounded" in excinfo.value.reason
+scripts/cap12030703303e_alternative_connector.py:250:            "curvature/steering continuity at line-arc and arc-arc joints",
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:5:conservative curvature peak and sampling-resolution guard (P3-2/P3-3), the
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:45:from vln.carla.entry_reachability import (
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:50:    curvature_summary,
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:51:    evaluate_entry_reachability,
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:218:            primitive.signed_curvature_1pm is not None
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:243:    tight_result = evaluate_entry_reachability(tight)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:244:    wide_result = evaluate_entry_reachability(wide)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:249:def test_multi_arc_curvature_does_not_exceed_its_declared_radius() -> None:
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:253:        result = evaluate_entry_reachability(_route(maneuver.points))
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:254:        assert result.max_curvature_m1 is not None
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:257:        assert result.max_curvature_m1 <= 1.0 / maneuver.radius_m + 2e-3
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:274:    assert metrics["max_curvature_step_1pm"] == pytest.approx(0.25, abs=1e-6)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:282:def test_vertex_curvature_upper_bound_is_the_reported_peak() -> None:
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:292:    summary = curvature_summary(points.points, points.cumulative)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:293:    assert summary["max_abs_curvature_m1"] == pytest.approx(
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:295:            summary["windowed_max_abs_curvature_m1"],
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:296:            summary["vertex_max_abs_curvature_m1"],
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:304:    summary = curvature_summary(points.points, points.cumulative)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:307:    result = evaluate_entry_reachability(points)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:309:    assert result.overall_reachability == STATUS_INFEASIBLE
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:318:    summary = curvature_summary(points.points, points.cumulative)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:325:    result = evaluate_entry_reachability(points)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:331:    # A synthetic actuator-only result is never execution ready.
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:332:    gap = evaluate_entry_reachability(
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:343:    assert gap.overall_reachability == STATUS_FEASIBLE_ACTUATOR
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:480:        reachability = candidate["reachability"]
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:481:        assert reachability["max_physical_steer_deg"] == pytest.approx(45.0)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:482:        assert reachability["max_commandable_steer_deg"] == pytest.approx(40.5)
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:483:        assert reachability["overall_reachability"] in {
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:505:    reachability = selected["reachability"]
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:506:    assert reachability["geometric_status"] == "FEASIBLE"
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:507:    assert reachability["physical_steering_status"] == "FEASIBLE"
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:508:    assert reachability["command_mapping_status"] == "FEASIBLE"
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:509:    assert reachability["required_command"] <= 0.9 + 1e-9
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:510:    assert reachability["closed_loop_status"] == "UNKNOWN"
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:511:    assert reachability["overall_reachability"] == STATUS_FEASIBLE_ACTUATOR
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:513:    assert reachability["min_curvature_radius_m"] >= 3.56
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:526:    reachability = audit["reachability"]
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:527:    assert reachability["closed_loop_status"] in {"UNKNOWN", "INFEASIBLE"}
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:532:        for reason in reachability["reasons"]
+tests/vln/test_cap16_02_03_01_scene_reachable_maneuvers.py:536:            for reason in candidate["reachability"]["reasons"]
+scripts/cap16_01_04_candidate_comparison.py:151:        "max_curvature_m1": audit.get("max_curvature_m1"),
+scripts/cap16_01_04_candidate_comparison.py:152:        "min_curvature_radius_m": audit.get("min_curvature_radius_m"),
+scripts/cap16_01_04_candidate_comparison.py:153:        "curvature_variation_m1": audit.get("curvature_variation_m1"),
+scripts/cap16_01_04_candidate_comparison.py:154:        "local_curvature_required_steer_deg": audit.get(
+scripts/cap16_01_04_candidate_comparison.py:155:            "local_curvature_required_steer_deg"
+tests/vln/test_cap16_01_03_01_entry_maneuvers.py:179:    # kink whose local curvature demand exceeds the 45 deg limit, so the
+src/vln/carla/approach_feasibility.py:7:The value is not an actuator steering-wheel angle. It is the geometric
+tests/vln/test_north_w6_eastward_sweep.py:324:        assert forward["curvature_within_min_radius"] is True
+scripts/ab02_02_06_preflight.py:7:margin, reachability and Entry audit, and that the evidence/session roots are
+scripts/ab02_02_06_preflight.py:27:from vln.carla.alignment_reachability import (  # noqa: E402
+scripts/ab02_02_06_preflight.py:29:    evaluate_alignment_reachability,
+scripts/ab02_02_06_preflight.py:213:    reachability = evaluate_alignment_reachability(
+scripts/ab02_02_06_preflight.py:217:        "alignment_reachability_ok",
+scripts/ab02_02_06_preflight.py:218:        reachability.ok,
+scripts/ab02_02_06_preflight.py:220:            "terminal_kind": reachability.terminal_kind,
+scripts/ab02_02_06_preflight.py:221:            "region_margin_m": reachability.region_margin_m,
+scripts/ab02_02_06_preflight.py:222:            "reasons": list(reachability.reasons),
+scripts/ab02_02_06_preflight.py:223:            "statuses": sorted({item["status"] for item in reachability.tested}),
+scripts/ab02_02_06_preflight.py:228:        reachability.region_margin_m == margin_m,
+scripts/ab02_02_06_preflight.py:230:            "offline_margin_m": reachability.region_margin_m,
+scripts/ab02_02_06_preflight.py:293:    candidate_reach = candidate.get("alignment_reachability") or {}
+scripts/ab02_02_06_preflight.py:295:        "candidate_reachability_matches_the_live_margin",
+scripts/carla_cap08c02_live_parking.py:67:from vln.carla.alignment_reachability import (  # noqa: E402
+scripts/carla_cap08c02_live_parking.py:1759:        "source": "vln.carla.alignment_reachability",
+tests/vln/test_cap16_02_02_02_entry_reachability.py:1:"""CAP-16-02-02-02: layered Entry actuator reachability tests.
+tests/vln/test_cap16_02_02_02_entry_reachability.py:18:from vln.carla.entry_reachability import (
+tests/vln/test_cap16_02_02_02_entry_reachability.py:26:    curvature_summary,
+tests/vln/test_cap16_02_02_02_entry_reachability.py:27:    evaluate_entry_reachability,
+tests/vln/test_cap16_02_02_02_entry_reachability.py:78:    result = evaluate_entry_reachability(_line())
+tests/vln/test_cap16_02_02_02_entry_reachability.py:85:    assert result.overall_reachability == STATUS_FEASIBLE_CLOSED_LOOP
+tests/vln/test_cap16_02_02_02_entry_reachability.py:91:    result = evaluate_entry_reachability(_circle(radius))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:93:    assert result.max_curvature_m1 == pytest.approx(1.0 / radius, abs=2e-3)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:95:    assert result.min_curvature_radius_m == pytest.approx(radius, abs=0.02)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:99:    wide = evaluate_entry_reachability(_circle(6.0))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:100:    mid = evaluate_entry_reachability(_circle(3.56))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:101:    tight = evaluate_entry_reachability(_circle(3.0))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:106:def test_local_curvature_peak_is_not_the_declared_radius() -> None:
+tests/vln/test_cap16_02_02_02_entry_reachability.py:107:    # A sharp polyline kink has a larger windowed curvature than the smooth
+tests/vln/test_cap16_02_02_02_entry_reachability.py:113:    result = curvature_summary(_route(points).points, _route(points).cumulative)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:114:    assert result["max_abs_curvature_m1"] > 1.0 / 3.56 - 1e-3
+tests/vln/test_cap16_02_02_02_entry_reachability.py:119:    result = evaluate_entry_reachability(route)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:122:    assert result.overall_reachability == STATUS_INFEASIBLE
+tests/vln/test_cap16_02_02_02_entry_reachability.py:125:def test_left_and_right_curvature_have_equal_demand() -> None:
+tests/vln/test_cap16_02_02_02_entry_reachability.py:128:    left_result = evaluate_entry_reachability(left)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:129:    right_result = evaluate_entry_reachability(right)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:141:    # A 3.0 m radius is exactly the 45 deg limit; discretised curvature can
+tests/vln/test_cap16_02_02_02_entry_reachability.py:143:    inside = evaluate_entry_reachability(_circle(3.1))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:146:    over = evaluate_entry_reachability(_circle(2.5))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:149:    assert over.overall_reachability == STATUS_INFEASIBLE
+tests/vln/test_cap16_02_02_02_entry_reachability.py:153:    short = evaluate_entry_reachability(
+tests/vln/test_cap16_02_02_02_entry_reachability.py:156:    long = evaluate_entry_reachability(
+tests/vln/test_cap16_02_02_02_entry_reachability.py:177:    result = evaluate_entry_reachability(_circle(3.56))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:187:    feasible = evaluate_entry_reachability(_circle(3.56))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:189:    saturated = evaluate_entry_reachability(_circle(3.30))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:192:    assert saturated.overall_reachability == STATUS_INFEASIBLE
+tests/vln/test_cap16_02_02_02_entry_reachability.py:200:    tight = evaluate_entry_reachability(
+tests/vln/test_cap16_02_02_02_entry_reachability.py:228:    result = evaluate_entry_reachability(_line(), closed_loop_evidence=missing)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:230:    assert result.overall_reachability == STATUS_FEASIBLE_ACTUATOR
+tests/vln/test_cap16_02_02_02_entry_reachability.py:237:        provenance=("tests/vln/test_cap16_02_02_02_entry_reachability.py",),
+tests/vln/test_cap16_02_02_02_entry_reachability.py:251:    result = evaluate_entry_reachability(_line(), closed_loop_evidence=synthetic)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:259:    supported = evaluate_entry_reachability(_circle(6.0))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:261:    gap = evaluate_entry_reachability(_circle(4.1))  # ~36.2 deg
+tests/vln/test_cap16_02_02_02_entry_reachability.py:263:    assert gap.overall_reachability == STATUS_FEASIBLE_ACTUATOR
+tests/vln/test_cap16_02_02_02_entry_reachability.py:265:    above = evaluate_entry_reachability(_circle(3.6))  # ~39.8 deg
+tests/vln/test_cap16_02_02_02_entry_reachability.py:268:    assert above.overall_reachability == STATUS_INFEASIBLE
+tests/vln/test_cap16_02_02_02_entry_reachability.py:311:        delta_eff = math.atan(wheelbase * (turn / dt) / speed)
+tests/vln/test_cap16_02_02_02_entry_reachability.py:312:        ratios.append(abs(delta_eff) / (max_steer * abs(steer)))
+tests/vln/test_cap16_02_02_02_entry_reachability.py:371:def test_every_candidate_carries_reachability(selected_profile) -> None:
+tests/vln/test_cap16_02_02_02_entry_reachability.py:376:        reachability = candidate.get("reachability")
+tests/vln/test_cap16_02_02_02_entry_reachability.py:377:        assert reachability is not None, candidate["candidate_id"]
+tests/vln/test_cap16_02_02_02_entry_reachability.py:378:        assert reachability["overall_reachability"] in {
+tests/vln/test_cap16_02_02_02_entry_reachability.py:406:    reachability = audit["reachability"]
+tests/vln/test_cap16_02_02_02_entry_reachability.py:407:    assert reachability["geometric_status"] == "FEASIBLE"
+tests/vln/test_cap16_02_02_02_entry_reachability.py:408:    assert reachability["physical_steering_status"] == "FEASIBLE"
+tests/vln/test_cap16_02_02_02_entry_reachability.py:409:    assert reachability["command_mapping_status"] == "FEASIBLE"
+tests/vln/test_cap16_02_02_02_entry_reachability.py:410:    assert reachability["required_command"] <= 0.9 + 1e-9
+tests/vln/test_cap16_02_02_02_entry_reachability.py:411:    assert reachability["closed_loop_status"] == STATUS_UNKNOWN
+tests/vln/test_cap16_02_02_02_entry_reachability.py:412:    assert reachability["overall_reachability"] == STATUS_FEASIBLE_ACTUATOR
+tests/vln/test_cap16_02_02_02_entry_reachability.py:413:    assert reachability["execution_ready"] is False
+tests/vln/test_cap16_02_02_02_entry_reachability.py:416:        for reason in reachability["reasons"]
+tests/vln/test_cap16_02_02_02_entry_reachability.py:427:        reachability = candidate["reachability"]
+tests/vln/test_cap16_02_02_02_entry_reachability.py:428:        if reachability["overall_reachability"] in {"UNKNOWN", "FEASIBLE_ACTUATOR"}:
+tests/vln/test_cap16_02_02_02_entry_reachability.py:429:            assert reachability["execution_ready"] is False
+tests/vln/test_north_w6_connector_search.py:154:    assert primitive.signed_curvature_1pm == 0.0
+scripts/ab02_02_05_joint_planning.py:6:must now be rejected by the Alignment reachability gate) and from the
+tests/vln/test_cap15_07_03_01_bidirectional_entry.py:348:def test_reverse_curvature_and_steering_stay_inside_production_limits():
+tests/vln/test_cap15_07_03_01_bidirectional_entry.py:353:                assert abs(primitive.signed_curvature_1pm) <= 1.0 / RMIN + 1e-9
+tests/vln/test_cap15_03_01_requirement_extraction.py:326:        "alignment_reachability_ok": True,
+src/vln/carla/parking_control.py:31:from .parking_geometry import path_curvature_at_s
+src/vln/carla/parking_control.py:67:# existing Pure Pursuit law already commands the exact arc curvature, so the
+src/vln/carla/parking_control.py:75:# path curvature plus signed lateral and heading corrections; these gains are
+src/vln/carla/parking_control.py:301:    """Shared Pure Pursuit law with parking lookahead, cap and curvature feedforward.
+src/vln/carla/parking_control.py:338:    curvature = path_curvature_at_s(points, cumulative, s)
+src/vln/carla/parking_control.py:339:    feedforward = math.atan(WHEELBASE * curvature) / MAX_STEER_EFF
+src/vln/carla/parking_control.py:393:    DEMO-02 runs. This law commands the path curvature directly and adds a
+src/vln/carla/parking_control.py:422:    curvature = path_curvature_at_s(points, cumulative, s)
+src/vln/carla/parking_control.py:423:    curvature_steer = math.atan(WHEELBASE * curvature) / MAX_STEER_EFF
+src/vln/carla/parking_control.py:427:        curvature_steer - cross_gain * signed_lateral_m + heading_gain * heading_error,
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:288:    assert response["speed_horizontal_mps"] == pytest.approx(5.0)
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py:836:        assert response["speed_horizontal_mps"] == pytest.approx(record["speed"])
+tests/vln/test_north_strip_w6_reassessment.py:241:    assert result["answers"]["curvature_feasible_legacy_connector_found"] is False
+tests/vln/test_north_strip_w6_reassessment.py:242:    assert result["answers"]["curvature_feasible_smooth_connector_found"] is False
+scripts/carla_cap07b04_entry.py:1679:            reachability = route_audit.get("reachability") or {}
+scripts/carla_cap07b04_entry.py:1684:                reason="entry route actuator reachability not ready: "
+scripts/carla_cap07b04_entry.py:1685:                + str(reachability.get("overall_reachability"))
+scripts/cap16_02_03_01_scene_reachable_entry.py:32:from vln.carla.entry_reachability import (  # noqa: E402
+scripts/cap16_02_03_01_scene_reachable_entry.py:61:def _binding_layer(reachability: dict) -> str:
+scripts/cap16_02_03_01_scene_reachable_entry.py:62:    if not reachability:
+scripts/cap16_02_03_01_scene_reachable_entry.py:64:    if reachability.get("geometric_status") != "FEASIBLE":
+scripts/cap16_02_03_01_scene_reachable_entry.py:66:    if reachability.get("physical_steering_status") != "FEASIBLE":
+scripts/cap16_02_03_01_scene_reachable_entry.py:68:    if reachability.get("command_mapping_status") != "FEASIBLE":
+scripts/cap16_02_03_01_scene_reachable_entry.py:70:    closed_loop = reachability.get("closed_loop_status")
+scripts/cap16_02_03_01_scene_reachable_entry.py:82:        (item.get("reachability") or {}).get("overall_reachability")
+scripts/cap16_02_03_01_scene_reachable_entry.py:86:        _binding_layer(item.get("reachability") or {}) for item in candidates
+scripts/cap16_02_03_01_scene_reachable_entry.py:91:        if (item.get("reachability") or {}).get("execution_ready") is True
+scripts/cap16_02_03_01_scene_reachable_entry.py:100:            if (item.get("reachability") or {}).get("required_steer_deg")
+scripts/cap16_02_03_01_scene_reachable_entry.py:103:        key=lambda item: item["reachability"]["required_steer_deg"],
+scripts/cap16_02_03_01_scene_reachable_entry.py:108:        reach = best_steer["reachability"]
+scripts/cap16_02_03_01_scene_reachable_entry.py:115:            "min_curvature_radius_m": reach["min_curvature_radius_m"],
+scripts/cap16_02_03_01_scene_reachable_entry.py:116:            "overall_reachability": reach["overall_reachability"],
+scripts/cap16_02_03_01_scene_reachable_entry.py:123:        float(item["reachability"]["min_curvature_radius_m"])
+scripts/cap16_02_03_01_scene_reachable_entry.py:125:        if (item.get("reachability") or {}).get("geometric_status") == "FEASIBLE"
+scripts/cap16_02_03_01_scene_reachable_entry.py:126:        and (item.get("reachability") or {}).get("physical_steering_status")
+scripts/cap16_02_03_01_scene_reachable_entry.py:128:        and (item.get("reachability") or {}).get("command_mapping_status")
+scripts/cap16_02_03_01_scene_reachable_entry.py:130:        and (item.get("reachability") or {}).get("min_curvature_radius_m")
+scripts/cap16_02_03_01_scene_reachable_entry.py:137:        "overall_reachability_counts": {
+scripts/cap16_02_03_01_scene_reachable_entry.py:258:        "selected_reachability": audit.get("reachability"),
+scripts/cap16_02_03_01_scene_reachable_entry.py:298:        f"- enhanced overall reachability: "
+scripts/cap16_02_03_01_scene_reachable_entry.py:299:        f"`{result['enhanced']['overall_reachability_counts']}`",
+scripts/cap16_02_03_01_scene_reachable_entry.py:334:                    "overall_reachability_counts"
+src/vln/carla/approach_endpoint_execution.py:14:  curvature-bounded connector from that pose, so the initial cross-track and
+src/vln/carla/approach_endpoint_execution.py:258:    i.e. a collinear/straight path. That is zero curvature, not a zero radius.
+src/vln/carla/approach_endpoint_execution.py:496:        "no curvature-bounded start connector reaches the terminal straight",
+src/vln/carla/approach_endpoint_execution.py:710:    route, the suffix starts from that measured pose with a curvature-bounded
+src/vln/carla/scene_approach_planning.py:1070:    curvature_step = 0.0
+src/vln/carla/scene_approach_planning.py:1073:        curvature_step = max(curvature_step, abs(steer - previous_steer))
+src/vln/carla/scene_approach_planning.py:1075:    curvature_step = max(curvature_step, abs(previous_steer))
+src/vln/carla/scene_approach_planning.py:1083:        abs(primitive.signed_curvature_1pm) <= 1.0 / scene.min_radius_m + 1e-9
+src/vln/carla/scene_approach_planning.py:1105:        "curvature_step_deg": round(curvature_step, 6),
+src/vln/carla/scene_approach_planning.py:1106:        "curvature_within_min_radius": within_radius,
+scripts/carla_vln_navigate.py:10:      -> vln.carla.arbitrate_route (relative bearing + graph reachability)
+scripts/carla_vln_navigate.py:2647:    curvature-audited connector instead of leaving the error to the final
+scripts/carla_vln_navigate.py:3556:            # The validated parking tracker provides curvature feedforward;
+src/vln/carla/north_w6_connector_search.py:4:straight lines and constant-curvature arcs from the measured w6 start to the
+src/vln/carla/north_w6_connector_search.py:17:it does not claim that curvature steps at line/arc joints are executable by the
+src/vln/carla/north_w6_connector_search.py:155:    signed_curvature_1pm: float
+src/vln/carla/north_w6_connector_search.py:163:        _finite(self.signed_curvature_1pm, "signed_curvature_1pm")
+src/vln/carla/north_w6_connector_search.py:168:            if abs(self.signed_curvature_1pm) > _EPS:
+src/vln/carla/north_w6_connector_search.py:169:                raise ValueError("a line must have zero curvature")
+src/vln/carla/north_w6_connector_search.py:177:            if abs(self.signed_curvature_1pm) <= _EPS:
+src/vln/carla/north_w6_connector_search.py:178:                raise ValueError("an arc needs non-zero curvature")
+src/vln/carla/north_w6_connector_search.py:184:            math.atan(wheelbase_m * abs(self.signed_curvature_1pm))
+src/vln/carla/north_w6_connector_search.py:200:            "signed_curvature_1pm": round(self.signed_curvature_1pm, 9),
+src/vln/carla/north_w6_connector_search.py:221:        signed_curvature_1pm=0.0,
+src/vln/carla/north_w6_connector_search.py:252:        signed_curvature_1pm=(1.0 / radius) * (1.0 if delta > 0.0 else -1.0),
+src/vln/carla/north_w6_connector_search.py:1035:    curvature_step_deg: float
+src/vln/carla/north_w6_connector_search.py:1102:            "curvature_step_deg": round(self.curvature_step_deg, 6),
+src/vln/carla/north_w6_connector_search.py:1110:                "max_joint_steer_step_deg": round(self.curvature_step_deg, 6),
+src/vln/carla/north_w6_connector_search.py:1113:                    if self.curvature_step_deg <= 1e-6
+src/vln/carla/north_w6_connector_search.py:1117:                    "geometric curvature steps at line/arc joints are not a "
+src/vln/carla/north_w6_connector_search.py:1244:    curvature_step = 0.0
+src/vln/carla/north_w6_connector_search.py:1248:        curvature_step = max(
+src/vln/carla/north_w6_connector_search.py:1249:            curvature_step, abs(current_steer - previous_steer)
+src/vln/carla/north_w6_connector_search.py:1252:    curvature_step = max(curvature_step, abs(previous_steer))
+src/vln/carla/north_w6_connector_search.py:1413:    if curvature_step > 1e-6:
+src/vln/carla/north_w6_connector_search.py:1415:            "curvature step at a line/arc joint; geometry continuity does not "
+src/vln/carla/north_w6_connector_search.py:1454:        curvature_step_deg=curvature_step,
+src/vln/carla/north_strip_w6_reassessment.py:1274:            "curvature_feasible_legacy_connector_found": not legacy_all_infeasible,
+src/vln/carla/north_strip_w6_reassessment.py:1275:            "curvature_feasible_smooth_connector_found": feasible_found,
+src/vln/carla/parking_geometry.py:22:    "path_curvature_at_s",
+src/vln/carla/parking_geometry.py:233:def path_curvature_at_s(
+src/vln/carla/parking_geometry.py:240:    """Signed curvature at an arc-length position (right turn is negative)."""
+src/vln/carla/parking_geometry.py:258:        # window so the first control steps see the real curvature.
+src/vln/carla/entry_maneuver_extension.py:48::func:`vln.carla.entry_reachability.evaluate_entry_reachability`; nothing here
+src/vln/carla/entry_maneuver_extension.py:114:#: production curvature sweep cannot miss a joint; straights need only enough
+src/vln/carla/entry_maneuver_extension.py:380:    max_curvature_step = 0.0
+src/vln/carla/entry_maneuver_extension.py:392:            current.signed_curvature_1pm - previous.signed_curvature_1pm
+src/vln/carla/entry_maneuver_extension.py:396:        max_curvature_step = max(max_curvature_step, step)
+src/vln/carla/entry_maneuver_extension.py:402:                "curvature_step_1pm": round(step, 6),
+src/vln/carla/entry_maneuver_extension.py:415:        "max_curvature_step_1pm": round(max_curvature_step, 6),
+src/vln/carla/entry_maneuver_extension.py:529:    production route audit and layered reachability.
+src/vln/carla/entry_maneuver_extension.py:747:    #    connected route is what gets audited (approach reachability included).
+src/vln/carla/north_w6_eastward_sweep.py:168:    # A left arc has positive signed curvature, so its centre is on the left of
+src/vln/carla/steering_telemetry.py:32:  measured actuator-latency window;
+src/vln/carla/steering_telemetry.py:117:    "delta_eff_formula": (
+src/vln/carla/steering_telemetry.py:118:        "delta_eff = wrap_rad(post_yaw_rad - pre_yaw_rad); "
+src/vln/carla/steering_telemetry.py:119:        "ratio = abs(delta_eff) / (MAX_STEER_EFF * abs(steer_command))"
+src/vln/carla/steering_telemetry.py:227:        "speed_horizontal_mps": None,
+src/vln/carla/steering_telemetry.py:295:    speed_3d, speed_horizontal = _speed_payload(payload["velocity_world_mps"])
+src/vln/carla/steering_telemetry.py:297:    payload["speed_horizontal_mps"] = speed_horizontal
+src/vln/carla/steering_telemetry.py:384:            "This is the submission interval, not a measured actuator latency."
+src/vln/carla/steering_telemetry.py:398:    steering angle and cannot prove the actuator reached the requested angle.
+src/vln/carla/entry_scene.py:357:        # Carry the actuator/closed-loop verdict with the selected route so a
+src/vln/carla/entry_scene.py:360:        audit["reachability"] = selection.selected_reachability
+src/vln/carla/entry_scene.py:363:                (selection.selected_reachability or {}).get("reasons") or ()
+src/vln/carla/entry_scene.py:373:    audit["reachability"] = selection.selected_reachability
+src/vln/carla/__init__.py:76:    path_curvature_at_s,
+src/vln/carla/__init__.py:321:    "path_curvature_at_s",
+src/vln/carla/entry_clearance.py:1270:                "note": "fewer than three distinct positions; no curvature",
+src/vln/carla/entry_reachability.py:1:"""CAP-16-02-02-02: layered Entry actuator reachability.
+src/vln/carla/entry_reachability.py:11:1. geometric   -- curvature/radius/continuity/sampling of the actual polyline;
+src/vln/carla/entry_reachability.py:12:2. physical    -- the wheel angle the curvature needs vs the production model
+src/vln/carla/entry_reachability.py:17:                  the demanded curvature, or UNKNOWN when it does not.
+src/vln/carla/entry_reachability.py:20:bicycle with :data:`WHEELBASE` and ``command = atan(wheelbase * curvature) /
+src/vln/carla/entry_reachability.py:34:from vln.carla.parking_geometry import path_curvature_at_s, turn_metrics
+src/vln/carla/entry_reachability.py:56:    "evaluate_entry_reachability",
+src/vln/carla/entry_reachability.py:57:    "curvature_summary",
+src/vln/carla/entry_reachability.py:67:# Overall reachability tiers. A higher tier means "more of the execution path
+src/vln/carla/entry_reachability.py:96:        "command = atan(wheelbase * curvature) / max_steer_deg, "
+src/vln/carla/entry_reachability.py:124:    def required_steer_deg(self, curvature_m1: float) -> float:
+src/vln/carla/entry_reachability.py:125:        return math.degrees(math.atan(self.wheelbase_m * abs(curvature_m1)))
+src/vln/carla/entry_reachability.py:181:#: ``delta_eff = atan(wheelbase * yaw_rate / speed)`` and
+src/vln/carla/entry_reachability.py:182:#: ``ratio = |delta_eff| / (MAX_STEER_EFF * |steer|)``. The wheel-angle sensor
+src/vln/carla/entry_reachability.py:211:        "delta_eff inferred from yaw-rate/wheelbase/speed; high-command "
+src/vln/carla/entry_reachability.py:229:    overall_reachability: str
+src/vln/carla/entry_reachability.py:236:    max_curvature_m1: Optional[float]
+src/vln/carla/entry_reachability.py:237:    min_curvature_radius_m: Optional[float]
+src/vln/carla/entry_reachability.py:239:    curvature_variation_m1: Optional[float]
+src/vln/carla/entry_reachability.py:247:    windowed_max_curvature_m1: Optional[float] = None
+src/vln/carla/entry_reachability.py:248:    vertex_max_curvature_m1: Optional[float] = None
+src/vln/carla/entry_reachability.py:252:        return self.overall_reachability == STATUS_FEASIBLE_CLOSED_LOOP
+src/vln/carla/entry_reachability.py:259:            "schema": "vln.carla.entry_reachability.v1",
+src/vln/carla/entry_reachability.py:264:            "overall_reachability": self.overall_reachability,
+src/vln/carla/entry_reachability.py:274:            "max_curvature_m1": _round(self.max_curvature_m1, 6),
+src/vln/carla/entry_reachability.py:275:            "min_curvature_radius_m": _round(
+src/vln/carla/entry_reachability.py:276:                self.min_curvature_radius_m, 4
+src/vln/carla/entry_reachability.py:281:            "curvature_variation_m1": _round(self.curvature_variation_m1, 6),
+src/vln/carla/entry_reachability.py:286:            "windowed_max_curvature_m1": _round(
+src/vln/carla/entry_reachability.py:287:                self.windowed_max_curvature_m1, 6
+src/vln/carla/entry_reachability.py:289:            "vertex_max_curvature_m1": _round(
+src/vln/carla/entry_reachability.py:290:                self.vertex_max_curvature_m1, 6
+src/vln/carla/entry_reachability.py:310:def curvature_summary(
+src/vln/carla/entry_reachability.py:318:    """Actual-trajectory curvature/continuity summary (no declared radius).
+src/vln/carla/entry_reachability.py:320:    The reported peak is the **larger** of the windowed curvature
+src/vln/carla/entry_reachability.py:321:    (:func:`vln.carla.parking_geometry.path_curvature_at_s`, which smooths over
+src/vln/carla/entry_reachability.py:324:    layered reachability consumes.  A long chord spanning a real turn
+src/vln/carla/entry_reachability.py:327:    coarse polyline cannot hide a curvature feature.
+src/vln/carla/entry_reachability.py:368:        float(path_curvature_at_s(points, cumulative, s))
+src/vln/carla/entry_reachability.py:385:    # Sampling resolution: a long chord across a real turn can hide curvature.
+src/vln/carla/entry_reachability.py:412:        "windowed_max_abs_curvature_m1": round(windowed_max, 6),
+src/vln/carla/entry_reachability.py:413:        "vertex_max_abs_curvature_m1": round(vertex_max, 6),
+src/vln/carla/entry_reachability.py:414:        "max_abs_curvature_m1": round(max_abs, 6),
+src/vln/carla/entry_reachability.py:415:        "signed_curvature_at_max": round(values[worst_index], 6),
+src/vln/carla/entry_reachability.py:416:        "min_curvature_radius_m": (
+src/vln/carla/entry_reachability.py:419:        "curvature_variation_m1": round(variation, 6),
+src/vln/carla/entry_reachability.py:468:def evaluate_entry_reachability(
+src/vln/carla/entry_reachability.py:473:    curvature_step_m: float = 0.10,
+src/vln/carla/entry_reachability.py:488:            overall_reachability=STATUS_BLOCKED,
+src/vln/carla/entry_reachability.py:495:            max_curvature_m1=None,
+src/vln/carla/entry_reachability.py:496:            min_curvature_radius_m=None,
+src/vln/carla/entry_reachability.py:498:            curvature_variation_m1=None,
+src/vln/carla/entry_reachability.py:513:    summary = curvature_summary(
+src/vln/carla/entry_reachability.py:514:        points, cumulative, step_m=float(curvature_step_m)
+src/vln/carla/entry_reachability.py:524:            overall_reachability=STATUS_INFEASIBLE,
+src/vln/carla/entry_reachability.py:531:            max_curvature_m1=None,
+src/vln/carla/entry_reachability.py:532:            min_curvature_radius_m=None,
+src/vln/carla/entry_reachability.py:534:            curvature_variation_m1=None,
+src/vln/carla/entry_reachability.py:543:    max_curvature = float(summary["max_abs_curvature_m1"])
+src/vln/carla/entry_reachability.py:544:    required_steer = model.required_steer_deg(max_curvature)
+src/vln/carla/entry_reachability.py:611:        overall_reachability=overall,
+src/vln/carla/entry_reachability.py:618:        max_curvature_m1=round(max_curvature, 6),
+src/vln/carla/entry_reachability.py:619:        min_curvature_radius_m=summary.get("min_curvature_radius_m"),
+src/vln/carla/entry_reachability.py:623:        curvature_variation_m1=summary.get("curvature_variation_m1"),
+src/vln/carla/entry_reachability.py:631:        windowed_max_curvature_m1=summary.get(
+src/vln/carla/entry_reachability.py:632:            "windowed_max_abs_curvature_m1"
+src/vln/carla/entry_reachability.py:634:        vertex_max_curvature_m1=summary.get("vertex_max_abs_curvature_m1"),
+src/vln/carla/joint_parking.py:26:from vln.carla.alignment_reachability import (
+src/vln/carla/joint_parking.py:28:    evaluate_alignment_reachability,
+src/vln/carla/joint_parking.py:481:    alignment_reachability: Mapping[str, Any] = field(default_factory=dict)
+src/vln/carla/joint_parking.py:506:            "alignment_reachability": dict(self.alignment_reachability),
+src/vln/carla/joint_parking.py:550:    reachability: AlignmentReachability,
+src/vln/carla/joint_parking.py:589:        "alignment_reachability_ok": bool(reachability.ok),
+src/vln/carla/joint_parking.py:597:            and reachability.ok
+src/vln/carla/joint_parking.py:617:        reachability = evaluate_alignment_reachability(
+src/vln/carla/joint_parking.py:625:        reachability = AlignmentReachability(
+src/vln/carla/joint_parking.py:641:    feasible = classification == APPROACH_FEASIBLE and reachability.ok
+src/vln/carla/joint_parking.py:647:    elif not reachability.ok:
+src/vln/carla/joint_parking.py:650:            for reason in reachability.reasons
+src/vln/carla/joint_parking.py:738:        alignment_reachability=reachability.to_metadata(),
+src/vln/carla/joint_parking.py:739:        stage_evidence=_stage_evidence(evaluation, reachability),
+src/vln/carla/joint_parking.py:744:    """Search order only; per-candidate reachability is the gate."""
+src/vln/carla/joint_parking.py:746:    reachability = evaluate_alignment_reachability(
+src/vln/carla/joint_parking.py:752:        0 if reachability.ok else 1,
+src/vln/carla/entry_control.py:4:combines the 3.56 m arc curvature feed-forward, signed lateral correction and
+src/vln/carla/planner_adapter.py:342:        alignment_reachability=dict(value.get("alignment_reachability", {})),
+src/vln/carla/connector_topology_planning.py:399:        abs(primitive.signed_curvature_1pm) > 1.0 / min_radius + 1e-9
+src/vln/carla/entry_maneuvers.py:41:from vln.carla.entry_reachability import (
+src/vln/carla/entry_maneuvers.py:48:    evaluate_entry_reachability,
+src/vln/carla/entry_maneuvers.py:53:    path_curvature_at_s,
+src/vln/carla/entry_maneuvers.py:352:            "max_curvature_m1": self.audit.get("max_curvature_m1"),
+src/vln/carla/entry_maneuvers.py:353:            "min_curvature_radius_m": self.audit.get(
+src/vln/carla/entry_maneuvers.py:354:                "min_curvature_radius_m"
+src/vln/carla/entry_maneuvers.py:356:            "curvature_variation_m1": self.audit.get(
+src/vln/carla/entry_maneuvers.py:357:                "curvature_variation_m1"
+src/vln/carla/entry_maneuvers.py:359:            "local_curvature_required_steer_deg": self.audit.get(
+src/vln/carla/entry_maneuvers.py:360:                "local_curvature_required_steer_deg"
+src/vln/carla/entry_maneuvers.py:373:            "reachability": self.audit.get("reachability"),
+src/vln/carla/entry_maneuvers.py:401:    #: A planning-selected route may still be actuator/closed-loop unproven.
+src/vln/carla/entry_maneuvers.py:403:    selected_reachability: Optional[dict] = None
+src/vln/carla/entry_maneuvers.py:450:    def reachability_counts(self) -> dict:
+src/vln/carla/entry_maneuvers.py:453:            reachability = item.audit.get("reachability") or {}
+src/vln/carla/entry_maneuvers.py:455:                reachability.get("overall_reachability") or "MISSING"
+src/vln/carla/entry_maneuvers.py:463:            reachability = item.audit.get("reachability") or {}
+src/vln/carla/entry_maneuvers.py:465:            if reachability.get("execution_ready") is True and (
+src/vln/carla/entry_maneuvers.py:466:                reachability.get("overall_reachability")
+src/vln/carla/entry_maneuvers.py:481:            "reachability_counts": self.reachability_counts(),
+src/vln/carla/entry_maneuvers.py:492:            "selected_reachability": self.selected_reachability,
+src/vln/carla/entry_maneuvers.py:576:    # Layered actuator reachability is independent of the geometry audit: a
+src/vln/carla/entry_maneuvers.py:579:    audit["reachability"] = evaluate_entry_reachability(route).to_metadata()
+src/vln/carla/entry_maneuvers.py:611:        audit.get("local_curvature_required_steer_deg") is not None
+src/vln/carla/entry_maneuvers.py:612:        and float(audit["local_curvature_required_steer_deg"])
+src/vln/carla/entry_maneuvers.py:617:            "local_curvature_required_steer_exceeds_limit:"
+src/vln/carla/entry_maneuvers.py:618:            f"{audit['local_curvature_required_steer_deg']}"
+src/vln/carla/entry_maneuvers.py:840:    audit and layered reachability.  Nothing here widens a limit.
+src/vln/carla/entry_maneuvers.py:1305:        path_curvature_at_s(
+src/vln/carla/entry_maneuvers.py:1310:    max_curvature = max((abs(v) for v in values), default=0.0)
+src/vln/carla/entry_maneuvers.py:1319:        float(max_curvature),
+src/vln/carla/entry_maneuvers.py:1593:    variation = candidate.audit.get("curvature_variation_m1")
+src/vln/carla/entry_maneuvers.py:1613:def _reachability_tier(candidate: EntryCandidate) -> int:
+src/vln/carla/entry_maneuvers.py:1614:    """Ordering tier: proven-executable < actuator-only < unproven < blocked."""
+src/vln/carla/entry_maneuvers.py:1616:    reachability = candidate.audit.get("reachability") or {}
+src/vln/carla/entry_maneuvers.py:1617:    return _REACHABILITY_TIER.get(reachability.get("overall_reachability"), 2)
+src/vln/carla/entry_maneuvers.py:1634:    curvature = candidate.audit.get("max_curvature_m1")
+src/vln/carla/entry_maneuvers.py:1635:    variation = candidate.audit.get("curvature_variation_m1")
+src/vln/carla/entry_maneuvers.py:1638:        _reachability_tier(candidate),
+src/vln/carla/entry_maneuvers.py:1642:        1e9 if curvature is None else float(curvature),
+src/vln/carla/entry_maneuvers.py:1670:        "local_curvature_required_steer_deg"
+src/vln/carla/entry_maneuvers.py:1676:            "local_curvature_required_steer_exceeds_limit:"
+src/vln/carla/entry_maneuvers.py:1810:        selected_reachability = selected_meta.audit.get("reachability")
+src/vln/carla/entry_maneuvers.py:1812:            isinstance(selected_reachability, dict)
+src/vln/carla/entry_maneuvers.py:1813:            and selected_reachability.get("overall_reachability")
+src/vln/carla/entry_maneuvers.py:1821:            selected_reachability=selected_reachability,
+src/vln/carla/entry_maneuvers.py:1986:        selected_reachability=selection.selected_reachability,
+src/vln/carla/route_arbitration.py:710:    reachability with the caller's exclusions). ``BEHIND`` edges are excluded:
+src/vln/carla/entry_route.py:24:    path_curvature_at_s,
+src/vln/carla/entry_route.py:44:#: still exposing a connector/arc curvature step.
+src/vln/carla/entry_route.py:239:    curvature_values = [
+src/vln/carla/entry_route.py:240:        path_curvature_at_s(
+src/vln/carla/entry_route.py:249:    if curvature_values and curvature_values[-1] != path_curvature_at_s(
+src/vln/carla/entry_route.py:252:        curvature_values.append(
+src/vln/carla/entry_route.py:253:            path_curvature_at_s(
+src/vln/carla/entry_route.py:257:    max_curvature = (
+src/vln/carla/entry_route.py:258:        max(abs(value) for value in curvature_values)
+src/vln/carla/entry_route.py:259:        if curvature_values
+src/vln/carla/entry_route.py:263:    local_curvature_steer = math.degrees(
+src/vln/carla/entry_route.py:264:        math.atan(wheelbase * float(max_curvature))
+src/vln/carla/entry_route.py:266:    curvature_variation = max(
+src/vln/carla/entry_route.py:268:            abs(curvature_values[index] - curvature_values[index - 1])
+src/vln/carla/entry_route.py:269:            for index in range(1, len(curvature_values))
+src/vln/carla/entry_route.py:282:        "max_curvature_m1": round(float(max_curvature), 6),
+src/vln/carla/entry_route.py:283:        "local_curvature_required_steer_deg": round(
+src/vln/carla/entry_route.py:284:            float(local_curvature_steer), 4
+src/vln/carla/entry_route.py:286:        "min_curvature_radius_m": (
+src/vln/carla/entry_route.py:288:            if max_curvature <= 1e-9
+src/vln/carla/entry_route.py:289:            else round(1.0 / float(max_curvature), 4)
+src/vln/carla/entry_route.py:291:        "curvature_variation_m1": round(float(curvature_variation), 6),
+src/vln/carla/entry_route.py:292:        "curvature_samples": len(curvature_values),
+src/vln/carla/entry_route.py:293:        "curvature_step_m": ENTRY_CURVATURE_STEP_M,
+src/vln/carla/target_staging.py:107:    "larger minimum curvature radius",
+src/vln/carla/target_staging.py:242:def _curvature_radius_m(turn: dict) -> float:
+src/vln/carla/target_staging.py:246:    radius, zero curvature). Any other missing/non-finite radius is a broken
+src/vln/carla/target_staging.py:376:    radius = _curvature_radius_m(turn)
+src/vln/carla/target_staging.py:396:            "min_curvature_radius_below_limit:"
+src/vln/carla/target_staging.py:428:        "min_curvature_radius_m": (
+src/vln/carla/target_staging.py:468:    radius = terminal.get("min_curvature_radius_m")
+src/vln/carla/target_staging.py:498:            "min_curvature_radius_m": STAGING_MIN_CURVATURE_RADIUS_M,
+src/vln/carla/target_staging.py:588:        f"{selected['terminal_plan']['min_curvature_radius_m']} m, "
+src/vln/carla/route_control.py:63:#: kinematic limit. Entry reachability reuses this value instead of assuming
+src/vln/carla/route_control.py:77:#: from exploding the commanded curvature.
+========== 6. RELEVANT FILES ==========
+scripts/cap12030703303i02_scene_entry.py
+scripts/cap16_01_03_01_entry_maneuvers.py
+scripts/cap16_02_03_01_scene_reachable_entry.py
+scripts/carla_cap07b03_align.py
+scripts/carla_cap07b04_entry.py
+scripts/carla_cap15_05_04_entry_clearance_validation.py
+scripts/__pycache__/cap12030703303i02_scene_entry.cpython-313.pyc
+scripts/__pycache__/cap16_01_03_01_entry_maneuvers.cpython-313.pyc
+scripts/__pycache__/cap16_02_03_01_scene_reachable_entry.cpython-313.pyc
+scripts/__pycache__/carla_cap07b03_align.cpython-310.pyc
+scripts/__pycache__/carla_cap07b03_align.cpython-313.pyc
+scripts/__pycache__/carla_cap07b04_entry.cpython-310.pyc
+scripts/__pycache__/carla_cap07b04_entry.cpython-313.pyc
+scripts/__pycache__/carla_cap15_05_04_entry_clearance_validation.cpython-313.pyc
+src/vln/carla/alignment_control.py
+src/vln/carla/alignment_reachability.py
+src/vln/carla/alignment_route.py
+src/vln/carla/alignment_scene.py
+src/vln/carla/entry_clearance.py
+src/vln/carla/entry_control.py
+src/vln/carla/entry_maneuver_extension.py
+src/vln/carla/entry_maneuvers.py
+src/vln/carla/entry_reachability.py
+src/vln/carla/entry_route.py
+src/vln/carla/entry_scene.py
+src/vln/carla/entry_terminal.py
+src/vln/carla/measured_entry_geometry.py
+src/vln/carla/north_strip_entry_geometry.py
+src/vln/carla/production_entry_adaptation.py
+src/vln/carla/__pycache__/alignment_control.cpython-310.pyc
+src/vln/carla/__pycache__/alignment_control.cpython-313.pyc
+src/vln/carla/__pycache__/alignment_reachability.cpython-310.pyc
+src/vln/carla/__pycache__/alignment_reachability.cpython-313.pyc
+src/vln/carla/__pycache__/alignment_route.cpython-310.pyc
+src/vln/carla/__pycache__/alignment_route.cpython-313.pyc
+src/vln/carla/__pycache__/alignment_scene.cpython-310.pyc
+src/vln/carla/__pycache__/alignment_scene.cpython-313.pyc
+src/vln/carla/__pycache__/entry_clearance.cpython-310.pyc
+src/vln/carla/__pycache__/entry_clearance.cpython-313.pyc
+src/vln/carla/__pycache__/entry_control.cpython-310.pyc
+src/vln/carla/__pycache__/entry_control.cpython-313.pyc
+src/vln/carla/__pycache__/entry_maneuver_extension.cpython-313.pyc
+src/vln/carla/__pycache__/entry_maneuvers.cpython-310.pyc
+src/vln/carla/__pycache__/entry_maneuvers.cpython-313.pyc
+src/vln/carla/__pycache__/entry_reachability.cpython-313.pyc
+src/vln/carla/__pycache__/entry_route.cpython-310.pyc
+src/vln/carla/__pycache__/entry_route.cpython-313.pyc
+src/vln/carla/__pycache__/entry_scene.cpython-310.pyc
+src/vln/carla/__pycache__/entry_scene.cpython-313.pyc
+src/vln/carla/__pycache__/entry_terminal.cpython-310.pyc
+src/vln/carla/__pycache__/entry_terminal.cpython-313.pyc
+src/vln/carla/__pycache__/measured_entry_geometry.cpython-310.pyc
+src/vln/carla/__pycache__/measured_entry_geometry.cpython-313.pyc
+src/vln/carla/__pycache__/north_strip_entry_geometry.cpython-310.pyc
+src/vln/carla/__pycache__/north_strip_entry_geometry.cpython-313.pyc
+src/vln/carla/__pycache__/production_entry_adaptation.cpython-310.pyc
+src/vln/carla/__pycache__/production_entry_adaptation.cpython-313.pyc
+src/vln/carla/__pycache__/scene_entry_maneuvers.cpython-310.pyc
+src/vln/carla/__pycache__/scene_entry_maneuvers.cpython-313.pyc
+src/vln/carla/__pycache__/steering_telemetry.cpython-310.pyc
+src/vln/carla/__pycache__/steering_telemetry.cpython-313.pyc
+src/vln/carla/__pycache__/target_entry_geometry.cpython-310.pyc
+src/vln/carla/__pycache__/target_entry_geometry.cpython-313.pyc
+src/vln/carla/scene_entry_maneuvers.py
+src/vln/carla/steering_telemetry.py
+src/vln/carla/target_entry_geometry.py
+tests/vln/__pycache__/test_ab02_02_05_alignment_reachability.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_ab02_02_06_joint_alignment_margin.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_ab02_02_08_entry_terminal_recovery.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_alignment_authorization.cpython-313.pyc
+tests/vln/__pycache__/test_alignment_authorization.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_alignment_geometry.cpython-313.pyc
+tests/vln/__pycache__/test_alignment_geometry.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_alignment_route_control.cpython-313.pyc
+tests/vln/__pycache__/test_alignment_route_control.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_02_02_measured_entry_directional.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_02_02_measured_entry_directional.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_03_04_02_02_entry_wiring.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_03_04_02_02_entry_wiring.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_03_04_02_02_production_entry_adaptation.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_03_04_02_02_production_entry_adaptation.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_05_04_entry_clearance.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_05_04_entry_clearance.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_07_02a_entry_ego_self.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_07_02a_entry_ego_self.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_07_02b_scene_entry_maneuvers.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_07_02b_scene_entry_maneuvers.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_07_03_01_bidirectional_entry.cpython-313.pyc
+tests/vln/__pycache__/test_cap15_07_03_01_bidirectional_entry.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap15_entry_clearance_evidence_fix.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_01_03_01_entry_maneuvers.cpython-313.pyc
+tests/vln/__pycache__/test_cap16_01_03_01_entry_maneuvers.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_01_03_02_alignment_policy.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_01_03_03a_entry_boundary.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_01_03_03b_entry_tracking.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_01_04_entry_geometry.cpython-313.pyc
+tests/vln/__pycache__/test_cap16_01_04_entry_geometry.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_01_05_entry_tracking.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_02_02_02_entry_reachability.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_cap16_02_03_02a02_steering_telemetry.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_carla_bay11_entry.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_entry_recovery.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_entry_route_control.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_entry_terminal.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_entry_terminal_floor_guard_drive.cpython-310.pyc
+tests/vln/__pycache__/test_entry_terminal_floor_guard_drive.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_entry_verification.cpython-313.pyc
+tests/vln/__pycache__/test_entry_verification.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_pre_entry_close_order.cpython-313-pytest-8.3.4.pyc
+tests/vln/__pycache__/test_target_entry_geometry.cpython-313.pyc
+tests/vln/__pycache__/test_target_entry_geometry.cpython-313-pytest-8.3.4.pyc
+tests/vln/test_ab02_02_05_alignment_reachability.py
+tests/vln/test_ab02_02_06_joint_alignment_margin.py
+tests/vln/test_ab02_02_08_entry_terminal_recovery.py
+tests/vln/test_alignment_authorization.py
+tests/vln/test_alignment_geometry.py
+tests/vln/test_alignment_route_control.py
+tests/vln/test_cap15_02_02_measured_entry_directional.py
+tests/vln/test_cap15_03_04_02_02_entry_wiring.py
+tests/vln/test_cap15_03_04_02_02_production_entry_adaptation.py
+tests/vln/test_cap15_05_04_entry_clearance.py
+tests/vln/test_cap15_07_02a_entry_ego_self.py
+tests/vln/test_cap15_07_02b_scene_entry_maneuvers.py
+tests/vln/test_cap15_07_03_01_bidirectional_entry.py
+tests/vln/test_cap15_entry_clearance_evidence_fix.py
+tests/vln/test_cap16_01_03_01_entry_maneuvers.py
+tests/vln/test_cap16_01_03_02_alignment_policy.py
+tests/vln/test_cap16_01_03_03a_entry_boundary.py
+tests/vln/test_cap16_01_03_03b_entry_tracking.py
+tests/vln/test_cap16_01_04_entry_geometry.py
+tests/vln/test_cap16_02_02_02_entry_reachability.py
+tests/vln/test_cap16_02_03_02a02_steering_telemetry.py
+tests/vln/test_carla_bay11_entry.py
+tests/vln/test_entry_recovery.py
+tests/vln/test_entry_route_control.py
+tests/vln/test_entry_terminal_floor_guard_drive.py
+tests/vln/test_entry_terminal.py
+tests/vln/test_entry_verification.py
+tests/vln/test_pre_entry_close_order.py
+tests/vln/test_target_entry_geometry.py

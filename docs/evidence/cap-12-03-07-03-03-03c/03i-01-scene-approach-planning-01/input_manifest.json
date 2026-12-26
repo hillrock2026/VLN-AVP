@@ -1,0 +1,258 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-01",
+ "generated_utc": "2026-11-16T12:40:53.675078+00:00",
+ "repository": {
+  "branch": "cap-12-03-05-04-01-ground-plane-e2e",
+  "head": "5e6bee4d4ca0fde5c9a6b3e7c8a926a049ac211e"
+ },
+ "python": {
+  "version": "3.13.5 | packaged by Anaconda, Inc. | (main, Jun 12 2025, 16:09:02) [GCC 11.2.0]",
+  "implementation": "CPython",
+  "platform": "Linux-6.8.0-79-generic-x86_64-with-glibc2.35"
+ },
+ "read_only": true,
+ "offline": true,
+ "carla_connection": false,
+ "vehicle_motion": false,
+ "carla_capture": false,
+ "taichu_call": false,
+ "agent_kernel_session": false,
+ "motion_authorization": false,
+ "scene": {
+  "scene_id": "north_strip_w6",
+  "mode": "in_bay_alignment",
+  "source": "SearchInputs measured bay centre/heading + production tolerances",
+  "bay_center_xy_m": [
+   -8.97,
+   -13.025
+  ],
+  "bay_heading_deg": 180.0,
+  "footprint": {
+   "half_length_m": 2.503,
+   "half_width_m": 0.94,
+   "length_m": 5.006,
+   "width_m": 1.88,
+   "front_margin_m": 0.3
+  },
+  "alignment_tolerances": {
+   "lateral_m": 0.15,
+   "heading_deg": 2.0,
+   "longitudinal_m": 0.08,
+   "boundary_clearance_m": 0.1,
+   "obstacle_clearance_m": 0.2,
+   "stop_speed_mps": 0.05,
+   "stable_drift_m": 0.02,
+   "stable_samples": 3
+  },
+  "wheelbase_m": 3.0,
+  "max_steer_deg": 45.0,
+  "min_legal_radius_m": 3.0,
+  "occupancy_grid_available": true,
+  "handoff": null,
+  "start_pose": {
+   "start_id": "config_w6",
+   "x": -5.1,
+   "y": -9.9,
+   "yaw_rad": -1.308997,
+   "yaw_deg": -75.0,
+   "source": "scenario_config_cap10a01",
+   "description": "start_node w6 from configs/cap10a01_scenarios.json; bay03 scenario reused as an offline aisle pose"
+  },
+  "endpoints": [
+   {
+    "endpoint_id": "offline_l-0.080_t-0.150",
+    "x": -8.89,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": -0.15,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l-0.080_t-0.075",
+    "x": -8.89,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": -0.075,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l-0.080_t+0.000",
+    "x": -8.89,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": 0.0,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l-0.080_t+0.075",
+    "x": -8.89,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": 0.075,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l-0.080_t+0.150",
+    "x": -8.89,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": 0.15,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.000_t-0.150",
+    "x": -8.97,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.0,
+    "lateral_m": -0.15,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.000_t-0.075",
+    "x": -8.97,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.0,
+    "lateral_m": -0.075,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.000_t+0.000",
+    "x": -8.97,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.0,
+    "lateral_m": 0.0,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.000_t+0.075",
+    "x": -8.97,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.0,
+    "lateral_m": 0.075,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.000_t+0.150",
+    "x": -8.97,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.0,
+    "lateral_m": 0.15,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.080_t-0.150",
+    "x": -9.05,
+    "y": -12.875,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": -0.15,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.080_t-0.075",
+    "x": -9.05,
+    "y": -12.95,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": -0.075,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.080_t+0.000",
+    "x": -9.05,
+    "y": -13.025,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": 0.0,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.080_t+0.075",
+    "x": -9.05,
+    "y": -13.1,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": 0.075,
+    "source": "scene_alignment_acceptance_envelope"
+   },
+   {
+    "endpoint_id": "offline_l+0.080_t+0.150",
+    "x": -9.05,
+    "y": -13.175,
+    "yaw_rad": 3.141593,
+    "yaw_deg": -180.0,
+    "standoff_m": 0.08,
+    "lateral_m": 0.15,
+    "source": "scene_alignment_acceptance_envelope"
+   }
+  ]
+ },
+ "endpoint_derivation": {
+  "production_endpoint_count": 15,
+  "derived_endpoint_count": 15,
+  "identical": true,
+  "mismatches": [],
+  "reference": "vln.carla.north_strip_w6_reassessment.build_w6_endpoints"
+ },
+ "f_merged_evidence": {
+  "directory": "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence",
+  "files": {
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/cell_provenance.json": "92b431bedb126f95d56b0ed387ab55927cf2d20c5d589ab47a6078524ecf270a",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/corridor_geometry.json": "bc4d634c10022f6fc67f380f3f86288d429e03aac94eafb6fe72f119ce1470d9",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/merge_manifest.json": "2740996d4a3f2589881d23da5a20e54f0edc73bbe481a0e4c74f6784a98bf6b1",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/merge_summary.json": "c11c75e94f5d5d75b7976db5e69b23d1d877e02f7fa5f610ada5c2a120fedffa",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/path_corridor_classification.json": "e451c007901afe10f993eb3db7e2e8a8465dd6ed7b3d0fe9200f8917740ffc39"
+  }
+ },
+ "historical_evidence": {
+  "docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/summary.json": "4ac47df6ce58af1767c26ee3c61e512fa735cd019d78d6ccb024bba99c065ef6",
+  "docs/evidence/cap-12-03-07-03-03-03c/03g-obstacle-aware-route-search-01/candidate_results.json": "00f598119141efe1efffbc9cb099278bfb5957dc72331b9709d85c9bf35cd875",
+  "docs/evidence/cap-12-03-07-03-03-03c/03h-eastward-sweep-01/candidate_manifest.json": "472b1cc7ab377cde1fceaef752814b63b1d7f73d90c12cdd4eb00ab82270fda1",
+  "docs/evidence/cap-12-03-07-03-03-03c/03h-eastward-sweep-01/candidate_results.json": "936d49e815776fb23b74c47a0069a782608c24853ab985cb888b46d8061da2ab",
+  "docs/evidence/cap-12-03-07-03-03-03c/03h-eastward-sweep-01/failure_summary.json": "bf8209fb3ec10454d45ace89403068b8d00a2828ad8b7dc28cd4875c205cd31d"
+ },
+ "source_sha256": {
+  "src/vln/carla/scene_approach_planning.py": "5c51e975cb547ec3db9bb73ecbf758bf72a755f4e1bfcd0866f756e2b5a4fd5a",
+  "src/vln/carla/north_w6_connector_search.py": "92adae49f554bcae27393ce2171bb6143807f08e239d231f4cf471b4fc1b8796",
+  "src/vln/carla/north_w6_alternative_connector.py": "10432d3275960fa7750d64e8663654688daf10e977962ec5fdbf080c634fd246",
+  "src/vln/carla/approach_feasibility.py": "c24e806f1f63d1d179533a4531ec422d4f446ec68c1ff12e09398531e348473b",
+  "src/vln/carla/alignment_scene.py": "abf22812abac8b6408655741e0df37abc65aea537acad47db146231ee6464af1"
+ },
+ "evaluator": {
+  "function": "vln.carla.north_w6_connector_search.evaluate_candidate",
+  "modified": false,
+  "sample_step_m": 0.1,
+  "unknown_policy": "UNKNOWN, KNOWN_OBSTACLE and OUTSIDE_GRID never count as CLEAR"
+ },
+ "limitations": [
+  "Bounded endpoint x family search; not a global planning proof.",
+  "0.20 m cells and 0.10 m pose sampling are not a continuous swept-volume proof.",
+  "No kinematic validation and no vehicle execution.",
+  "The north-strip scene has no production Entry/Alignment route, so Alignment-to-Entry is PENDING for every candidate."
+ ]
+}

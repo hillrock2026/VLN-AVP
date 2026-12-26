@@ -1,0 +1,104 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-01",
+ "generated_utc": "2026-11-16T12:40:53.675078+00:00",
+ "candidate_count": 40,
+ "classification_counts": {
+  "INFEASIBLE_KNOWN_OBSTACLE": 40
+ },
+ "family_kind_counts": {
+  "DUBINS": 20,
+  "LAL": 10,
+  "LALAL": 10
+ },
+ "endpoint_candidate_counts": {
+  "offline_l+0.000_t+0.000": 8,
+  "offline_l+0.080_t+0.150": 8,
+  "offline_l+0.080_t-0.150": 8,
+  "offline_l-0.080_t+0.150": 8,
+  "offline_l-0.080_t-0.150": 8
+ },
+ "first_blocking_cause_counts": {
+  "known_obstacle": 40
+ },
+ "generation_failures": {
+  "offline_l+0.000_t+0.000": {
+   "DUBINS:no_dubins_solution": 2,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "offline_l+0.080_t+0.150": {
+   "DUBINS:no_dubins_solution": 2,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "offline_l+0.080_t-0.150": {
+   "DUBINS:no_dubins_solution": 2,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "offline_l-0.080_t+0.150": {
+   "DUBINS:no_dubins_solution": 2,
+   "LAL_SHORT:negative_leading_straight": 1
+  },
+  "offline_l-0.080_t-0.150": {
+   "DUBINS:no_dubins_solution": 2,
+   "LAL_SHORT:negative_leading_straight": 1
+  }
+ },
+ "best_candidate": {
+  "candidate_id": "I_offline_l-0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+  "family_id": "LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+  "endpoint_id": "offline_l-0.080_t-0.150",
+  "classification": "INFEASIBLE_KNOWN_OBSTACLE",
+  "blocking_reasons": [
+   "INFEASIBLE_KNOWN_OBSTACLE",
+   "UNKNOWN"
+  ],
+  "known_obstacle_cell_count": 3,
+  "known_obstacle_cells": [
+   "x43_y13",
+   "x43_y14",
+   "x44_y12"
+  ],
+  "unknown_cell_count": 102,
+  "outside_coverage_pose_count": 0,
+  "min_obstacle_clearance_m": 0.5279280000000046,
+  "min_boundary_clearance_m": 1.629189941406251,
+  "path_length_m": 25.996366714458166
+ },
+ "fewest_known_candidate": {
+  "candidate_id": "I_offline_l-0.080_t+0.150_DUBINS_RLR_r4.50",
+  "known_obstacle_cell_count": 1,
+  "known_obstacle_cells": [
+   "x100_y38"
+  ],
+  "unknown_cell_count": 530,
+  "outside_coverage_pose_count": 67,
+  "note": "the one-known-cell candidates are long-way loops that leave the measured grid; the best fully-measured candidate is reported separately"
+ },
+ "evaluator_cross_check": {
+  "available": true,
+  "reference_candidate_id": "ALT_C_RL_d-35_r14.50_r23.00_l0.00_offline_l-0.080_t-0.150",
+  "reference": {
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 25.996367
+  },
+  "this_run": {
+   "candidate_id": "I_offline_l-0.080_t-0.150_LALAL_RL_d1-35.0_r14.50_r23.00_s0.00",
+   "known_obstacle_cell_count": 3,
+   "unknown_cell_count": 102,
+   "outside_coverage_pose_count": 0,
+   "path_length_m": 25.996367
+  },
+  "identical": true
+ },
+ "downstream_status_counts": {
+  "CONNECTOR_TO_ALIGNMENT_OK_ENTRY_PENDING": 40
+ },
+ "bay03_production_audit": {
+  "endpoint_count": 15,
+  "ok_count": 4,
+  "connector_stage": "PENDING_NO_OCCUPANCY_GRID"
+ },
+ "interpretation": "The scene-driven endpoints are the same 15 production acceptance poses because the north-strip scene has no Entry/Alignment geometry. The wider per-endpoint connector family still fails on the known C02 cluster / east obstacle and on evidence coverage; no candidate is FEASIBLE."
+}

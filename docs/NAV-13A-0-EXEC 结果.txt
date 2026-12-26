@@ -1,0 +1,141 @@
+NAV-13A-0-EXEC 结果
+
+最小核验结果
+
+项目  实测
+
+工作区  /home/gaosong/Agentic_Program/VLN-AVP
+分支 / HEAD  main / c25f28e077a4e7d522d64e9ca0fd6c44bda21063
+工作区状态  6 个 tracked 修改；117 个未跟踪条目（实际 132 个文件）
+Harness 入口  tests/integration/test_vln_nav_11c.py::test_nav11c_authorized_run
+场景配置  _SCENES 仅 exit_left、exit_ahead
+exit_ahead 图像  images/9a6908511ef1211af2ae8483c103bb63.png
+图像 SHA-256  07e1c631aa9a6a5f2c070b32fc096a2023b0b5034fd64dd167414b6ebed14505
+Host  /home/gaosong/Agentic_Program/m1-04b-build/kernel_host
+Host SHA-256  c12362804087ce65c2c7e0b9d8b54981ed9b766427c33fc7cde0cfadef3a754c
+当前提示词  build_nav_prompt(..., require_identity=True, require_evidence=True)
+提示词长度 / SHA-256  1104 字符 / a2803c598348bed21a57da0e7efca5362867274caaee957c1517ff855d28b6d4
+模型 health  status=ok，ZDTaichu5.0-9B，cuda:0，torch.bfloat16
+
+请求计数机制：
+
+_MAX_POSTS = 4 是兜底上限。
+_PostLedger 在每次 POST 尝试前追加一条 ledger 记录。
+probe 断言恰好 1 次 POST / 1 次 Host 构建。
+closed_loop 断言恰好 2 次 POST / 2 次 Host 构建。
+_MAX_POSTS=4 不是阶段级精确限额；阶段级限制来自上述断言。若需要运行时硬性限制，最小改动是把 _MAX_POSTS 按 phase 设为 probe=1、closed_loop=2；当前不修改也可执行，只要使用全新证据目录并核对 ledger。
+
+工作区中 docs/NAV-13A-PREP-READONLY 核查结果.txt 是任务开始前已存在的用户未跟踪文件（mtime 17:14），本任务未触碰。
+
+---
+
+服务隔离当前状态
+
+结论：需要授权实施；当前未隔离，不能确认实验期间访问受控。
+
+直接证据：
+
+服务仍监听 0.0.0.0:8100，PID 3910404，启动于 2026-10-16 17:14:10。
+server.log 中：
+23 次 POST 来自 10.64.29.182，均返回 200 OK；
+175 次 POST 来自 127.0.0.1；
+另有 9 次 GET 来自 10.64.29.182。
+这些非回环 POST 不是本任务发送的；本任务只向 127.0.0.1:8100/health 发送了只读 GET。
+当前检查瞬间没有已建立的 8100 连接，但这只是瞬时状态，不构成隔离证明。
+
+防火墙状态：
+
+systemctl 显示 UFW active / enabled，但 /etc/ufw/ufw.conf 中 ENABLED=no。
+/etc/ufw/user.rules、user6.rules 仅 root 可读；sudo -n ufw status 需要密码，nft / iptables 读取被拒绝。
+因此无法读取实际规则；而上述非回环 POST 已直接证明 8100 目前可被非回环客户端访问。
+
+鉴权状态：
+
+start.sh 当前将 API_KEY 置空，但本任务没有读取运行进程环境，也没有发送 POST，因此不能仅凭脚本证明运行进程的鉴权状态。
+启动脚本中存在历史鉴权配置注释；本任务未复制或输出其值，建议后续清理或轮换。
+
+---
+
+阶段一能否进入真实推理
+
+不能。当前为 BLOCKED。
+
+阻断原因只有服务隔离：非回环访问真实存在，且无法确认防火墙已阻断。  
+在隔离实施并验证前，按任务停止条件，不发送任何 POST。
+
+模型、图像、Host、提示词和 harness 本身已具备单轮执行条件：
+
+模型服务健康；
+exit_ahead 图像和 Host SHA 与 harness 预期一致；
+当前提示词为已确认的 1104 字符版本；
+probe 路径可精确限制为 1 次 POST。
+
+---
+
+具体阻断项与解除方法
+
+阻断项 1：服务访问未隔离（必须解除）
+
+需要负责人确认：10.64.29.182 是否为允许保留的客户端；隔离会中断或阻断它。
+
+方案 A（推荐，最可验证）：仅绑定 loopback
+
+需要授权停止并重启模型服务；不修改仓库文件。
+
+/home/gaosong/taichu_server/stop.sh
+HOST=127.0.0.1 /home/gaosong/taichu_server/start.sh
+
+影响：
+
+模型重新加载，期间服务短暂不可用；
+10.64.29.182 将无法再访问；
+不修改 start.sh，仅通过环境变量覆盖 HOST。
+
+验证：
+
+ss -ltnp | grep ':8100'
+预期仅 127.0.0.1:8100
+curl -sS --max-time 5 http://127.0.0.1:8100/health
+curl -sS --max-time 3 http://10.95.177.93:8100/health
+预期非回环地址连接失败
+
+方案 B：只加防火墙规则，不重启服务
+
+需要 root/sudo 和新的网络策略授权；当前会话无 root，无法实施。
+
+sudo ufw status verbose
+sudo ufw allow from 127.0.0.1 to any port 8100 proto tcp
+sudo ufw deny 8100/tcp
+
+影响：
+
+不重载模型；
+阻断 10.64.29.182；
+依赖 UFW 实际启用状态；当前配置显示 ENABLED=no，规则是否立即生效必须先确认；
+需要验证 sudo ufw status numbered，并从非回环地址确认 GET 失败。
+
+方案 C：启用 API key 鉴权  
+需要重启服务、注入密钥并让客户端携带密钥，改动更大；不建议作为本次最小隔离方案。
+
+条件性阻断项 2：两轮闭环的第二轮不是新图像
+
+现有 closed_loop 第二轮仍使用同一张 EXIT-AHEAD 图，只追加第一轮真实反馈。
+
+若 NAV-13A-2 目标是“同帧 + 反馈的两轮闭环”，当前实现满足；
+若目标是“执行后新帧的连续视觉导航”，当前实现不满足，需要新增逐轮图像源接线后再授权。此项不影响 NAV-13A-1 单轮验证。
+
+---
+
+行为声明
+
+本任务实际行为：
+
+未发送任何模型 POST；仅发送了本机 GET /health。
+未执行 Host，未启动、停止或重建 Host。
+未安装依赖、未下载模型、未访问模型仓库。
+未修改工作区：git diff --stat 与任务开始时一致；未创建证据/报告文件。
+未操作 /home/gaosong/Agentic_Program/Agent-Kernel。
+未提交、推送、重置、清理或切换分支。
+未输出任何疑似凭据值。
+
+等待负责人确认隔离方案及是否允许中断/阻断 10.64.29.182；在获得明确授权并完成隔离验证前，不进入 NAV-13A-1。

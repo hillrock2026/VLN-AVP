@@ -1,0 +1,108 @@
+# M1-05C3B-02A 独立评审报告（GLM-5.3）
+
+**评审对象**：DeepSeek《M1-05C3B-02A：依赖锁定方案准备与官方兼容性证据核查》（工作区副本 `docs/M1-05C3B-02A 依赖锁定方案准备与官方兼容性证据核查报告.txt`，mtime 2026-10-13 19:40:33）
+**核验时间**：2026-10-13 19:50–19:58（本机时间）；所有网络证据均为本轮新抓取并记录时间
+
+---
+
+## 1. 最终裁决
+
+# `M1-05C3B_02A_ACCEPTED_WITH_NOTES`
+
+方案主体经独立核验成立：模型源码运行时硬断言、PyPI 依赖窗口、cu129 索引 wheel 存在性、11 个候选版本的存在性与窗口相容性**全部核实通过**；dry-run 命令设计与隔离方案可提交负责人审批。附注五项必须更正/补充的记录事项（tokenizers 上界含等号、Pillow 上限遗漏、V5 运算符写法、dry-run 的 GB 级下载副作用未量化、报告落盘与"17 ？?"口径矛盾）——均为精度修正，不影响候选版本选择、命令行为或隔离有效性，故不构成 REVISION_REQUIRED。
+
+**本裁决不等于负责人已批准 dry-run，更不等于批准安装。**
+
+## 2. 评审范围声明
+
+本次仅审查 M1-05C3B-02A 交付物（更正版环境记录 R1、证据表 V1–V14、候选锁定方案、CUDA wheel 分析、隔离方案、dry-run 提案、状态判定）。不对 VLN-AVP 整体架构、Agent-Kernel、M1-05C3C/C3D、权重下载、远程代码执行或推理可行性作任何判断。本项目尚未运行模型的事实不构成本次拒绝理由。
+
+## 3. 逐项审查结果
+
+### A. 环境记录 R1 — `PASS`（问题：NONE）
+
+更正版与我此前独立核验的数字**完全一致**（33 包/25 归档/50.5 MiB/236 MB），且口径区分规范：归档数与解包数明确分列（第 14 行）；差额 8 个标注“推断，未独立核实”（第 15 行）；25/50.5MiB 标注来源为 M1-05C3B-01 复审记录、本轮未复核（第 16 行）——三类来源（本轮核验/先前记录/推断）区分正确。退出码处理（第 20–21 行“不声称已独立验证，仅记录事务旁证”）符合此前复审要求，且与我掌握的证据强度一致（conda history 确实不存退出码）。本轮我重新实测：隔离 `pip list -s` 不含 pygame ✓、`sys.path` 不含用户级目录 ✓、环境 site-packages 仍仅 4 个基础包 ✓、GIL 启用（非 free-threaded，cp313 正确）✓。主机环境四节与我此前实测全部吻合，未见超证据表述。** pygame 被正确描述为用户级环境污染**（非环境内安装）✓。
+
+### B. 官方约束与证据表 V1–V14 — `PASS`（问题：MINOR ×3）
+
+逐项独立核验结果：
+
+- **V1 核实（逐行）**：modeling.py 第 77 行 `_MIN_TRANSFORMERS = "5.3.0"`、第 93 行 `_version_ge`、第 178–179 行 `assert _version_ge(transformers.__version__, _MIN_TRANSFORMERS), "Qwen3.5 support requires transformers >= …"`、第 182 行 `assert _HAS_QWEN3_5`——**确为运行时硬断言**，行号与报告一致。
+- **V2 核实**：configuration.py 第 39 行注释 "requires transformers >= 5.3.0"、第 47 行 "Ensure transformers >= 5.3.0 is installed."。
+- **V3b 核实（精确）**：ModelScope README **第 455 行**确为 `pip install transformers==5.3.0 torch==2.10.0 torchvision==0.25.0 accelerate timm`（拼写正确），与 GitHub README（含 tranformer 笔误，C3A-R1 已核）版本一致——两个官方副本交叉印证安装版本。
+- **V5 部分核实**：transformers 5.3.0 基础 requires_dist 实为 `huggingface-hub<2.0,>=1.3.0`、`tokenizers<=0.23.0,>=0.22.0`、`safetensors>=0.4.3`、`numpy>=1.17`、`packaging>=20.0`、`pyyaml>=5.1`、`regex!=2019.12.17`、`tqdm>=4.27`、`typer`、`requires_python>=3.10.0`。**问题 ①（MINOR）**：报告候选表写 tokenizers 窗口“[0.22.0,0.23.0)”，实际上界为 `<=0.23.0`（**含** 0.23.0），“0.23.x 越界须避免”表述不准（候选 0.22.2 不受影响）。**问题 ②（MINOR）**：Pillow 的 vision extra 实为 `Pillow<=15.0,>=10.0.1`，报告只写了下限“=10.0.1”，遗漏真实上限（候选 12.3.0 在窗口内，不受影响）。**问题 ③（MINOR）**：V5 行内"tokenizers=0.22.0；huggingface-hub=1.3.0"运算符写法失真，应照元数据原样书写。
+- **V6 核实**：extras 实测 `torch>=2.4`（torch extra）、`accelerate>=1.1.0`、`torchvision`（vision，未钉）、`timm>=1.0.23`、`sentencepiece!=0.1.92,>=0.1.91`（仅 extra，非基础依赖——支持 sentencepiece 按需判断）。
+- **V7 核实**：torchvision 0.25.0 `torch==2.10.0` 精确绑定 + `numpy`（未钉）+ `pillow!=8.3.*,>=5.3.0` + `requires_python>=3.10`——与报告一致。
+- **V8/V9 核实（逐字）**：cu129 索引确认存在 `torch-2.10.0+cu129-cp313-cp313-manylinux_2_28_x86_64.whl` 与 `torchvision-0.25.0+cu129-cp313-cp313-manylinux_2_28_x86_64.whl`；两页均含 cp313t 变体（报告的规避警示属实）。
+- **V10–V13**：源码 import 静态证据，C3A-R1 已独立核过 cradio_model.py/image_processing.py/vision_utils.py/modeling.py 的 import 段，报告未将静态 import 冒充运行验证（第 77 行明确区分）✓。
+- **V14 核实**：cu124/cu126/cu128/cu129/cu130 五索引根全部 HTTP 200 ✓。
+- 补充核验（报告未引但有益）：PyPI 默认 torch 2.10.0 的 requires_dist 为 nvidia-\*-cu12==12.8.x 系 + `cuda-bindings==12.9.4` + `triton==3.6.0` + sympy/networkx/jinja2/fsspec/setuptools——说明裸 `torch==2.10.0` 会解析到 PyPI 默认 cu12 混合栈，**佐证报告“必须显式 `==2.10.0+cu129` 否则可能回落 PyPI 默认”的判断**（该标签只存在于 pytorch.org 索引）。
+
+### C. 候选锁定方案 — `PASS`（问题：NONE，附 B 节三处 MINOR 修正）
+
+11 个候选**全部在本轮独立确认存在于指定来源**且窗口相容（详见第 4 节表）。分层正确：transformers/torch/torchvision 为硬约束或官方示例；“cand”标注明确为非官方硬约束的建议固定值；sentencepiece 列为待决而非断言不需要。补充证据：tokenizer_config.json `tokenizer_class = TokenizersBackend`（本轮核），sentencepiece 在 transformers 5.3.0 中仅为 extra——报告“疑似非必需、按运行时缺失定”的立场可再升格为“倾向不纳入”，保持待决亦可。
+
+### D. CUDA 通道与 wheel 风险 — `PASS`（问题：NONE）
+
+驱动 575.64.03、nvidia-smi CUDA 12.9（我核实为驱动能力上限；另注：本机确装有 /usr/local/cuda-12.9 工具链与 nvcc，但与 wheel 自带运行时无关，报告未误称工具链状态）；cu129 选择论证成立；manylinux_2_28 vs glibc 2.35（本轮实测 `ldd 2.35`）✓；五级验证区分（报告第 108 行明确仅达第①级）**完全正确**，未混同。`+cu129` 显式固定的必要性由我核验的 PyPI 默认栈差异反向佐证。
+
+### E. 用户级包隔离方案 — `PASS`（问题：NONE）
+
+措施互补而非单点依赖（环境变量 + `-s` + 绝对路径 + 禁 `--user` + 前后记录 sys.executable/sys.path/pip -V/隔离清单 + 安装后物理路径核验）；`-s` 隔离效果本轮实测有效（用户级路径从 sys.path 消失、pygame 不可见）；pygame 定性准确（用户级污染而非环境内安装）。
+
+### F. dry-run 命令授权前提 — `PASS`（问题：MINOR ×1，NOTE ×2）
+
+1. 带 `--dry-run` 不安装、不改环境/仓库（命令文本正确，未执行）。
+2. **仍会联网**；且须向负责人明示：**download.pytorch.org 不提供 PEP 658 独立元数据，pip 为读取元数据会完整下载 torch+cu129 wheel（GB 级）至临时目录**——`--no-cache-dir` 只保证不持久化，不代表下载量小。**问题 ④（MINOR）**：报告副作用清单写“可能下载 wheel/元数据”但未量化规模；/ 分区仅 14G 可用，应在批准前明确告知下载体量、时长与临时空间要求。
+3. **NOTE**：`--report` 会**静默覆盖已存在文件**；执行前应确认 `/tmp/vln-zdtaichu-resolve-report.json` 不存在或改用带时间戳路径（本轮实测该文件当前不存在 ✓）。
+4. `--extra-index-url` 混淆风险真实存在；现有控制（11 个精确 `==` 钉版、`+cu129` 本地标签强制来源、停止条件“torch 解析无 +cu129”）基本充分，**NOTE**：应在解析后逐包检查报告 JSON 的 `download_info.url`/`filename` 字段（期望来源仅 pypi.org 与 download.pytorch.org 两个主机）。
+5. `--ignore-installed` 语义：按“全新环境”解析，符合后续真实安装意图；差异是 conda 已装的 pip/setuptools/wheel/packaging 不参与（torch 要求 py≥3.12 有 setuptools，解析计划将包含它）——可接受，宜在报告中注明该差异。
+6. 退出码 0 + stdout 出现 "Would install …" + 报告 JSON 三者共同判定：`install[]` 中 torch/torchvision 的 url 必须指向 download.pytorch.org 且 filename 含 `+cu129-cp313-cp313`（非 cp313t），全部条目主机白名单校验。
+7. 在负责人批准前保持未执行——**本轮实测 `/tmp` 无该报告文件、环境 site-packages 无新增包**，与“未执行”声明一致 ✓。
+
+### G. 交付物完整性与状态判定 — `PASS`（问题：MINOR ×1）
+
+如实说明先前审计提案未落盘（第 3 行，非虚假修订声明）✓；本轮核验与既有引用区分清晰 ✓；未执行声明经我实测佐证（无 dry-run 报告、环境未变、无权重目录、无 trust_remote_code 缓存）✓。**问题 ⑤（MINOR）**：报告称“未将报告写入仓库”且状态表“执行后 8 M + 17 ？?”，但工作区现存该报告文件（19:40:33 落盘），当前实测 **8 M + 18 ？?**——差额即报告文件自身。需澄清落盘主体与时机（DeepSeek 执行窗口内 vs 其后由负责人/宿主保存），并把状态表口径改为“含本报告文件 18 项”或注明落盘发生在快照之后；此为记录自洽问题，非越权改动（8 M、diff 统计、暂存、Agent-Kernel/.git 不存在均实测不变）。`PLAN_READY_FOR_OWNER_REVIEW` 状态本身恰当，无需降级为 BLOCKED_BY_EVIDENCE（关键版本、来源、兼容窗口均有足够证据）。
+
+## 4. 版本候选审查表
+
+（存在性/窗口/wheel 均为本轮 19:50–19:58 经 PyPI JSON 与 pytorch.org 索引独立核验）
+
+| 包 | 候选版本 | 约束是否满足 | 证据强度 | 风险/缺口 | 建议 |
+|---|---|---|---|---|---|
+| transformers | 5.3.0 | ✅ 源码断言 `>=5.3.0`（V1/V2 已核）+ 示例 `==` | **官方硬约束** + 官方示例 | 4.x↔5.x 行为差异未实测（报告已标注） | 锁 `==5.3.0`，与示例一致 |
+| torch | 2.10.0+cu129 | ✅ torchvision 硬绑定 `torch==2.10.0`（已核） | **官方示例**（版本）+ 包元数据（wheel） | 仅第①级；PyPI 默认栈不同，必须保 `+cu129` 标签 | 与 torchvision 配套固定 |
+| torchvision | 0.25.0+cu129 | ✅ 硬绑定自洽 | **官方示例** + 包元数据 | 同上 | 同上 |
+| tokenizers | 0.22.2 | ✅ ∈ [0.22.0, **0.23.0]**（含端点，报告区间写法需更正） | 包元数据 | cp39-abi3 manylinux x86_64 wheel 已确认 | 可锁；修正窗口表述 |
+| huggingface_hub | 1.9.2 | ✅ ∈ [1.3.0, 2.0)；accelerate `>=0.21.0`、timm 未钉，无冲突 | 包元数据 | 窗口内“最新稳定”非官方推荐 | 可锁 |
+| safetensors | 0.8.0 | ✅ ≥0.4.3（transformers 与 accelerate 双处） | 包元数据 | cp310-abi3 wheel 已确认；上限未设 | 可锁 |
+| accelerate | 1.15.0 | ✅ extra `>=1.1.0`；其 torch≥2.0/numpy≥1.17/hf-hub≥0.21/safetensors≥0.4.3 全相容 | 包元数据 | “当前稳定”选择，运行未验证 | 可锁（cand 性质已标注） |
+| timm | 1.0.30 | ✅ extra `>=1.0.23`；依赖全未钉 | 包元数据（+模型源码强制 import timm 本身） | C-RADIO 对 timm 敏感性未实测（报告已标注） | 可锁 |
+| numpy | 2.5.4 | ✅ ≥1.17（transformers/accelerate）；torchvision 未钉 | 包元数据 | 与 torch 2.10 ABI 兼容未实测（报告已标注）；cp313 manylinux x86_64 wheel 已确认 | 可锁（cand） |
+| Pillow | 12.3.0 | ✅ ∈ [10.0.1, **15.0]**（报告漏上限）；torchvision `!=8.3.*,>=5.3.0` | 包元数据 | 与 image_processing 兼容未实测（已标注） | 可锁；补记 `<=15.0` |
+| requests | 2.34.2 | ✅ 无窗口约束（模型源码 import 所需） | 模型源码 import + 包元数据 | py3-none-any 已确认 | 可锁（cand） |
+| sentencepiece | 待决 | transformers 仅 extra；模型 `tokenizer_class=TokenizersBackend`（本轮新证） | 间接证据 | 运行时是否缺失未证 | 维持待决，倾向不纳入 |
+
+**分层结论**：硬约束 2 项（transformers 下限、torchvision↔torch 绑定）+ 模型源码强制 import 3 项（timm/torchvision/PIL/requests/numpy 所在文件）；其余为包元数据支撑的合理候选——报告的 cand 标注与“未验证风险”列如实区分，未把候选包装成官方推荐 ✓。
+
+## 5. dry-run 审批建议
+
+- **可提交负责人审批**（附下列必须告知事项），命令参数本身无需修改；建议增补两处控制：执行前确认/更换 `--report` 目标路径（防静默覆盖），执行后逐包核验报告 JSON 的 `download_info.url` 与 `filename`（来源白名单 + `+cu129-cp313-cp313` 非 cp313t）。
+- **批准前必须明示的副作用**：联网；因 pytorch.org 索引无 PEP 658 元数据，dry-run 阶段即会**完整下载 GB 级 torch/torchvision wheel 至临时目录**（`--no-cache-dir` 不持久化但占用 / 分区临时空间与带宽）；写入 `/tmp` 报告与 pip 临时文件；不安装、不改环境、不写仓库。
+- **本次评审未执行 dry-run**（实测 `/tmp` 无报告文件、环境包清单未变）。
+
+## 6. 必须修订项与可选改进
+
+**必须修订（随审批材料更正，不阻断提交）**：
+1. tokenizers 窗口更正为 `>=0.22.0,<=0.23.0`（含 0.23.0）；V5 行运算符按元数据原样重写（问题①③）。
+2. Pillow 窗口补全 `<=15.0,>=10.0.1`（问题②）。
+3. dry-run 副作用清单量化 GB 级 wheel 下载与临时空间需求（问题④）。
+4. 澄清报告文件落盘主体/时机，工作区状态表口径改为含本报告 18 项（问题⑤）。
+
+**可选改进**：sentencepiece 待决项补充 TokenizersBackend 证据；`--ignore-installed` 的解析差异注明；停止条件中增加“报告任一条目主机不在白名单”。
+
+## 7. 授权边界确认
+
+本次评审：未执行依赖安装；未执行 `pip --dry-run`（实测无报告文件、环境未变）；未下载模型权重（`/home/gaosong/models` 不存在）；未执行模型仓库远程代码；未修改 VLN-AVP（git 状态 8 M + 18 ??、diff 统计与暂存均不变）或 Agent-Kernel（无 `.git`，未触碰）；**未替负责人批准任何后续操作**——dry-run 是否执行、候选版本是否采纳、cu129 通道是否启用，均由负责人单独决定。
+
+**评审到此停止，等待负责人决策。**

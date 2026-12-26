@@ -1,0 +1,6 @@
+WARNING: cannot parse georeference: ''. Using default values. 
+WARNING: cannot parse georeference: ''. Using default values. 
+ERROR: failed to destroy actor 1851 : std::exception 
+ERROR: failed to destroy actor 1852 : std::exception 
+ERROR: failed to destroy actor 1863 : std::exception 
+=== EXIT_CODE=3 ===

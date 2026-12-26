@@ -1,0 +1,60 @@
+{
+ "schema_version": "1",
+ "task_id": "CAP-12-03-07-03-03-03I-02",
+ "generated_utc": "2026-11-16T14:46:57.526123+00:00",
+ "repository": {
+  "branch": "cap-12-03-05-04-01-ground-plane-e2e",
+  "head": "5e6bee4d4ca0fde5c9a6b3e7c8a926a049ac211e"
+ },
+ "python": {
+  "version": "3.13.5 | packaged by Anaconda, Inc. | (main, Jun 12 2025, 16:09:02) [GCC 11.2.0]",
+  "implementation": "CPython",
+  "platform": "Linux-6.8.0-79-generic-x86_64-with-glibc2.35"
+ },
+ "read_only": true,
+ "offline": true,
+ "carla_connection": false,
+ "vehicle_motion": false,
+ "carla_capture": false,
+ "taichu_call": false,
+ "agent_kernel_session": false,
+ "motion_authorization": false,
+ "evaluator": {
+  "connector": "vln.carla.north_w6_connector_search.evaluate_candidate",
+  "entry": "vln.carla.entry_route.route_geometry_audit",
+  "alignment": "vln.parking.alignment.measure_alignment",
+  "modified": false
+ },
+ "f_merged_evidence": {
+  "directory": "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence",
+  "files": {
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/cell_provenance.json": "92b431bedb126f95d56b0ed387ab55927cf2d20c5d589ab47a6078524ecf270a",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/corridor_geometry.json": "bc4d634c10022f6fc67f380f3f86288d429e03aac94eafb6fe72f119ce1470d9",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/merge_manifest.json": "2740996d4a3f2589881d23da5a20e54f0edc73bbe481a0e4c74f6784a98bf6b1",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/merge_summary.json": "c11c75e94f5d5d75b7976db5e69b23d1d877e02f7fa5f610ada5c2a120fedffa",
+   "docs/evidence/cap-12-03-07-03-03-03c/03f-targeted-capture-01/merged_evidence/path_corridor_classification.json": "e451c007901afe10f993eb3db7e2e8a8465dd6ed7b3d0fe9200f8917740ffc39"
+  }
+ },
+ "historical_evidence": {
+  "docs/evidence/cap-12-03-07-03-03-03c/03i-01-scene-approach-planning-01/candidate_results.json": "b32455dba2b128a79b8c36e297d191f765bc3c8bb869ba3bf33d12a456da86c6",
+  "docs/evidence/cap-12-03-07-03-03-03c/03i-01-scene-approach-planning-01/failure_summary.json": "2857d4b8e2a1e72d8846f5eaf68b689c1935a589949f8e630203753e135f0cff",
+  "docs/evidence/cap-12-03-07-03-03-03c/03i-01-scene-approach-planning-01/README.md": "43dc8fd14866a5163f8825d4eb7469299d0000171abe7cec465dfdb21ef8421d"
+ },
+ "source_sha256": {
+  "src/vln/carla/target_entry_geometry.py": "0a2632d3d118fd7cfe30ba0a4413c80c95c513b596aac97e4ae77e5b15a4b69f",
+  "src/vln/carla/north_strip_entry_geometry.py": "8ed5978f874fcddceb742a12bb2a063ab4af7dcc2dd8313faa1d079f6adfe488",
+  "src/vln/carla/scene_approach_planning.py": "33a58253e6c6d4554001f1d12b30f70887a25181c5e847f254a637942d80d6ce",
+  "src/vln/carla/north_w6_connector_search.py": "92adae49f554bcae27393ce2171bb6143807f08e239d231f4cf471b4fc1b8796",
+  "src/vln/carla/north_w6_alternative_connector.py": "10432d3275960fa7750d64e8663654688daf10e977962ec5fdbf080c634fd246",
+  "src/vln/carla/entry_route.py": "e1d34c60020d70bc4dd9f582dcc034ff8269c99e225cc91f6f3d224fff8e5cd0",
+  "src/vln/carla/approach_feasibility.py": "c24e806f1f63d1d179533a4531ec422d4f446ec68c1ff12e09398531e348473b",
+  "src/vln/parking/alignment.py": "a585a8506da56b73c5937317fd4f3eb246bbf330deaeca4dfec8274c19c17336",
+  "src/vln/parking/entry.py": "f5d7b30231d3605bdc153ff6f9937c579a088537b1795d5d27c707d456c6ef68"
+ },
+ "limitations": [
+  "Bounded endpoint x family search; not a global planning proof.",
+  "0.20 m cells and 0.10 m pose sampling are not a continuous swept-volume proof.",
+  "No kinematic validation and no vehicle execution.",
+  "The north-strip slot boundary and mouth are derived from measured estimates; the slot polygon is the conservative usable-region candidate, not a surveyed painted polygon."
+ ]
+}

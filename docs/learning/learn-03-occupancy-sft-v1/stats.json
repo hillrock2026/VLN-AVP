@@ -1,0 +1,180 @@
+{
+  "available_images": 398,
+  "candidate_gt_counts": {
+    "OCCUPIED": 94,
+    "UNKNOWN": 155,
+    "VACANT": 269
+  },
+  "canonical_samples": 398,
+  "dataset_id": "learn03-occupancy-sft-v1",
+  "duplicate_image_count": 0,
+  "duplicate_image_hashes": {},
+  "excluded_samples": 319,
+  "exclusion_reason_counts": {
+    "_": 9,
+    "a": 3,
+    "candidate_gt_incomplete": 137,
+    "d": 3,
+    "e": 6,
+    "g": 6,
+    "gt_occlusion_measurement_missing": 135,
+    "gt_recorded_max_intrusion_mismatch": 2,
+    "gt_requested_target_unbound": 2,
+    "i": 12,
+    "l": 3,
+    "m": 9,
+    "model_input_region_mismatch": 70,
+    "model_request_or_response_missing": 64,
+    "n": 6,
+    "o": 3,
+    "p": 3,
+    "requested_target_not_bound": 64,
+    "s": 6,
+    "t": 3,
+    "u": 3,
+    "visibility_gate:bay03:DEGRADED": 17,
+    "visibility_gate:bay03:IMAGE_QUALITY_FAIL": 12,
+    "visibility_gate:bay03:NOT_FULLY_VISIBLE": 6,
+    "visibility_gate:bay03:NOT_OBSERVABLE": 15,
+    "visibility_gate:bay03:OCCLUDED": 91,
+    "visibility_gate:bay11:NOT_FULLY_VISIBLE": 3,
+    "visibility_gate:bay11:OCCLUDED": 3
+  },
+  "formal_ground_truth_samples": 261,
+  "generated_utc": "2026-11-14T03:26:04.897678+00:00",
+  "gt_available_samples": 261,
+  "image_role_counts": {
+    "binding_overlay_model_input": 179,
+    "critical_hull_overlay_model_input": 106,
+    "raw": 59,
+    "volume_overlay_model_input": 54
+  },
+  "images_unique": 398,
+  "provenance_complete_count": 337,
+  "provenance_complete_rate": 0.846734,
+  "raw_episodes": 78,
+  "raw_frames": 398,
+  "scene_family_counts": {
+    "CAP10B01C_F1_S2_w5_aisle_mid|start=w5|target=bay03|obstacle=bay11|yaw=-45": 7,
+    "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45": 14,
+    "S1_w6_reference|start=w6|target=bay03|obstacle=bay11|yaw=-75": 38,
+    "S2_w5_aisle_mid|start=w5|target=bay03|obstacle=bay11|yaw=-45": 34,
+    "S3_w4_aisle_far|start=w4|target=bay03|obstacle=bay11|yaw=-30": 22,
+    "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90": 69,
+    "cap08c02_reference_w6|start=w6|target=bay03|obstacle=bay11|yaw=-75": 16,
+    "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90": 42,
+    "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90": 12,
+    "cap12_03_01_start02_longitudinal|start=w7|target=bay03|obstacle=bay11|yaw=-90": 6,
+    "cap12_03_01_start03_heading|start=w7|target=bay03|obstacle=bay11|yaw=-75": 6,
+    "cap12_03_02_start02_w6_heading|start=w6|target=bay03|obstacle=bay11|yaw=-75": 8,
+    "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90": 24,
+    "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90": 70,
+    "vln-avp-cap-08c-02-demo_run|episode_path=vln-avp-cap-08c-02-demo/run": 3,
+    "vln-avp-cap-08c-02|episode_path=vln-avp-cap-08c-02": 3,
+    "vln-avp-cap-09a-03_baseline|episode_path=vln-avp-cap-09a-03/baseline": 4,
+    "vln-avp-cap-09a-03_memory_assisted|episode_path=vln-avp-cap-09a-03/memory_assisted": 3,
+    "vln-avp-cap-11a_baseline_run_01|episode_path=vln-avp-cap-11a/baseline/run_01": 3,
+    "vln-avp-cap-11a_baseline_run_02|episode_path=vln-avp-cap-11a/baseline/run_02": 3,
+    "vln-avp-cap-11a_baseline_run_03|episode_path=vln-avp-cap-11a/baseline/run_03": 3,
+    "vln-avp-cap-11a_baseline_run_04|episode_path=vln-avp-cap-11a/baseline/run_04": 4,
+    "vln-avp-cap-11a_baseline_run_05|episode_path=vln-avp-cap-11a/baseline/run_05": 1,
+    "vln-avp-cap-11a_baseline_run_06|episode_path=vln-avp-cap-11a/baseline/run_06": 3
+  },
+  "scene_group_counts": {
+    "other_unknown_no_static_actor": 30,
+    "other_w4_no_static_actor": 6,
+    "other_w4_vln_cap07a_parked_bay11": 16,
+    "other_w5_vln_cap07a_parked_bay11": 15,
+    "other_w6_no_static_actor": 30,
+    "other_w6_vln_cap07a_parked_bay11": 38,
+    "other_w7_no_static_actor": 45,
+    "w5_no_static_actor": 40,
+    "w6_bay03_charger_static": 18,
+    "w7_bay11_charger_static": 160
+  },
+  "schema": "vln.learn03.dataset_stats.v1",
+  "sft_candidate_gt_counts": {
+    "OCCUPIED": 36,
+    "VACANT": 81
+  },
+  "sft_image_role_counts": {
+    "binding_overlay_model_input": 68,
+    "volume_overlay_model_input": 11
+  },
+  "sft_samples": 79,
+  "sft_scene_family_counts": {
+    "CAP10B01C_F2_bay03_ground_truth_vacant|start=w5|target=bay03|obstacle=None|yaw=-45": 6,
+    "S4_w7_short_aisle|start=w7|target=bay03|obstacle=bay11|yaw=-90": 34,
+    "cap12_02_01_recovery_s4|start=w7|target=bay03|obstacle=bay11|yaw=-90": 14,
+    "cap12_03_01_start01_lateral|start=w7|target=bay03|obstacle=bay11|yaw=-90": 8,
+    "cap12_03_01_start02_longitudinal|start=w7|target=bay03|obstacle=bay11|yaw=-90": 2,
+    "cap12_03_01_start03_heading|start=w7|target=bay03|obstacle=bay11|yaw=-75": 2,
+    "cap12_03_05_03a_gate_a|start=w6|target=bay11|obstacle=bay03|yaw=-90": 6,
+    "cap12_w7_yaw90|start=w7|target=bay03|obstacle=bay11|yaw=-90": 7
+  },
+  "sft_target_gt_counts": {
+    "VACANT": 79
+  },
+  "sft_target_slot_counts": {
+    "bay03/park_slot": 71,
+    "bay11/bay11_slot": 8
+  },
+  "source_dataset_id": "learn01-occupancy-v1",
+  "source_excluded_records": 3,
+  "source_stats": {
+    "episodes_extracted": 78,
+    "episodes_scanned": 83,
+    "occupancy_sft_samples": 79
+  },
+  "split_counts": {
+    "test": 22,
+    "train": 48,
+    "validation": 9
+  },
+  "split_role_counts": {
+    "cross_scene_test": 12,
+    "same_scene_test": 10,
+    "train": 48,
+    "validation": 9
+  },
+  "target_gt_counts": {
+    "OCCUPIED": 10,
+    "UNKNOWN": 137,
+    "VACANT": 251
+  },
+  "target_slot_counts": {
+    "UNKNOWN": 2,
+    "bay03/park_slot": 350,
+    "bay11/bay11_slot": 46
+  },
+  "validation_checks": {
+    "all_samples_unique": true,
+    "cross_scene_test_groups_isolated": true,
+    "duplicate_image_hashes": {},
+    "episode_isolation": true,
+    "independent_test_subset_available": true,
+    "model_ready_extra": [],
+    "model_ready_missing": [],
+    "model_role_counts": {
+      "cross_scene_test": 12,
+      "same_scene_test": 10,
+      "train": 48,
+      "validation": 9
+    },
+    "model_role_counts_expected": {
+      "cross_scene_test": 12,
+      "same_scene_test": 10,
+      "train": 48,
+      "validation": 9
+    },
+    "model_role_counts_ok": true,
+    "same_scene_test_is_diagnostic": true,
+    "scene_family_isolation": true
+  },
+  "validation_ok": true,
+  "validation_status_counts": {
+    "EXCLUDED": 319,
+    "PASS": 68,
+    "WARNING": 11
+  }
+}

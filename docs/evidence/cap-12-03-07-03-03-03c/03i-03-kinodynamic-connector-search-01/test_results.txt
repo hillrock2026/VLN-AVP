@@ -1,0 +1,19 @@
+CAP-12-03-07-03-03-03I-03-01 offline test results
+generated_utc: 2026-11-17T01:26:25Z
+python: Python 3.13.5
+
+$ python -m pytest tests/vln/test_kinodynamic_connector_search.py -q
+....................                                                     [100%]
+20 passed in 45.43s
+
+$ python -m pytest tests/vln/test_scene_approach_planning.py tests/vln/test_target_entry_geometry.py -q
+....................................                                     [100%]
+36 passed in 55.79s
+
+$ python -m pytest tests/vln/test_north_w6_eastward_sweep.py -q
+......................                                                   [100%]
+22 passed in 93.42s (0:01:33)
+
+$ python -m pytest tests/vln/test_north_w6_obstacle_aware_search.py tests/vln/test_north_w6_targeted_capture.py tests/vln/test_north_w6_alternative_connector.py tests/vln/test_north_w6_connector_search.py -q
+............................................                             [100%]
+44 passed in 36.81s

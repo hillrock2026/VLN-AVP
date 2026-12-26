@@ -1,0 +1,26 @@
+{
+  "dataset_id": "learn03-occupancy-sft-v1",
+  "files_sha256": {
+    "README.md": "f778d3b0efeb4ea588fe6c157ab43040dc7af0caf95be07020887d260264efb2",
+    "canonical/test.jsonl": "175c9ee82eb2c8acc910b256909f5c7071f8dbae0e530ba194804fa52395f8a7",
+    "canonical/train.jsonl": "b469293e0a1c040d937acdbc7ad1a1d0a23623cda4934c6a40111a5b8a67e8cd",
+    "canonical/validation.jsonl": "5466b4512add24b0a9353f92be2a99d60c1b6e3848d30c88e56b0df58ee06de4",
+    "canonical_samples.jsonl": "65dc70e90c038c10a5ccccca9c89ed94c8246de033a3f0e7336f2280e12bc5d0",
+    "exclusions.jsonl": "7dbcc56bebdb3d159fca25a286ac146156c18a8a31d786be26d2fd22a84d90fb",
+    "model_ready/production/test.jsonl": "2a2e549135e3a933bb4353c274524a05056cf7c5f0e343f7a719bfff9e526c2e",
+    "model_ready/production/train.jsonl": "937ebe4cccc3fbcbcdef6551f2c6cc77d059d692a988e9222c568df4aefa2eb6",
+    "model_ready/production/validation.jsonl": "ac6c84fd45ca202b6eb6c01d862dea0084180392876b644e23141916e81c572c",
+    "model_ready/test.jsonl": "b37c9dee9180b78e76eca2878afd59442cb17e917225b7a3f7deff5650010041",
+    "model_ready/test_cross_scene.jsonl": "46a085afb4a18484cda81aadfa4587797fa0fd2423f25a6d39e02a3fa243832b",
+    "model_ready/test_same_scene.jsonl": "3677b9ef9ffaaade0659a3d31687368656c936703e9f22ebf7bc9bb565fa61ff",
+    "model_ready/train.jsonl": "4d5e0fb63afbce3a3044dcc8e0236f371ae9241569cb9d9d7df9d04a9383702b",
+    "model_ready/validation.jsonl": "45dc12d652bad9b617d15dccef1754459adacd0efa96205e72143ee4f055e49f",
+    "split_manifest.json": "4e3388c21b125ba1d258e46ecdceca6f7e14a56d18c73134b1ec1b61fac3873d",
+    "stats.json": "972322be8889f47cd0e2a9a32d3512b84a0be071da80c542e0fc2d5aa6947c16",
+    "validation_report.json": "9cd0c5415986514eec3d8110dffcac51a3efeff5f9b42d96f5f6dd07a1cb4aaa"
+  },
+  "generated_utc": "2026-11-14T03:31:50.539967+00:00",
+  "schema": "vln.learn03.dataset_identity.v1",
+  "source_dataset_id": "learn01-occupancy-v1",
+  "split_source_id": "learn02-occupancy-sft-r1"
+}
