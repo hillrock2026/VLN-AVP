@@ -2358,6 +2358,7 @@ def evaluate_joint_staging(
     stop_on_first_robust: bool = True,
     restaging_planner: Callable[..., Any] = plan_reposition,
     retry_full_family: bool = True,
+    experience_preference: Optional[Any] = None,
 ) -> JointSearchResult:
     """Evaluate the staging search's nominal candidates jointly.
 
@@ -2365,6 +2366,13 @@ def evaluate_joint_staging(
     :func:`vln.carla.entry_maneuvers.find_executable_entry_staging_pose`. Its
     candidates already passed the production selector at the nominal pose, so
     only the Restaging plan and the perturbed-endpoint Entry rebuilds are new.
+
+    ``experience_preference`` (WP2-03) is an optional
+    :class:`vln.carla.experience_preference.ExperiencePreference`. When
+    supplied it may reorder the already hard-filtered robust candidates
+    inside safety-equivalence bands of the baseline safety-first order —
+    never across bands, never for infeasible candidates. ``None`` (the
+    default) keeps the exact baseline behavior.
     """
 
     started = time.monotonic()
@@ -2490,6 +2498,21 @@ def evaluate_joint_staging(
 
     evaluations.sort(key=_lexicographic_rank)
     robust.sort(key=_lexicographic_rank)
+    experience_preference_audit: Mapping[str, Any] = {
+        "applied": False,
+        "reason": "no experience preference supplied (baseline ordering)",
+    }
+    if experience_preference is not None and len(robust) > 1:
+        # WP2-03: a bounded soft preference may reorder candidates ONLY
+        # inside safety-equivalence bands of the baseline order. Hard
+        # feasibility is untouched (robust-only input) and a measurably
+        # safer candidate can never be demoted.
+        from vln.carla.experience_preference import apply_experience_preference
+
+        robust_sequence, experience_preference_audit = (
+            apply_experience_preference(robust, experience_preference)
+        )
+        robust = list(robust_sequence)
     if robust:
         status = JOINT_STATUS_ROBUST_EXECUTABLE
         selected = robust[0]
@@ -2525,6 +2548,7 @@ def evaluate_joint_staging(
     stats["nominally_qualified_rows"] = len(rows)
     stats["robust_candidates"] = len(robust)
     stats["uninvoked_candidate_rows"] = max(0, len(rows) - len(evaluations))
+    stats["experience_preference"] = dict(experience_preference_audit)
     return JointSearchResult(
         status=status,
         selected=selected,

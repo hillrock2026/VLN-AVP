@@ -1,0 +1,32 @@
+cap-learn-04-trajectory-to-skill
+7ee76eba8536b02324fc698e15e074709a5388d0
+--- dirty tracked ---
+ M Agent-Kernel/include/agent_kernel/agent/runtime/runtime_invocation_request.hpp
+ M Agent-Kernel/include/agent_kernel/agent/runtime/runtime_submission_result.hpp
+ M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_execution_authority.hpp
+ M Agent-Kernel/include/agent_kernel/runtime_integration/runtime_public_api_adapter.hpp
+ M Agent-Kernel/src/CMakeLists.txt
+ M Agent-Kernel/src/runtime_integration/CMakeLists.txt
+ M Agent-Kernel/src/runtime_integration/runtime_public_api_adapter.cpp
+ M Agent-Kernel/tests/CMakeLists.txt
+ M scripts/carla_cap08c02_live_parking.py
+ M src/vln/carla/joint_staging_feasibility.py
+ M src/vln/carla/north_corridor_inventory.py
+ M src/vln/carla/north_w6_connector_search.py
+ M src/vln/carla/parking_entities.py
+ M src/vln/carla/parking_target_descriptor.py
+ M src/vln/carla/target_profiles.py
+ M src/vln/carla/wp2_live_integration.py
+ M src/vln/memory/__init__.py
+ M src/vln/memory/agent_kernel_memory.py
+ M tests/vln/test_cap15_02_03_scene_derived_planning.py
+ M tests/vln/test_cap18_03_08_40d_failure_semantics_integrity.py
+ M tests/vln/test_north_w6_alternative_connector.py
+--- untracked (top-level summary) ---
+370
+--- files modified by cap-sim-loop-18-wp1 ---
+M src/vln/carla/north_w6_connector_search.py
+M tests/vln/test_cap15_02_03_scene_derived_planning.py
+M tests/vln/test_north_w6_alternative_connector.py
+?? tests/vln/test_cap18_wp1_actuator_feasibility.py
+?? artifacts/cap-sim-loop-18-wp1/ (new task directory)

@@ -29,8 +29,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
@@ -75,11 +76,16 @@ from vln.parking.entry_restaging import (
 __all__ = [
     "WP2_LIVE_INTEGRATION_SCHEMA",
     "WP2_SKILL_GRAPH_EVIDENCE_SCHEMA",
+    "WP2_ENTRY_FAILURE_RECOVERY_SCHEMA",
+    "WP2_RECOVERY_DEFAULT_TIME_BUDGET_S",
     "resolve_live_reverse_profile",
     "resolve_live_forward_evidence",
     "run_live_wp2_r2_staging_planning",
     "apply_wp2_r2_gate_to_requirements",
     "build_wp2_skill_graph_evidence",
+    "run_wp2_entry_failure_recovery",
+    "world_pose_to_restaging_offsets",
+    "restaging_offsets_to_world_pose",
 ]
 
 WP2_LIVE_INTEGRATION_SCHEMA = "vln.carla.wp2_live_integration.v1"
@@ -1897,3 +1903,749 @@ def build_wp2_skill_graph_evidence(
             "ParkingCompletionGate remains the only completion confirmation.",
         ],
     }
+
+# --------------------------------------------------------------------------- #
+# CAP-SIM-LOOP-15-WP1 (+R1): online experience-guided Entry failure recovery
+# --------------------------------------------------------------------------- #
+
+WP2_ENTRY_FAILURE_RECOVERY_SCHEMA = "vln.carla.wp2_entry_failure_recovery.v1"
+
+#: Verdicts, strictly fail-closed. Nothing here is ever an execution
+#: authorization; ``planning_feasible`` speaks only about pre-screened
+#: planner output handed to the production restaging search.
+_WP2_RECOVERY_VERDICT_SAFE_STOP = "SAFE_STOP"
+_WP2_RECOVERY_VERDICT_DEFERRED_REOBSERVE = "DEFERRED_REOBSERVE"
+_WP2_RECOVERY_VERDICT_READY = "RECOVERY_CANDIDATES_READY"
+_WP2_RECOVERY_VERDICT_NO_FEASIBLE = "NO_FEASIBLE_CANDIDATE"
+_WP2_RECOVERY_VERDICT_ERROR = "ERROR_FAIL_CLOSED"
+#: Non-blocking skip: a structured, hard-fact-free eligible Entry
+#: rejection whose own inputs are insufficient for the WP2 PRE-SCREEN
+#: (e.g. the entry result recorded no obstacle points). The baseline
+#: Restaging lifecycle — which re-measures and runs its own evidence
+#: machinery — proceeds unchanged; WP2 simply contributes no handoff.
+#: This is distinct from DEFERRED_REOBSERVE, which asserts the scene
+#: evidence itself is stale/insufficient and must block.
+_WP2_RECOVERY_VERDICT_SKIPPED_INPUTS = "SKIPPED_INSUFFICIENT_PRESCREEN_INPUTS"
+
+_RECOVERY_HARD_STOP_CLASSES = ("HARD_SAFETY", "AUTHORIZATION", "UNKNOWN")
+
+#: Default online time budget for the whole WP2 recovery stage. The
+#: stage runs synchronously before the production restaging search, so
+#: it must not consume the evidence validity window; an insufficient
+#: budget defers (REOBSERVE) instead of planning on stale evidence.
+#: 150 s covers the default 6-invocation pre-screen budget at the
+#: conservative 20 s/invocation estimate plus admission overhead;
+#: anything smaller defers honestly rather than running over.
+WP2_RECOVERY_DEFAULT_TIME_BUDGET_S = 150.0
+
+#: Conservative per-invocation cost estimate of the pre-screen selector
+#: call, used to decide BEFORE invoking the selector whether the
+#: remaining time budget can honour the requested invocation budget.
+WP2_RECOVERY_ESTIMATED_SELECTOR_INVOCATION_S = 20.0
+
+
+def _live_pose_from_state(
+    current_state: Mapping[str, Any],
+) -> Optional[tuple[float, float, float]]:
+    x = _finite(current_state.get("x"))
+    y = _finite(current_state.get("y"))
+    yaw = _finite(current_state.get("yaw_rad"))
+    if yaw is None:
+        yaw_deg = _finite(current_state.get("yaw_deg"))
+        yaw = None if yaw_deg is None else math.radians(yaw_deg)
+    if None in (x, y, yaw):
+        return None
+    return (float(x), float(y), float(yaw))
+
+
+def _target_metadata(target: Any) -> dict:
+    if target is None:
+        return {}
+    if isinstance(target, Mapping):
+        return dict(target)
+    if hasattr(target, "to_metadata"):
+        return dict(target.to_metadata())
+    return {}
+
+
+def world_pose_to_restaging_offsets(
+    pose: Sequence[float],
+    *,
+    reference_xy: Sequence[float],
+    reference_heading_rad: float,
+) -> tuple[float, float, float]:
+    """Convert a candidate world pose into production restaging offsets.
+
+    Exact inverse of the production staging-grid reconstruction in
+    ``vln.carla.entry_maneuvers._find_executable_entry_staging_pose_impl``
+    (``x = ref + left*lateral - forward*longitudinal``, reference = the
+    alignment reference pose, NOT the current ego pose). Use the SAME
+    ``reference_xy`` / ``reference_heading_rad`` the restaging search
+    will use, and the reconstructed pose equals the candidate world
+    pose bit-for-bit (heading wrapped to (-180, 180] deg).
+    """
+
+    x, y, yaw = float(pose[0]), float(pose[1]), float(pose[2])
+    rx, ry = float(reference_xy[0]), float(reference_xy[1])
+    heading = float(reference_heading_rad)
+    forward = (math.cos(heading), math.sin(heading))
+    left = (-math.sin(heading), math.cos(heading))
+    dx, dy = x - rx, y - ry
+    lateral = dx * left[0] + dy * left[1]
+    longitudinal = -(dx * forward[0] + dy * forward[1])
+    heading_offset_deg = math.degrees(
+        math.atan2(math.sin(yaw - heading), math.cos(yaw - heading))
+    )
+    return (lateral, longitudinal, heading_offset_deg)
+
+
+def restaging_offsets_to_world_pose(
+    offsets: Sequence[float],
+    *,
+    reference_xy: Sequence[float],
+    reference_heading_rad: float,
+) -> tuple[float, float, float]:
+    """Reconstruct the world pose from production restaging offsets."""
+
+    lateral, longitudinal, heading_offset_deg = (
+        float(offsets[0]),
+        float(offsets[1]),
+        float(offsets[2]),
+    )
+    rx, ry = float(reference_xy[0]), float(reference_xy[1])
+    heading = float(reference_heading_rad)
+    forward = (math.cos(heading), math.sin(heading))
+    left = (-math.sin(heading), math.cos(heading))
+    x = rx + left[0] * lateral - forward[0] * longitudinal
+    y = ry + left[1] * lateral - forward[1] * longitudinal
+    yaw = heading + math.radians(heading_offset_deg)
+    return (x, y, yaw)
+
+
+def run_wp2_entry_failure_recovery(
+    *,
+    task_id: str,
+    entry_result: Mapping[str, Any],
+    current_state: Mapping[str, Any],
+    obstacle_points: Sequence[Sequence[float]],
+    target: Any,
+    session_id: Optional[str] = None,
+    run_identity: Optional[str] = None,
+    user_instruction: Optional[str] = None,
+    task_constraints: Optional[Mapping[str, Any]] = None,
+    episode_library: Sequence[Any] = (),
+    episode_library_source: Optional[str] = None,
+    now_utc: Optional[datetime] = None,
+    max_selector_invocations: int = 6,
+    stop_after_feasible: int = 3,
+    selector_budget_source: str = "explicit",
+    time_budget_s: Optional[float] = None,
+    estimated_selector_invocation_s: float = (
+        WP2_RECOVERY_ESTIMATED_SELECTOR_INVOCATION_S
+    ),
+    deadline_utc: Optional[datetime] = None,
+    evidence_expires_at_utc: Optional[datetime] = None,
+    lateral_offsets: Optional[Sequence[float]] = None,
+    longitudinal_offsets: Optional[Sequence[float]] = None,
+    heading_offsets_deg: Optional[Sequence[float]] = None,
+) -> dict:
+    """Experience-guided Entry-failure recovery on live evidence only.
+
+    Invoked by the online parking orchestration after an *eligible* Entry
+    planning failure, this runs the existing WP2 chain end to end on the
+    current run's own evidence:
+
+        Entry Failure -> WP2 Live Integration -> Experience Retrieval ->
+        Applicability -> Recovery Proposal -> Restaging Candidate
+        Handoff (world poses) -> Pre-Screen Entry Selector
+
+    Evidence levels (R1-1): the proposal's selector calls are a bounded
+    PRE-SCREEN (fixed/alternate production route audit per pose, no
+    closed-loop evidence, no recovery families, no alignment replan).
+    Candidates that pass are *pre-screened candidates* — never
+    production ``execution_ready``. Production feasibility is decided
+    exclusively by the existing Restaging/Entry search with live
+    evidence; this function does not re-run expensive audits to obtain
+    a production label.
+
+    Handoff (R1-2): pre-screened candidates are handed over as explicit
+    WORLD poses. The online caller converts them to restaging offsets
+    with :func:`world_pose_to_restaging_offsets` against the same
+    alignment reference the restaging search uses, so
+    ``WP2 candidate world pose == Restaging reconstructed world pose``.
+
+    Time budget (R1-4): ``deadline_utc`` (or ``time_budget_s`` from
+    ``now_utc``) bounds the whole stage. An insufficient budget defers
+    with ``DEFERRED_REOBSERVE`` instead of planning on evidence the
+    delay would render stale; per-stage durations are recorded.
+
+    Fail-closed contract (R1-5): hard-stop / authorization / unknown
+    classifications, and any internal error in the ONLINE caller,
+    must block the current recovery execution path; an evidence-class
+    failure defers to re-observation. ``execution_authorized`` and
+    ``parking_completed`` are False by construction.
+    """
+
+    # Lazy imports keep the vln.carla -> vln.memory import edge out of
+    # package initialization (vln.memory pulls parking/completion which
+    # imports back into vln.carla).
+    from vln.carla.experience_preference import build_experience_preference
+    from vln.memory.episode_retrieval import (
+        EpisodeSceneQuery,
+        retrieve_episodes,
+    )
+    from vln.memory.experience_applicability import (
+        evaluate_experience_applicability,
+    )
+    from vln.parking.entry_failure_replanning import (
+        DIVERSITY_REPLAY_FAMILY,
+        PRE_SCREEN_CONFIGURATION,
+        PROPOSAL_EVIDENCE_INSUFFICIENT,
+        PROPOSAL_FEASIBLE,
+        build_entry_planning_proposal,
+    )
+    from vln.skills.task_continuation import (
+        classify_stage_failure,
+        extract_safety_facts,
+    )
+
+    started_monotonic = time.monotonic()
+    # Single consistent time base (R2-4): deadline arithmetic always uses
+    # the real wall clock; ``now_utc`` is recorded metadata only, never a
+    # deadline anchor.
+    now = datetime.now(timezone.utc)
+    recorded_event_time = now_utc or now
+    if deadline_utc is None:
+        budget_s = (
+            WP2_RECOVERY_DEFAULT_TIME_BUDGET_S
+            if time_budget_s is None
+            else float(time_budget_s)
+        )
+        deadline = now + timedelta(seconds=budget_s)
+    else:
+        deadline = deadline_utc
+        budget_s = (deadline - now).total_seconds()
+    if evidence_expires_at_utc is not None:
+        # The effective deadline never outlives the evidence: planning
+        # past the validity window would consume exactly the freshness
+        # the subsequent execution needs. No TTL is extended.
+        if evidence_expires_at_utc < now:
+            evidence_expired_at_admission = True
+        else:
+            evidence_expired_at_admission = False
+            deadline = min(deadline, evidence_expires_at_utc)
+    else:
+        evidence_expired_at_admission = False
+    chain: list[dict[str, Any]] = []
+    stage_timings: dict[str, float] = {}
+    entry_result = entry_result if isinstance(entry_result, Mapping) else {}
+
+    def _record(
+        verdict: str,
+        *,
+        proposal: Any = None,
+        retrieval: Any = None,
+        applicability: Any = None,
+        preference: Any = None,
+        handoff: Any = None,
+        reasons: Optional[Sequence[str]] = None,
+        planning_feasible: bool = False,
+    ) -> dict:
+        return {
+            "schema": WP2_ENTRY_FAILURE_RECOVERY_SCHEMA,
+            "task_id": task_id,
+            "identity": {
+                "task_id": task_id,
+                "session_id": session_id,
+                "run_identity": run_identity,
+                "user_instruction": user_instruction,
+            },
+            "verdict": verdict,
+            "planning_feasible": planning_feasible,
+            "production_feasibility": (
+                "PENDING_RESTAGING_VALIDATION" if planning_feasible else "NONE"
+            ),
+            "execution_authorized": False,
+            "parking_completed": False,
+            "chain": chain,
+            "proposal": proposal,
+            "experience_retrieval": retrieval,
+            "applicability": applicability,
+            "experience_preference": preference,
+            "restaging_candidate_handoff": handoff or {},
+            "configuration": {
+                "selector_budget": {
+                    "max_invocations": int(max_selector_invocations),
+                    "source": str(selector_budget_source),
+                },
+                "time_budget": {
+                    "budget_s": (
+                        None if deadline_utc is not None else budget_s
+                    ),
+                    "deadline_utc": deadline.astimezone(timezone.utc).isoformat(),
+                    "estimated_selector_invocation_s": float(
+                        estimated_selector_invocation_s
+                    ),
+                    "evidence_expires_at_utc": (
+                        None
+                        if evidence_expires_at_utc is None
+                        else evidence_expires_at_utc.astimezone(
+                            timezone.utc
+                        ).isoformat()
+                    ),
+                    "guarantee": (
+                        "soft budget: checked between stages and between "
+                        "selector invocations, never a preemptive hard "
+                        "deadline; no TTL is extended"
+                    ),
+                },
+                "episode_library_supplied": bool(list(episode_library)),
+                "experience_memory_online_default": (
+                    "disabled unless an episode library is configured "
+                    "(online script default: no --wp2-recovery-library)"
+                ),
+            },
+            "stage_timings_s": {
+                key: round(value, 3) for key, value in stage_timings.items()
+            },
+            "elapsed_s": round(time.monotonic() - started_monotonic, 3),
+            "reasons": [str(item) for item in (reasons or ())],
+            "non_claims": [
+                "Pre-screened planning evidence only; never Kernel "
+                "authorization or parking completion.",
+                "A pre-screen pass is NOT production execution readiness; "
+                "production feasibility is decided by the live "
+                "Restaging/Entry search.",
+                "Historical episode poses/obstacles never replace current "
+                "CARLA evidence; retrieval contributes preferences and "
+                "checks only.",
+                "Production selector hard constraints unchanged; no "
+                "direction preference forced.",
+                "The existing Restaging/Reobservation lifecycle and Kernel "
+                "path are untouched.",
+            ],
+        }
+
+    def _defer_reobserve(reasons: Sequence[str]) -> dict:
+        chain.append(
+            {
+                "step": "FAIL_CLOSED_GUARD",
+                "decision": "re-observation required before replanning",
+                "reasons": [str(item) for item in reasons],
+            }
+        )
+        return _record(_WP2_RECOVERY_VERDICT_DEFERRED_REOBSERVE, reasons=reasons)
+
+    # ---- step 1: the live Entry failure event --------------------------
+    entry_error = entry_result.get("error")
+    entry_error = entry_error if isinstance(entry_error, str) else None
+    facts = extract_safety_facts(entry_result)
+    # R2-1: a normal eligible Entry rejection is recognized from its
+    # structured facts alone (the same signature ``restaging_eligibility``
+    # admits) even when no error string was recorded. The PLANNING hint
+    # is only applied when there is no error text to classify — hard
+    # safety facts and hard reason markers always keep precedence, and
+    # an error string keeps its own keyword classification.
+    suggestion = entry_result.get("entry_staging_suggestion")
+    structured_eligible_rejection = (
+        isinstance(suggestion, Mapping)
+        and suggestion.get("status")
+        in ("EXECUTABLE_STAGING_FOUND", "SEARCH_BUDGET_EXHAUSTED")
+        and entry_result.get("decision") == "ENTRY_REJECTED"
+        and entry_result.get("entry_completed") is not True
+        and int(entry_result.get("kernel_executions") or 0) == 0
+    )
+    classification_hint = (
+        "PLANNING" if (not entry_error and structured_eligible_rejection) else None
+    )
+    production_class = classify_stage_failure(
+        "ENTRY",
+        failure_class=classification_hint,
+        reason=entry_error or "",
+        verifier_safety=bool(facts.get("verifier_safety")),
+        kernel_denied=bool(facts.get("kernel_denied")),
+        collision=bool(facts.get("collision")),
+        motion_unknown=bool(facts.get("kernel_unknown")),
+    ).value
+    chain.append(
+        {
+            "step": "ENTRY_FAILURE",
+            "entry_status": entry_result.get("status"),
+            "entry_decision": entry_result.get("decision"),
+            "entry_error": entry_error,
+            "kernel_executions": entry_result.get("kernel_executions"),
+            "entry_completed": entry_result.get("entry_completed"),
+            "production_failure_class": production_class,
+            "classification_hint": classification_hint,
+            "structured_eligible_rejection": structured_eligible_rejection,
+            "safety_facts": {
+                key: bool(facts.get(key))
+                for key in (
+                    "collision",
+                    "kernel_denied",
+                    "kernel_failed",
+                    "kernel_request_failed",
+                    "kernel_unknown",
+                    "verifier_safety",
+                    "operator_abort",
+                )
+            },
+        }
+    )
+
+    # ---- step 2: WP2 live integration admission ------------------------
+    chain.append(
+        {
+            "step": "WP2_LIVE_INTEGRATION",
+            "entrypoint": (
+                "vln.carla.wp2_live_integration.run_wp2_entry_failure_recovery"
+            ),
+            "session_id": session_id,
+            "run_identity": run_identity,
+            "now_utc": recorded_event_time.astimezone(timezone.utc).isoformat(),
+        }
+    )
+    if production_class in _RECOVERY_HARD_STOP_CLASSES:
+        chain.append(
+            {
+                "step": "FAIL_CLOSED_GUARD",
+                "production_failure_class": production_class,
+                "decision": (
+                    "SAFE_STOP: no proposal is generated and the online "
+                    "caller must block the current recovery execution path"
+                ),
+            }
+        )
+        return _record(
+            _WP2_RECOVERY_VERDICT_SAFE_STOP,
+            reasons=[
+                "entry failure classification "
+                f"{production_class} stays in the HARD_STOP family; "
+                "it cannot be converted into ordinary recovery success"
+            ],
+        )
+
+    # ---- live evidence (current run measurements only) -----------------
+    live_pose = _live_pose_from_state(current_state)
+    obstacles = tuple(
+        (float(point[0]), float(point[1]))
+        for point in (obstacle_points or ())
+        if isinstance(point, (list, tuple))
+        and len(point) >= 2
+        and _finite(point[0]) is not None
+        and _finite(point[1]) is not None
+    )
+    target_meta = _target_metadata(target)
+    bay_polygon = target_meta.get("bay_polygon")
+    bay_id = target_meta.get("bay_id")
+    slot_node_id = target_meta.get("slot_node_id")
+    missing_live: list[str] = []
+    if live_pose is None:
+        missing_live.append("current_measured_ego_pose")
+    if not obstacles:
+        missing_live.append("current_obstacle_evidence")
+    if not bay_polygon:
+        missing_live.append("target_bay_polygon")
+    if not bay_id or not slot_node_id:
+        missing_live.append("target_identity")
+    if production_class == "EVIDENCE":
+        return _defer_reobserve(
+            [
+                "entry failure classification EVIDENCE requires fresh "
+                "evidence acquisition (REOBSERVE); no recovery proposal "
+                "is generated from evidence-starved state"
+            ]
+        )
+    if missing_live:
+        # R2-1/R2-2 distinction: for a normal (planning-class) eligible
+        # rejection, missing PRE-SCREEN inputs are a WP2-enrichment
+        # limitation, not scene-evidence starvation — the baseline
+        # Restaging lifecycle (which re-measures and re-validates its own
+        # evidence) proceeds unchanged and WP2 contributes no handoff.
+        chain.append(
+            {
+                "step": "FAIL_CLOSED_GUARD",
+                "decision": (
+                    "WP2 pre-screen skipped; baseline restaging proceeds"
+                ),
+                "missing_prescreen_inputs": missing_live,
+            }
+        )
+        return _record(
+            _WP2_RECOVERY_VERDICT_SKIPPED_INPUTS,
+            reasons=[
+                "insufficient inputs for the WP2 pre-screen: "
+                + ", ".join(missing_live)
+                + "; the baseline restaging lifecycle proceeds unchanged"
+            ],
+        )
+
+    # ---- time budget / evidence freshness gates (R1-4/R2-4): never plan
+    # on evidence the planning delay itself would render stale.
+    if evidence_expired_at_admission:
+        return _defer_reobserve(
+            [
+                "wp2_evidence_expired_before_recovery: the entry evidence "
+                "validity window had already closed; re-observation is "
+                "required before any replanning"
+            ]
+        )
+    if datetime.now(timezone.utc) >= deadline:
+        return _defer_reobserve(
+            [
+                "wp2_time_budget_exhausted_before_experience_retrieval: "
+                f"{budget_s:.1f}s budget already elapsed at admission"
+            ]
+        )
+
+    # ---- step 3: experience retrieval on the live scene ----------------
+    retrieval_started = time.monotonic()
+    query = EpisodeSceneQuery(
+        bay_id=str(bay_id),
+        slot_node_id=str(slot_node_id),
+        bay_polygon=bay_polygon,
+        obstacle_points=obstacles,
+        ego_pose=live_pose,
+        ego_measurements={
+            key: value
+            for key, value in dict(current_state).items()
+            if _finite(value) is not None or isinstance(value, (str, int))
+        },
+        task_constraints=dict(task_constraints or {}),
+        current_stage="ENTRY",
+    )
+    library = list(episode_library)
+    retrieval_meta: dict[str, Any] = {
+        "library_size": len(library),
+        "library_source": episode_library_source,
+    }
+    preference = None
+    preference_meta: dict[str, Any] = {}
+    applicability_summaries: list[dict[str, Any]] = []
+    if library:
+        retrieval = retrieve_episodes(query, library)
+        evaluations = [
+            evaluate_experience_applicability(match, query)
+            for match in retrieval.matches
+        ]
+        preference = build_experience_preference(evaluations)
+        retrieval_meta.update(
+            {
+                "status": retrieval.status,
+                "match_count": len(retrieval.matches),
+                "relevant_episode_ids": [
+                    match.episode_id for match in retrieval.relevant
+                ],
+                "match_episode_ids": [
+                    match.episode_id for match in retrieval.matches
+                ],
+            }
+        )
+        applicability_summaries = [
+            evaluation.to_dict() for evaluation in evaluations
+        ]
+        preference_meta = dict(preference.to_metadata())
+    else:
+        retrieval_meta["status"] = "unavailable_no_library"
+    stage_timings["experience_retrieval"] = (
+        time.monotonic() - retrieval_started
+    )
+    chain.append(
+        {
+            "step": "EXPERIENCE_RETRIEVAL",
+            **{
+                key: retrieval_meta.get(key)
+                for key in (
+                    "status",
+                    "library_size",
+                    "library_source",
+                    "match_count",
+                    "relevant_episode_ids",
+                )
+            },
+        }
+    )
+
+    # ---- step 4: applicability -----------------------------------------
+    # (computed inside the retrieval stage above; timed together — the
+    # per-stage split is recorded as zero for applicability itself)
+    applicable_count = sum(
+        1
+        for item in applicability_summaries
+        if item.get("applicability") == "APPLICABLE"
+    )
+    stage_timings["applicability"] = 0.0
+    chain.append(
+        {
+            "step": "APPLICABILITY",
+            "evaluation_count": len(applicability_summaries),
+            "applicable_count": applicable_count,
+        }
+    )
+
+    # ---- time budget gate before the selector pre-screen ---------------
+    estimated_proposal_s = (
+        int(max_selector_invocations) * float(estimated_selector_invocation_s)
+    )
+    remaining_s = (deadline - datetime.now(timezone.utc)).total_seconds()
+    if remaining_s < estimated_proposal_s:
+        return _defer_reobserve(
+            [
+                "wp2_time_budget_insufficient_for_proposal: "
+                f"{remaining_s:.1f}s remaining < {estimated_proposal_s:.1f}s "
+                f"estimated for {int(max_selector_invocations)} pre-screen "
+                "selector invocations; refusing to plan on evidence the "
+                "planning delay would render stale"
+            ]
+        )
+
+    # ---- step 5: recovery proposal through the bounded pre-screen ------
+    if lateral_offsets is None:
+        lateral_offsets = DIVERSITY_REPLAY_FAMILY["lateral_offsets_m"]
+    if longitudinal_offsets is None:
+        longitudinal_offsets = DIVERSITY_REPLAY_FAMILY[
+            "longitudinal_offsets_m"
+        ]
+    if heading_offsets_deg is None:
+        heading_offsets_deg = DIVERSITY_REPLAY_FAMILY["heading_offsets_deg"]
+    scene_inputs = {
+        "bay_id": str(bay_id),
+        "slot_node_id": str(slot_node_id),
+        "start_pose": live_pose,
+        "bay_polygon": bay_polygon,
+        "footprint": target_meta.get("footprint"),
+        "obstacle_points": [list(point) for point in obstacles],
+        "provenance": {
+            "pose": "live measured ego state (current run)",
+            "obstacles": "entry stage live obstacle evidence (current run)",
+            "target": "current bound alignment target",
+            "note": (
+                "no historical episode pose or obstacle set is "
+                "substituted for this live evidence"
+            ),
+        },
+    }
+    proposal_started = time.monotonic()
+    proposal = build_entry_planning_proposal(
+        task_id=task_id,
+        scene_inputs=scene_inputs,
+        experience_preference=preference,
+        retrieved_episode_ids=retrieval_meta.get("relevant_episode_ids") or (),
+        scene_scope="live_inputs",
+        lateral_offsets=lateral_offsets,
+        longitudinal_offsets=longitudinal_offsets,
+        heading_offsets_deg=heading_offsets_deg,
+        max_selector_invocations=int(max_selector_invocations),
+        stop_after_feasible=int(stop_after_feasible),
+        deadline_utc=deadline,
+    )
+    stage_timings["recovery_proposal"] = (
+        time.monotonic() - proposal_started
+    )
+    proposal_dict = proposal.to_dict()
+    ranking = (proposal_dict.get("experience") or {}).get(
+        "ranking_explanation", {}
+    )
+    baseline_order = list(ranking.get("baseline_order") or ())
+    augmented_order = list(ranking.get("augmented_order") or baseline_order)
+    chain.append(
+        {
+            "step": "RECOVERY_PROPOSAL",
+            "proposal_status": proposal.status,
+            "recovery_scope": proposal.recovery_scope,
+            "candidate_evidence_level": "PRE_SCREEN",
+            "experience_preference_generated": preference is not None,
+            "candidate_order_changed": (
+                preference is not None and baseline_order != augmented_order
+            ),
+        }
+    )
+
+    feasible = [
+        item for item in proposal.candidates if item["execution_ready"]
+    ]
+    handoff: dict[str, Any] = {
+        "candidate_evidence_level": "PRE_SCREEN",
+        "production_validation": (
+            "deferred to the existing production Restaging/Entry search "
+            "(live evidence, unchanged gates, Kernel authorization)"
+        ),
+        "conversion": (
+            "caller converts each world pose with "
+            "world_pose_to_restaging_offsets against the SAME alignment "
+            "reference the restaging search uses"
+        ),
+        "candidates": [],
+    }
+    if feasible:
+        handoff["candidates"] = [
+            {
+                "candidate_id": item["candidate_id"],
+                "world_pose": list(item["pose"]),
+                "evidence_level": "PRE_SCREEN",
+            }
+            for item in feasible
+        ]
+        chain.append(
+            {
+                "step": "RESTAGING_CANDIDATE_HANDOFF",
+                "candidate_count": len(feasible),
+                "candidate_ids": [item["candidate_id"] for item in feasible],
+                "world_poses": [item["pose"] for item in feasible],
+                "candidate_evidence_level": "PRE_SCREEN",
+                "production_validation": (
+                    "deferred_to_production_restaging_search"
+                ),
+            }
+        )
+        chain.append(
+            {
+                "step": "PRE_SCREEN_ENTRY_SELECTOR",
+                "registry": PRE_SCREEN_CONFIGURATION["selector_registry"],
+                "configuration": dict(PRE_SCREEN_CONFIGURATION),
+                "selector_key": [str(bay_id), str(slot_node_id)],
+                "invocation_count": len(
+                    proposal_dict.get("selector_invocations") or []
+                ),
+                "pre_screen_pass_count": proposal.candidate_lifecycle[
+                    "hard_constraint_passed"
+                ],
+                "note": (
+                    "bounded pre-screen audit; NOT the production "
+                    "execution verdict — production feasibility is "
+                    "decided by the live Restaging/Entry search"
+                ),
+            }
+        )
+
+    verdict: str
+    planning_feasible = False
+    if proposal.status == PROPOSAL_FEASIBLE:
+        verdict = _WP2_RECOVERY_VERDICT_READY
+        planning_feasible = True
+        reasons = [
+            f"{len(feasible)} pre-screened candidate pose(s) handed to "
+            "the production restaging search; production feasibility, "
+            "execution and authorization remain with the existing "
+            "Restaging lifecycle and Kernel path"
+        ]
+    elif proposal.status == PROPOSAL_EVIDENCE_INSUFFICIENT:
+        verdict = _WP2_RECOVERY_VERDICT_DEFERRED_REOBSERVE
+        reasons = ["proposal scene inputs incomplete: re-observe first"]
+    else:
+        verdict = _WP2_RECOVERY_VERDICT_NO_FEASIBLE
+        reasons = [
+            "no pre-screen-feasible candidate under the unchanged "
+            "production constraints; per-candidate rejection reasons "
+            "preserved"
+        ]
+    return _record(
+        verdict,
+        proposal=proposal_dict,
+        retrieval=retrieval_meta,
+        applicability=applicability_summaries,
+        preference=preference_meta,
+        handoff=handoff,
+        reasons=reasons,
+        planning_feasible=planning_feasible,
+    )

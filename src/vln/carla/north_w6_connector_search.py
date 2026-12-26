@@ -34,6 +34,7 @@ from vln.carla.north_strip_w6_reassessment import (
     footprint_obstacle_clearance,
     load_evidence,
 )
+from vln.carla.route_control import MAX_STEER_EFF, STEER_COMMAND_LIMIT
 from vln.carla.target_slot_geometry import NORTH_STRIP_CANDIDATE
 from vln.carla.target_slot_usability import assess_north_strip_usability
 
@@ -41,6 +42,7 @@ __all__ = [
     "CLASS_FEASIBLE_UNDER_KNOWN_GEOMETRY",
     "CLASS_INFEASIBLE_WITHIN_SEARCHED_FAMILY",
     "CLASS_UNKNOWN",
+    "COMMANDABLE_STEER_LIMIT_DEG",
     "DEFAULT_CORRIDOR_EVIDENCE_DIR",
     "DEFAULT_REASSESSMENT_EVIDENCE_DIR",
     "GEARS",
@@ -79,6 +81,15 @@ DEFAULT_INVENTORY_EVIDENCE_DIR = (
 CLASS_FEASIBLE_UNDER_KNOWN_GEOMETRY = "FEASIBLE_UNDER_KNOWN_GEOMETRY"
 CLASS_INFEASIBLE_WITHIN_SEARCHED_FAMILY = "INFEASIBLE_WITHIN_SEARCHED_FAMILY"
 CLASS_UNKNOWN = "UNKNOWN"
+#: Effective steering limit the production command laws can actually request:
+#: every controller clamps its normalized command to
+#: ``STEER_COMMAND_LIMIT`` of ``MAX_STEER_EFF``, so an arc needing more than
+#: this wheel angle cannot be commanded without saturation. The evaluator
+#: enforces ``min(w6.max_steer_rad, this)`` -- it can only tighten a scene's
+#: model limit, never widen the commandable limit.
+COMMANDABLE_STEER_LIMIT_DEG = (
+    math.degrees(MAX_STEER_EFF) * STEER_COMMAND_LIMIT
+)
 CLASSIFICATIONS = frozenset(
     {
         CLASS_FEASIBLE_UNDER_KNOWN_GEOMETRY,
@@ -1299,6 +1310,15 @@ def evaluate_candidate(
 
     max_steer_deg = 0.0
     min_radius: Optional[float] = None
+    # CAP-SIM-LOOP-18-WP1: the hard steering gate is the effective commandable
+    # limit (MAX_STEER_EFF * STEER_COMMAND_LIMIT = 40.5 deg), because the
+    # production Pure-Pursuit/parking command laws clamp the normalized steer
+    # command at STEER_COMMAND_LIMIT; a path needing more than this cannot be
+    # tracked without command saturation. A scene-provided max_steer_rad below
+    # the commandable limit still rules.
+    steering_cap_deg = min(
+        math.degrees(w6.max_steer_rad), COMMANDABLE_STEER_LIMIT_DEG
+    )
     for primitive in candidate.primitives:
         steer = primitive.required_steer_deg(w6.wheelbase_m)
         max_steer_deg = max(max_steer_deg, steer)
@@ -1308,11 +1328,11 @@ def evaluate_candidate(
                 if min_radius is None
                 else min(min_radius, primitive.radius_m)
             )
-        if steer > math.degrees(w6.max_steer_rad) + _EPS:
+        if steer > steering_cap_deg + _EPS:
             hard_failures.append(
                 "steering_limit_exceeded:"
                 f"{steer:.3f}deg>"
-                f"{math.degrees(w6.max_steer_rad):.3f}deg"
+                f"{steering_cap_deg:.3f}deg"
             )
     curvature_step = 0.0
     previous_steer = 0.0
@@ -1509,7 +1529,7 @@ def evaluate_candidate(
         sample_count=len(poses),
         sample_step_m=config.sample_step_m,
         max_required_steer_deg=max_steer_deg,
-        steering_margin_deg=math.degrees(w6.max_steer_rad) - max_steer_deg,
+        steering_margin_deg=steering_cap_deg - max_steer_deg,
         min_arc_radius_m=min_radius,
         min_known_clearance_m=min_known,
         min_known_obstacle_id=min_known_id,

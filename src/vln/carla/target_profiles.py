@@ -191,6 +191,21 @@ PARKING_TARGET_PROFILES: Mapping[tuple[str, str], ParkingTargetProfile] = {
 }
 
 
+def register_dynamic_profile(
+    descriptor: "ParkingTargetDescriptor",
+) -> ParkingTargetProfile:
+    """Register the production profile for a runtime-built descriptor."""
+
+    key = (descriptor.bay_id, descriptor.slot_node_id)
+    if key in _LEGACY_PROFILES:
+        raise ValueError(f"dynamic profile {key!r} collides with a legacy bay")
+    if key in PARKING_TARGET_PROFILES:
+        raise ValueError(f"dynamic profile {key!r} is already registered")
+    profile = _profile_from_descriptor(descriptor)
+    PARKING_TARGET_PROFILES[key] = profile
+    return profile
+
+
 def resolve_target_profile(
     bay_id: str, slot_node_id: str
 ) -> ParkingTargetProfile | None:

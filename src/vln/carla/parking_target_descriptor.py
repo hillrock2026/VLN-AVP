@@ -689,14 +689,53 @@ def load_descriptor_from_measured_json(
     Missing or inconsistent evidence is fail-closed; no value is defaulted.
     """
 
+    bay_payload = _load_json(bay_geometry_path)["bay"]
+    entry_payload = _load_json(entry_plan_path)
+    occupancy_payload = None
+    if occupancy_path is not None and occupancy_path.is_file():
+        occupancy_payload = _load_json(occupancy_path)
+    return _descriptor_from_measured_payloads(
+        bay_payload,
+        entry_payload,
+        occupancy_payload,
+        target_id=target_id,
+        bay_id=bay_id,
+        slot_node_id=slot_node_id,
+        map_name=map_name,
+        geometry_provenance=(
+            str(bay_geometry_path.relative_to(_REPO_ROOT)),
+            str(entry_plan_path.relative_to(_REPO_ROOT)),
+        ),
+        occupancy_provenance=(
+            ()
+            if occupancy_payload is None
+            else (str(occupancy_path.relative_to(_REPO_ROOT)),)  # type: ignore[union-attr]
+        ),
+        live_region_polygon=live_region_polygon,
+    )
+
+
+def _descriptor_from_measured_payloads(
+    bay_payload: Mapping[str, Any],
+    entry_payload: Mapping[str, Any],
+    occupancy_payload: Optional[Mapping[str, Any]],
+    *,
+    target_id: str,
+    bay_id: str,
+    slot_node_id: str,
+    map_name: str,
+    geometry_provenance: tuple[str, ...],
+    occupancy_provenance: tuple[str, ...],
+    live_region_polygon: Optional[Sequence[Sequence[float]]] = None,
+) -> ParkingTargetDescriptor:
+    """Descriptor from in-memory measured payloads (shared factory body)."""
+
     from vln.carla.target_entry_geometry import (
         BayGeometry,
         EntryPlan,
         WheelStopSpec,
     )
 
-    bay_payload = _load_json(bay_geometry_path)["bay"]
-    entry_payload = _load_json(entry_plan_path)
     slot_polygon = _polygon(bay_payload["slot_polygon"], "slot_polygon")
     envelope_payload = bay_payload["envelope_m"]
     usable_payload = bay_payload["usable_region_m"]
@@ -786,22 +825,15 @@ def load_descriptor_from_measured_json(
             "boundary remains unverified"
         ),
     )
-    geometry_provenance = (
-        str(bay_geometry_path.relative_to(_REPO_ROOT)),
-        str(entry_plan_path.relative_to(_REPO_ROOT)),
-    )
     occupancy_status = OCCUPANCY_UNKNOWN
-    occupancy_provenance: tuple[str, ...] = ()
     occupancy_captured_at: Optional[str] = None
     occupancy_freshness = "NOT_OBSERVED"
     occupancy_evidence: dict[str, Any] = {
         "status": OCCUPANCY_UNKNOWN,
         "reason": "no current live occupancy capture in this task",
     }
-    if occupancy_path is not None and occupancy_path.is_file():
-        occupancy_payload = _load_json(occupancy_path)
+    if occupancy_payload is not None:
         capture = occupancy_payload.get("capture") or {}
-        occupancy_provenance = (str(occupancy_path.relative_to(_REPO_ROOT)),)
         occupancy_captured_at = capture.get("captured_at_utc")
         occupancy_freshness = "STALE_HISTORICAL"
         occupancy_evidence = {
@@ -878,6 +910,41 @@ PARKING_TARGET_DESCRIPTORS: Mapping[str, ParkingTargetDescriptor] = {
     descriptor.target_id: descriptor
     for descriptor in (_bay03_descriptor(), _bay11_descriptor(), _east11_descriptor())
 }
+
+#: Bay ids that only ever exist through the static factories above; a
+#: dynamic bridge may never claim one of these identities.
+STATIC_BAY_IDS = frozenset(
+    descriptor.bay_id for descriptor in PARKING_TARGET_DESCRIPTORS.values()
+)
+
+
+def register_dynamic_descriptor(
+    descriptor: ParkingTargetDescriptor,
+) -> ParkingTargetDescriptor:
+    """Register one runtime-built descriptor for the current process.
+
+    Fail-closed: rejects blank/duplicate ids, static identity collisions and
+    descriptors that are not planning-ready. Registration only widens the
+    candidate space for the process that explicitly requested the bridge;
+    nothing is persisted.
+    """
+
+    bay_id = str(descriptor.bay_id)
+    if bay_id in STATIC_BAY_IDS:
+        raise ValueError(
+            f"dynamic target {bay_id!r} collides with a static bay identity"
+        )
+    if bay_id in {
+        other.bay_id for other in PARKING_TARGET_DESCRIPTORS.values()
+    }:
+        raise ValueError(f"dynamic target {bay_id!r} is already registered")
+    if not descriptor.planning_ready:
+        raise ValueError(
+            "dynamic descriptor is not planning-ready: "
+            f"{descriptor.status}: {', '.join(descriptor.blockers)}"
+        )
+    PARKING_TARGET_DESCRIPTORS[descriptor.target_id] = descriptor
+    return descriptor
 
 
 def resolve_target_descriptor(target_id: str) -> Optional[ParkingTargetDescriptor]:

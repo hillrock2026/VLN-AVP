@@ -152,17 +152,24 @@ class Rotation:
         object.__setattr__(self, "roll_deg", _finite(self.roll_deg, "roll_deg"))
 
     def matrix(self) -> tuple[tuple[float, float, float], ...]:
-        p = math.radians(self.pitch_deg)
-        y = math.radians(self.yaw_deg)
-        r = math.radians(self.roll_deg)
-        cp, sp = math.cos(p), math.sin(p)
-        cy, sy = math.cos(y), math.sin(y)
-        cr, sr = math.cos(r), math.sin(r)
-        return (
-            (cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr),
-            (sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr),
-            (-sp, cp * sr, cp * cr),
-        )
+        # Rotation is frozen, so the matrix is an immutable function of the
+        # declared angles; it is memoized per instance because the capture
+        # loops re-rotate with the same rotation thousands of times.
+        cached = self.__dict__.get("_matrix_cache")
+        if cached is None:
+            p = math.radians(self.pitch_deg)
+            y = math.radians(self.yaw_deg)
+            r = math.radians(self.roll_deg)
+            cp, sp = math.cos(p), math.sin(p)
+            cy, sy = math.cos(y), math.sin(y)
+            cr, sr = math.cos(r), math.sin(r)
+            cached = (
+                (cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr),
+                (sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr),
+                (-sp, cp * sr, cp * cr),
+            )
+            object.__setattr__(self, "_matrix_cache", cached)
+        return cached
 
     def rotate(self, vector: Vec3) -> Vec3:
         m = self.matrix()
@@ -199,29 +206,53 @@ class OrientedBox:
             raise ValueError("half extents must be non-negative")
 
     def vertices(self) -> tuple[Vec3, ...]:
-        corners = []
-        for sx in (-1.0, 1.0):
-            for sy in (-1.0, 1.0):
-                for sz in (-1.0, 1.0):
-                    local = Vec3(
-                        sx * self.half_extent.x,
-                        sy * self.half_extent.y,
-                        sz * self.half_extent.z,
-                    )
-                    corners.append(self.center + self.rotation.rotate(local))
-        return tuple(corners)
+        # The box is frozen, so the corner set is an immutable function of the
+        # declared fields; it is memoized per instance because every span,
+        # selection and containment query used to rebuild all eight corners.
+        cached = self.__dict__.get("_vertices_cache")
+        if cached is None:
+            corners = []
+            for sx in (-1.0, 1.0):
+                for sy in (-1.0, 1.0):
+                    for sz in (-1.0, 1.0):
+                        local = Vec3(
+                            sx * self.half_extent.x,
+                            sy * self.half_extent.y,
+                            sz * self.half_extent.z,
+                        )
+                        corners.append(self.center + self.rotation.rotate(local))
+            cached = tuple(corners)
+            object.__setattr__(self, "_vertices_cache", cached)
+        return cached
 
     def contains(self, point: Vec3, tolerance: float = 0.0) -> bool:
-        local = self.rotation.inverse_rotate(point - self.center)
+        # Same arithmetic as rotating (point - center) by the inverse matrix,
+        # computed component-wise to avoid allocating two Vec3 per call. The
+        # operand order matches Rotation.inverse_rotate term for term.
+        m = self.rotation.matrix()
+        vx = point.x - self.center.x
+        vy = point.y - self.center.y
+        vz = point.z - self.center.z
+        local_x = m[0][0] * vx + m[1][0] * vy + m[2][0] * vz
+        local_y = m[0][1] * vx + m[1][1] * vy + m[2][1] * vz
+        local_z = m[0][2] * vx + m[1][2] * vy + m[2][2] * vz
         return (
-            abs(local.x) <= self.half_extent.x + tolerance + _EPS
-            and abs(local.y) <= self.half_extent.y + tolerance + _EPS
-            and abs(local.z) <= self.half_extent.z + tolerance + _EPS
+            abs(local_x) <= self.half_extent.x + tolerance + _EPS
+            and abs(local_y) <= self.half_extent.y + tolerance + _EPS
+            and abs(local_z) <= self.half_extent.z + tolerance + _EPS
         )
 
     def axis_span(self, axis: str) -> tuple[float, float]:
-        values = [getattr(vertex, axis) for vertex in self.vertices()]
-        return min(values), max(values)
+        cache = self.__dict__.get("_span_cache")
+        if cache is None:
+            cache = {}
+            object.__setattr__(self, "_span_cache", cache)
+        span = cache.get(axis)
+        if span is None:
+            values = [getattr(vertex, axis) for vertex in self.vertices()]
+            span = (min(values), max(values))
+            cache[axis] = span
+        return span
 
     @property
     def z_span(self) -> tuple[float, float]:
@@ -517,6 +548,78 @@ def attribute_point(
     return ids, ATTRIBUTION_AMBIGUOUS
 
 
+# attribute_point accepts points up to its tolerance outside the strict
+# oriented volume; rotation can carry that slack up to sqrt(3) * tolerance
+# beyond the axis-aligned span, so the per-ray candidate prefilter inflates
+# the segment bounds by twice the tolerance. That keeps the candidate set a
+# strict superset of every object that could contain a hit on the segment.
+SEGMENT_PREFILTER_TOLERANCE_M = 0.02
+
+
+def _segment_object_candidates(
+    objects: Sequence[SceneObject], origin: Vec3, endpoint: Vec3
+) -> tuple[SceneObject, ...]:
+    """Objects whose world box can contain any point on one ray segment.
+
+    A box that contains a segment point must overlap the segment's
+    axis-aligned bounds (inflated per SEGMENT_PREFILTER_TOLERANCE_M), so this
+    is a conservative superset filter; order is preserved.
+    """
+
+    margin = SEGMENT_PREFILTER_TOLERANCE_M
+    x_lo = min(origin.x, endpoint.x) - margin
+    x_hi = max(origin.x, endpoint.x) + margin
+    y_lo = min(origin.y, endpoint.y) - margin
+    y_hi = max(origin.y, endpoint.y) + margin
+    z_lo = min(origin.z, endpoint.z) - margin
+    z_hi = max(origin.z, endpoint.z) + margin
+    candidates = []
+    for obj in objects:
+        box = obj.world_box
+        if (
+            box.x_span[1] < x_lo
+            or box.x_span[0] > x_hi
+            or box.y_span[1] < y_lo
+            or box.y_span[0] > y_hi
+            or box.z_span[1] < z_lo
+            or box.z_span[0] > z_hi
+        ):
+            continue
+        candidates.append(obj)
+    return tuple(candidates)
+
+
+def _hits_within_segment_bounds(
+    raw_hits: Iterable[object], origin: Vec3, endpoint: Vec3
+) -> bool:
+    """True when every raw hit lies within the inflated segment bounds.
+
+    ``world.cast_ray`` reports points along the cast segment, and the
+    candidate prefilter is derived from that contract. A hit outside the
+    bounds would be an API anomaly; callers fall back to the full object
+    list instead of risking a lost attribution.
+    """
+
+    margin = SEGMENT_PREFILTER_TOLERANCE_M
+    x_lo = min(origin.x, endpoint.x) - margin
+    x_hi = max(origin.x, endpoint.x) + margin
+    y_lo = min(origin.y, endpoint.y) - margin
+    y_hi = max(origin.y, endpoint.y) + margin
+    z_lo = min(origin.z, endpoint.z) - margin
+    z_hi = max(origin.z, endpoint.z) + margin
+    for raw in raw_hits:
+        location = getattr(raw, "location", None)
+        if location is None:
+            continue
+        if not (
+            x_lo <= float(location.x) <= x_hi
+            and y_lo <= float(location.y) <= y_hi
+            and z_lo <= float(location.z) <= z_hi
+        ):
+            return False
+    return True
+
+
 @dataclass(frozen=True)
 class RayHit:
     location: Vec3
@@ -693,7 +796,11 @@ def cast_ray_query(
             carla_module.Location(x=origin.x, y=origin.y, z=origin.z),
             carla_module.Location(x=endpoint.x, y=endpoint.y, z=endpoint.z),
         )
-        hits = parse_ray_hits(raw_hits, origin=origin, objects=objects)
+        if _hits_within_segment_bounds(raw_hits, origin, endpoint):
+            candidates = _segment_object_candidates(objects, origin, endpoint)
+        else:
+            candidates = tuple(objects)
+        hits = parse_ray_hits(raw_hits, origin=origin, objects=candidates)
         error = None
     except Exception as exc:
         hits = ()

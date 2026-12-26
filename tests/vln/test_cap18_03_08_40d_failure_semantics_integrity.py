@@ -60,6 +60,7 @@ def _route_stub():
         source="SELECTED_ROUTE",
         length_m=9.0,
         segments=(),
+        points=(),
     )
 
 

@@ -87,6 +87,44 @@ BAY_ENTITIES = tuple(
 _BY_ID = {entity.bay_id: entity for entity in BAY_ENTITIES}
 _BY_SLOT = {entity.slot_node_id: entity for entity in BAY_ENTITIES}
 
+#: Bay ids that only exist through the static descriptor registry; a dynamic
+#: bridge may never claim one of these identities.
+STATIC_BAY_ENTITY_IDS = frozenset(entity.bay_id for entity in BAY_ENTITIES)
+
+
+def register_dynamic_bay_entity(entity: BayEntity) -> BayEntity:
+    """Register one runtime-built bay entity for the current process.
+
+    Fail-closed: rejects blank/duplicate ids and static identity collisions.
+    ``BAY_ENTITIES`` is rebound here and in every already-imported module
+    that holds the same tuple identity, so call-time readers (including the
+    production binder) see the addition; code that sliced or copied the tuple
+    keeps its snapshot. Nothing is persisted.
+    """
+
+    global BAY_ENTITIES
+    import sys
+
+    if entity.bay_id in STATIC_BAY_ENTITY_IDS:
+        raise ValueError(
+            f"dynamic bay entity {entity.bay_id!r} collides with a static bay"
+        )
+    if entity.bay_id in _BY_ID or entity.slot_node_id in _BY_SLOT:
+        raise ValueError(
+            f"dynamic bay entity {entity.bay_id!r} is already registered"
+        )
+    previous = BAY_ENTITIES
+    BAY_ENTITIES = previous + (entity,)
+    _BY_ID[entity.bay_id] = entity
+    _BY_SLOT[entity.slot_node_id] = entity
+    for module in list(sys.modules.values()):
+        if module is None:
+            continue
+        binding = module.__dict__.get("BAY_ENTITIES")
+        if binding is previous:
+            module.BAY_ENTITIES = BAY_ENTITIES
+    return entity
+
 
 def bay_entity(bay_id: str) -> BayEntity:
     try:
@@ -633,7 +671,7 @@ def visible_candidates(
     width: int,
     height: int,
     floor_z: float,
-    entities: tuple[BayEntity, ...] = BAY_ENTITIES,
+    entities: tuple[BayEntity, ...] | None = None,
     min_visible_corners: int = 4,
     order: str = CANDIDATE_ORDER_NEAR_TO_FAR,
 ) -> tuple[ProjectedBay, ...]:
@@ -647,6 +685,10 @@ def visible_candidates(
 
     if type(min_visible_corners) is not int or min_visible_corners < 3:
         raise ValueError("min_visible_corners must be an integer >= 3")
+    if entities is None:
+        # Late binding: a dynamic bridge may have widened BAY_ENTITIES after
+        # this module was imported.
+        entities = BAY_ENTITIES
     projected = [
         project_bay(
             entity,

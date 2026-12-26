@@ -1,0 +1,136 @@
+{
+ "experiment": "CAP-SIM-LOOP-18-WP1-D-independent-validation",
+ "harness_provenance": {
+  "occupancy": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/cap-sim-loop-17/wp1-occupancy-validation/clusters/cluster-01/occupancy_capture.json",
+  "plan": "/home/gaosong/workspace/Agentic_Program/VLN-AVP/docs/evidence/cap-sim-loop-17/wp2-joint-plans/dyn-edd75145/joint_plan.json",
+  "west_wall": "x=-14.8 east face of the c01 solid obstacle column (CAP-SIM-LOOP-17 C7 note); spans the full occupancy coverage y-range",
+  "wheel_stop": "conservative surrogate strip at the recorded bay closed end x=[3.723, 3.923] y=[-22.69, -20.31]; the connector path never enters the bay so this can only tighten clearance",
+  "south_line": "occupancy coverage south edge (non-collision bookkeeping)",
+  "east_visual_boundary": "occupancy coverage east edge x=3.605",
+  "known_obstacles": "empty: the recorded plan has min_known_clearance_m=null (obstacles only participate as occupancy cells)",
+  "footprint": "PARKING_FOOTPRINT 5.006 x 1.88 m",
+  "tolerances": "AlignmentTolerances() production defaults",
+  "vehicle_model": {
+   "wheelbase_m": 3.0,
+   "max_steer_deg": 45.0,
+   "steer_command_limit": 0.9,
+   "commandable_steer_deg": 40.5
+  }
+ },
+ "candidate": "LALAL_LR_R3.60_4.50_d0.00_a+105.0_-15.0_dyn-edd75145_mouth_s+0.000_l-0.100",
+ "geometry": {
+  "station_count": 1771,
+  "integration_step_m": 0.005,
+  "joint_position_gaps_m": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "joint_heading_gaps_deg": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "end_position_residual_m": 2.220446049250313e-15,
+  "end_heading_residual_deg": 3.498610149609868e-14,
+  "arc_length_consistency": [
+   {
+    "index": 0,
+    "ok": true
+   },
+   {
+    "index": 2,
+    "ok": true
+   }
+  ],
+  "min_arc_radius_m": 3.6,
+  "total_length_m": 8.825669605512624,
+  "curvature_sequence_1pm": [
+   0.2777777777777778,
+   0.0,
+   -0.2222222222222222,
+   0.0
+  ],
+  "max_station_spacing_m": 0.004997987911140055,
+  "path_bounds": {
+   "x": [
+    -9.3,
+    -2.582827999999998
+   ],
+   "y": [
+    -22.099999362758,
+    -18.5
+   ]
+  }
+ },
+ "control": {
+  "wheelbase_m": 3.0,
+  "model_max_steer_deg": 45.0,
+  "command_limit": 0.9,
+  "commandable_steer_deg": 40.5,
+  "per_arc": [
+   {
+    "index": 0,
+    "radius_m": 3.6,
+    "required_steer_deg": 39.8055710922652,
+    "normalized_command": 0.8845682464947822,
+    "within_command_clamp": true
+   },
+   {
+    "index": 2,
+    "radius_m": 4.5,
+    "required_steer_deg": 33.690067525979785,
+    "normalized_command": 0.7486681672439952,
+    "within_command_clamp": true
+   }
+  ],
+  "controller_model": "pure pursuit / parking feedforward: command = atan(wheelbase*curvature)/MAX_STEER_EFF clamped to +/-0.9; 40.5 deg is a software control-model bound, not a physically verified wheel-angle limit (CARLA physics records front-wheel max_steer_angle=70 deg for vehicle.dodge.charger)",
+  "max_required_steer_deg": 39.8055710922652,
+  "steering_margin_deg": 0.6944289077348031,
+  "all_arcs_within_commandable_limit": true
+ },
+ "environment": {
+  "audit_station_count": 1771,
+  "audit_step_m": 0.05,
+  "cells_clear": 142613,
+  "cells_known_obstacle": 0,
+  "cells_unknown": 0,
+  "outside_coverage_stations": 0,
+  "min_boundary_clearance_m": 3.802827999999997,
+  "boundary_ids": [
+   "west_wall_x-14.8",
+   "wheel_stop_x3.723"
+  ],
+  "evidence_age_note": "occupancy captured 2026-12-26T05:45:41Z; TTL 900 s; STALE at validation time \u2014 execution requires a fresh capture, re-bridge (new bay identity) and re-search",
+  "min_known_clearance_m": null,
+  "min_known_clearance_semantics": "null: no known-obstacle polygons participate (obstacles only as occupancy cells); null is preserved, never reported as passed",
+  "cell_audit_limitation": "0.4 m cell-resolution footprint intersection audit over a stale capture; NOT a continuous collision/clearance proof"
+ },
+ "cross_check": {
+  "production_classification": "FEASIBLE_UNDER_KNOWN_GEOMETRY",
+  "production_hard_failures": [],
+  "production_unknown_reasons": [],
+  "production_max_steer_deg": 39.8055710922652,
+  "independent_max_steer_deg": 39.8055710922652,
+  "steer_agreement_abs_deg": 0.0,
+  "production_min_boundary_m": 3.802828,
+  "independent_min_boundary_m": 3.802827999999997,
+  "production_sample_count": 90,
+  "production_unknown_pose_count": 0,
+  "agreement": true
+ },
+ "identity": {
+  "new_candidate_identity": "cap18wp1-lr105-15-r36-45:offline-c1",
+  "production_search_candidate_id": "LALAL_LR_R3.60_4.50_d0.00_a+105.0_-15.0_dyn-edd75145_mouth_s+0.000_l-0.100",
+  "endpoint_id": "dyn-edd75145_mouth_s+0.000_l-0.100",
+  "dynamic_bay_identity_of_evidence": "dyn-edd75145",
+  "dynamic_target_source_id": "target:2d3122ee64c5c61690ece8d8",
+  "snapshot_id": "ab03-scene-20261226T054510Z-f43128795",
+  "scene_id": "discovery:carla-maps-undergroundcarpark-923fb102a9:ab03-scene-20261226T054510Z-f43128795",
+  "map_name": "Carla/Maps/UndergroundCarPark",
+  "occupancy_capture": "docs/evidence/cap-sim-loop-17/wp1-occupancy-validation/clusters/cluster-01/occupancy_capture.json",
+  "occupancy_captured_at_utc": "2026-12-26T05:45:41.552174+00:00",
+  "replaces_plan": "dyn-edd75145:joint-c1",
+  "provenance_note": "offline geometric successor study of dyn-edd75145:joint-c1; the staging endpoint identity is unchanged; NOT bound to a fresh bridge and NOT executable"
+ }
+}

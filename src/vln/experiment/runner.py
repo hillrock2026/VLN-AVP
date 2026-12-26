@@ -397,7 +397,16 @@ class ExperimentRunner:
             duration_s=duration_s,
             result_available=result_available,
         )
-        write_episode(paths, episode)
+        # CAP-LEARN-05-WP1: episode archiving is the learning-side record of
+        # an already-finished production run. A persistence failure must be
+        # diagnosed and recorded, never propagated: aborting here would let
+        # an archival problem kill the remaining experiments of a campaign
+        # after their parking runs had already completed.
+        episode_archive_error: str | None = None
+        try:
+            write_episode(paths, episode)
+        except Exception as error:  # noqa: BLE001 - parking outcome already final
+            episode_archive_error = f"{type(error).__name__}: {error}"
         report_error: str | None = None
         try:
             write_episode_report(paths, episode)
@@ -411,6 +420,7 @@ class ExperimentRunner:
                 "termination_stage": classification.termination.get("stage"),
                 "termination_reason": classification.termination.get("reason"),
                 "duration_s": duration_s,
+                "episode_archive_error": episode_archive_error,
                 "report_error": report_error,
             }
         )
@@ -425,6 +435,7 @@ class ExperimentRunner:
                     "state": "FINISHED",
                     "phase": "archived",
                     "terminal_state": classification.terminal_state,
+                    "episode_archive_error": episode_archive_error,
                     "report_error": report_error,
                     "manifest_error": manifest_error,
                 }

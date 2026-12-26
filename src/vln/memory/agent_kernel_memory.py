@@ -27,6 +27,12 @@ from .parking_experience import (
     EXPERIENCE_SCHEMA_VERSION,
     ParkingExperience,
 )
+from .unified_episode import (
+    EPISODE_DOMAIN_NAME,
+    EPISODE_SCHEMA,
+    EPISODE_SCHEMA_VERSION as EPISODE_SCHEMA_VERSION_,
+    UnifiedEpisode,
+)
 
 __all__ = [
     "AgentKernelMemoryClient",
@@ -35,10 +41,12 @@ __all__ = [
     "MemoryHostUnavailable",
     "MemoryObjectNotFound",
     "MemoryWriteResult",
+    "StoredEpisode",
     "StoredExperience",
     "StoredExperienceDescriptor",
     "StoredExperienceIndex",
     "default_memory_db_path",
+    "episode_memory_ids",
     "experience_memory_ids",
     "experience_memory_metadata",
 ]
@@ -101,6 +109,21 @@ class StoredExperienceDescriptor:
 
 
 @dataclass(frozen=True)
+class StoredEpisode:
+    """A unified episode recovered from the Agent-Kernel Memory host."""
+
+    episode: UnifiedEpisode
+    content: str
+    metadata: Mapping[str, Any]
+    entry_metadata: Mapping[str, Any]
+    entry_id: int
+    object_id: int
+    domain_id: int
+    pid: int
+    raw: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
 class StoredExperienceIndex:
     descriptors: tuple[StoredExperienceDescriptor, ...]
     skipped_count: int
@@ -147,6 +170,46 @@ def experience_memory_ids(experience_id: str) -> ExperienceMemoryIds:
 
 def experience_memory_metadata(experience: ParkingExperience) -> dict[str, Any]:
     return experience.to_memory_metadata()
+
+
+def episode_memory_ids(episode_id: str) -> ExperienceMemoryIds:
+    """Stable Agent-Kernel identities for one unified episode.
+
+    Same deterministic scheme as :func:`experience_memory_ids`, under the
+    distinct episode domain, so episodes and legacy experiences never
+    collide and re-ingesting a run is idempotent.
+    """
+
+    if not isinstance(episode_id, str) or not episode_id.strip():
+        raise ValueError("episode_id must be a non-blank string")
+    domain_id = _identity(
+        f"domain:{EPISODE_DOMAIN_NAME}", fallback=11
+    )
+    object_id = _identity(f"object:{episode_id}", fallback=12)
+    entry_id = _identity(f"entry:{episode_id}", fallback=13)
+    if entry_id == object_id:
+        entry_id = _identity(f"entry2:{episode_id}", fallback=14)
+    if entry_id == object_id or entry_id == domain_id or object_id == domain_id:
+        raise MemoryHostError("deterministic memory identity collision")
+    return ExperienceMemoryIds(
+        domain_id=domain_id, entry_id=entry_id, object_id=object_id
+    )
+
+
+def _episode_domain_metadata() -> dict[str, Any]:
+    return {
+        "core": {
+            "name": EPISODE_DOMAIN_NAME,
+            "label": EPISODE_DOMAIN_NAME,
+            "description": "VLN-AVP unified parking episode domain",
+            "tags": ["vln", "parking", "episode"],
+            "creation_time_us": _EPOCH_US,
+        },
+        "version": EPISODE_SCHEMA_VERSION_,
+        "classification": EPISODE_SCHEMA,
+        "retention_policy": "parking-episode-v1",
+        "annotations": [],
+    }
 
 
 def _domain_metadata() -> dict[str, Any]:
@@ -485,4 +548,105 @@ class AgentKernelMemoryClient:
                 "db_path": str(self.db_path),
                 "object_id": int(object_id),
             }
+        )
+
+    # ------------------------------------------------------------------ #
+    # Unified episodes (CAP-SIM-LOOP-14-WP1): same host, same protocol,
+    # distinct domain/classification. No second storage service.
+    # ------------------------------------------------------------------ #
+
+    def retain_unified_episode(
+        self,
+        episode: UnifiedEpisode,
+        *,
+        if_exists: str = "error",
+    ) -> MemoryWriteResult:
+        if not isinstance(episode, UnifiedEpisode):
+            raise TypeError("episode must be a UnifiedEpisode")
+        self._require_host()
+        try:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise MemoryHostError(
+                f"cannot create memory database directory: {exc}"
+            ) from exc
+        ids = episode_memory_ids(episode.episode_id)
+        response = self._run(
+            {
+                "command": "retain",
+                "db_path": str(self.db_path),
+                "entry_id": ids.entry_id,
+                "domain_id": ids.domain_id,
+                "object_id": ids.object_id,
+                "domain_name": EPISODE_DOMAIN_NAME,
+                "domain_metadata": _episode_domain_metadata(),
+                "object_metadata": episode.to_memory_metadata(),
+                "content": episode.canonical_json(),
+                "if_exists": if_exists,
+            }
+        )
+        return MemoryWriteResult(
+            status=str(response.get("status")),
+            already_present=response.get("already_present") is True,
+            entry_id=int(response.get("entry_id", ids.entry_id)),
+            object_id=int(response.get("object_id", ids.object_id)),
+            domain_id=int(response.get("domain_id", ids.domain_id)),
+            pid=int(response.get("pid", -1)),
+            metadata=dict(response.get("metadata") or {}),
+            raw=dict(response),
+        )
+
+    def retrieve_unified_episode(
+        self,
+        ids: ExperienceMemoryIds,
+        *,
+        expected_episode_id: Optional[str] = None,
+    ) -> StoredEpisode:
+        if not isinstance(ids, ExperienceMemoryIds):
+            raise TypeError("ids must be ExperienceMemoryIds")
+        response = self._run(
+            {
+                "command": "retrieve",
+                "db_path": str(self.db_path),
+                "entry_id": ids.entry_id,
+                "domain_id": ids.domain_id,
+                "object_id": ids.object_id,
+                "domain_name": EPISODE_DOMAIN_NAME,
+                "domain_metadata": _episode_domain_metadata(),
+            }
+        )
+        if response.get("metadata_matches_entry") is not True:
+            raise MemoryHostError(
+                "Agent-Kernel entry metadata does not match object metadata"
+            )
+        content = response.get("content")
+        if not isinstance(content, str):
+            raise MemoryHostError("retrieved content is not a string")
+        try:
+            episode = UnifiedEpisode.from_dict(json.loads(content))
+        except (TypeError, ValueError) as exc:
+            raise MemoryHostError(
+                f"retrieved content is not a valid UnifiedEpisode: {exc}"
+            ) from exc
+        if (
+            expected_episode_id is not None
+            and episode.episode_id != expected_episode_id
+        ):
+            raise MemoryHostError(
+                "retrieved episode identity does not match the requested one"
+            )
+        if dict(response.get("metadata") or {}) != episode.to_memory_metadata():
+            raise MemoryHostError(
+                "stored Memory metadata does not match the episode content"
+            )
+        return StoredEpisode(
+            episode=episode,
+            content=content,
+            metadata=dict(response.get("metadata") or {}),
+            entry_metadata=dict(response.get("entry_metadata") or {}),
+            entry_id=int(response.get("entry_id", ids.entry_id)),
+            object_id=int(response.get("object_id", ids.object_id)),
+            domain_id=int(response.get("domain_id", ids.domain_id)),
+            pid=int(response.get("pid", -1)),
+            raw=dict(response),
         )

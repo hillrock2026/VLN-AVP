@@ -97,7 +97,17 @@ def test_best_unknown_candidate_is_evidence_limited(inputs, provenance_map):
         SearchConfig(),
         provenance_map=provenance_map,
     )
-    assert record["classification"] == CLASS_UNKNOWN
+    # CAP-SIM-LOOP-18-WP1: the pinned candidate's r2=3.00 m arc needs the
+    # full 45 deg model limit, above the 40.5 deg commandable limit
+    # (MAX_STEER_EFF * STEER_COMMAND_LIMIT) the connector evaluator now
+    # enforces, so it is steering-infeasible first; hard failures take
+    # precedence over the UNKNOWN classification. The evidence-limited
+    # signals it was pinned for are still all reported below.
+    assert record["classification"] == CLASS_INFEASIBLE_WITHIN_SEARCHED_FAMILY
+    assert any(
+        failure.startswith("steering_limit_exceeded")
+        for failure in record["hard_failures"]
+    )
     assert record["known_obstacle_cell_count"] == 0
     assert record["outside_coverage_pose_count"] == 0
     assert record["unknown_cell_count"] > 0

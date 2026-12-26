@@ -102,6 +102,12 @@ from vln.carla.alignment_reachability import (  # noqa: E402
 from vln.carla.target_profiles import (  # noqa: E402
     require_target_profile,
 )
+from vln.carla.dynamic_target_bridge import (  # noqa: E402
+    BridgeRejected,
+    bridge_discovery_target,
+    joint_plan_identity_matches,
+    register_bridged_target,
+)
 from vln.carla.approach_endpoint_execution import (  # noqa: E402
     APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
     APPROACH_TERMINAL_POSITION_TOLERANCE_M,
@@ -217,6 +223,13 @@ from vln.parking.entry_restaging import (  # noqa: E402
     merge_transaction_files,
     restaging_eligibility,
     restaging_failure_class,
+)
+from vln.carla.wp2_live_integration import (  # noqa: E402
+    WP2_ENTRY_FAILURE_RECOVERY_SCHEMA,
+    WP2_RECOVERY_DEFAULT_TIME_BUDGET_S,
+    restaging_offsets_to_world_pose,
+    run_wp2_entry_failure_recovery,
+    world_pose_to_restaging_offsets,
 )
 from vln.parking.goal_understanding import (  # noqa: E402
     SOURCE_DETERMINISTIC,
@@ -375,6 +388,7 @@ _RESTAGING_FAILURE_CLASS_MAP = {
     "REOBSERVATION": "EVIDENCE",
     "ENTRY_PLANNING": "PLANNING",
     "AUTHORIZATION": "AUTHORIZATION",
+    "HARD_SAFETY": "HARD_SAFETY",
 }
 
 
@@ -1803,6 +1817,414 @@ def _entry_restaging_authorization_from_metadata(
     return authorization
 
 
+_WP2_RECOVERY_NON_BLOCKING_VERDICTS = frozenset(
+    {
+        "RECOVERY_CANDIDATES_READY",
+        "NO_FEASIBLE_CANDIDATE",
+        "DISABLED_BY_FLAG",
+        "SKIPPED_INSUFFICIENT_PRESCREEN_INPUTS",
+    }
+)
+
+
+def _wp2_recovery_disposition_gate(
+    wp2_recovery: Optional[Mapping],
+) -> Optional[tuple[str, Optional[str], str]]:
+    """Map a WP2 recovery verdict onto the online restaging control flow.
+
+    R1-5 + R2-1: SAFE_STOP, DEFERRED_REOBSERVE and internal errors
+    control the online flow, and every other outcome is handled
+    deterministically fail-closed — a missing / non-Mapping /
+    unknown-verdict record BLOCKS and may never fall through to a
+    silent continue. Returns ``(status, failure_class, reason)`` when
+    the restaging lifecycle must stop, or ``None`` only for the
+    explicitly non-blocking verdicts.
+    """
+
+    if not isinstance(wp2_recovery, Mapping):
+        return (
+            "SAFE_STOP",
+            None,
+            "wp2_entry_failure_recovery_record_invalid:record is not a "
+            "mapping; refusing to continue the recovery execution path",
+        )
+    verdict = str(wp2_recovery.get("verdict") or "")
+    reasons = "; ".join(str(item) for item in wp2_recovery.get("reasons") or [])
+    if verdict == "SAFE_STOP":
+        production_class = "UNKNOWN"
+        chain = wp2_recovery.get("chain") or []
+        if isinstance(chain, list) and chain and isinstance(chain[0], Mapping):
+            production_class = str(
+                chain[0].get("production_failure_class") or "UNKNOWN"
+            )
+        # R2-1: HARD_SAFETY stays HARD_SAFETY and AUTHORIZATION stays
+        # AUTHORIZATION (both block). UNKNOWN keeps no class hint so the
+        # production classifier fail-closes on the payload facts.
+        failure_class = (
+            "AUTHORIZATION"
+            if production_class == "AUTHORIZATION"
+            else "HARD_SAFETY"
+            if production_class == "HARD_SAFETY"
+            else None
+        )
+        return (
+            "SAFE_STOP",
+            failure_class,
+            f"wp2_entry_failure_recovery_safe_stop:{production_class}:{reasons}",
+        )
+    if verdict == "DEFERRED_REOBSERVE":
+        return (
+            "DEFERRED_REOBSERVE",
+            "EVIDENCE",
+            f"wp2_entry_failure_recovery_deferred_reobserve:{reasons}",
+        )
+    if verdict == "ERROR_FAIL_CLOSED":
+        return (
+            "SAFE_STOP",
+            None,
+            f"wp2_entry_failure_recovery_internal_error:{reasons}",
+        )
+    if verdict in _WP2_RECOVERY_NON_BLOCKING_VERDICTS:
+        return None
+    return (
+        "SAFE_STOP",
+        None,
+        f"wp2_entry_failure_recovery_unknown_verdict:"
+        f"{verdict or '<missing>'}; refusing to continue the recovery "
+        "execution path",
+    )
+
+
+def _run_wp2_experience_recovery(
+    *,
+    args,
+    task_id: str,
+    session_id,
+    run_identity,
+    entry_result: dict,
+    current_state: dict,
+    target,
+    user_instruction,
+) -> dict:
+    """WP2 experience-guided Entry failure recovery on live evidence.
+
+    Pre-screened planning evidence only: fail-closed, time-bounded,
+    never authorized. Any internal error is recorded as
+    ``ERROR_FAIL_CLOSED``; the caller's disposition gate then blocks the
+    current recovery execution path instead of silently continuing the
+    baseline recovery.
+    """
+
+    if getattr(args, "wp2_recovery_disabled", False):
+        return {
+            "schema": WP2_ENTRY_FAILURE_RECOVERY_SCHEMA,
+            "task_id": task_id,
+            "verdict": "DISABLED_BY_FLAG",
+            "planning_feasible": False,
+            "execution_authorized": False,
+            "parking_completed": False,
+            "reasons": ["--wp2-recovery-disabled"],
+            "restaging_candidate_handoff": {},
+        }
+    library = []
+    source = getattr(args, "wp2_recovery_library", None)
+    if source:
+        from vln.memory.episode_retrieval import load_episode_library
+
+        for path in (part.strip() for part in str(source).split(",")):
+            if not path:
+                continue
+            episodes, _skipped = load_episode_library([Path(path)])
+            library.extend(episodes)
+    raw_budget = getattr(args, "wp2_recovery_max_selector_invocations", None)
+    selector_budget = 6 if raw_budget is None else int(raw_budget)
+    selector_budget_source = (
+        "online_default" if raw_budget is None else "explicit"
+    )
+    raw_time_budget = getattr(args, "wp2_recovery_time_budget_s", None)
+    time_budget_s = (
+        WP2_RECOVERY_DEFAULT_TIME_BUDGET_S
+        if raw_time_budget is None
+        else float(raw_time_budget)
+    )
+    try:
+        return run_wp2_entry_failure_recovery(
+            task_id=task_id,
+            entry_result=entry_result,
+            current_state=current_state,
+            obstacle_points=entry_result.get("obstacles") or (),
+            target=target,
+            session_id=session_id,
+            run_identity=run_identity,
+            user_instruction=user_instruction,
+            episode_library=library,
+            episode_library_source=source,
+            max_selector_invocations=selector_budget,
+            selector_budget_source=selector_budget_source,
+            time_budget_s=time_budget_s,
+        )
+    except Exception as error:  # noqa: BLE001 - fail closed
+        return {
+            "schema": WP2_ENTRY_FAILURE_RECOVERY_SCHEMA,
+            "task_id": task_id,
+            "verdict": "ERROR_FAIL_CLOSED",
+            "planning_feasible": False,
+            "execution_authorized": False,
+            "parking_completed": False,
+            "reasons": [f"wp2_recovery_error:{type(error).__name__}:{error}"],
+            "restaging_candidate_handoff": {},
+        }
+
+
+def _wp2_recovery_moved_vehicle(
+    recovery, initial_state=None
+) -> tuple[bool, dict]:
+    """Detect ANY actual vehicle motion during the baseline recovery.
+
+    R2-2: never trusts ``record["executed"]`` alone. Calibration
+    execution, reposition attempts, endpoint displacement and recorded
+    collision events are independent motion/state signals; any one of
+    them invalidates the pre-recovery measurement/ego/obstacle state.
+    """
+
+    record = (recovery or {}).get("record") or {}
+    if not isinstance(record, Mapping):
+        record = {}
+    executed = bool(record.get("executed"))
+    total_moved = record.get("total_moved_m")
+    moved_distance = (
+        isinstance(total_moved, (int, float)) and float(total_moved) > 1e-3
+    )
+    attempts = record.get("attempts")
+    attempt_motion = False
+    if isinstance(attempts, list):
+        for attempt in attempts:
+            if isinstance(attempt, Mapping) and (
+                attempt.get("executed") or attempt.get("motion_executed")
+            ):
+                attempt_motion = True
+                break
+    calibration = record.get("steering_calibration")
+    calibration_executed = False
+    if isinstance(calibration, Mapping):
+        execution = calibration.get("execution")
+        calibration_executed = (
+            calibration.get("calibration_executed") is True
+            or (
+                isinstance(execution, Mapping)
+                and execution.get("ok") is True
+            )
+        )
+    endpoint = record.get("endpoint")
+    endpoint_moved = False
+    if (
+        isinstance(endpoint, Mapping)
+        and isinstance(endpoint.get("pose"), Mapping)
+        and isinstance(initial_state, Mapping)
+    ):
+        try:
+            endpoint_moved = (
+                abs(
+                    float(endpoint["pose"].get("x", 0.0))
+                    - float(initial_state.get("x", 0.0))
+                )
+                > 0.05
+                or abs(
+                    float(endpoint["pose"].get("y", 0.0))
+                    - float(initial_state.get("y", 0.0))
+                )
+                > 0.05
+            )
+        except (TypeError, ValueError):
+            endpoint_moved = False
+    signals = {
+        "reposition_executed": executed,
+        "total_moved_m": total_moved,
+        "attempt_motion": attempt_motion,
+        "calibration_executed": calibration_executed,
+        "endpoint_displacement": endpoint_moved,
+        "collision_events": len(record.get("collision_events") or []),
+    }
+    moved = bool(
+        executed
+        or moved_distance
+        or attempt_motion
+        or calibration_executed
+        or endpoint_moved
+        or signals["collision_events"]
+    )
+    return moved, {"moved": moved, **signals}
+
+
+#: R2-3: phase-2 may ONLY run on a genuine baseline candidate-search
+#: failure — the bounded search completed its domain and found no
+#: executable staging pose. Authorization, evidence, deadline, budget,
+#: route and post-reposition failures are NOT candidate-search failures.
+_WP2_PHASE2_ELIGIBLE_BASELINE_REASONS = frozenset(
+    {
+        "no_executable_entry_staging_pose",
+        "no_forward_feasible_staging",
+    }
+)
+
+
+def _wp2_phase2_trigger_eligible(recovery) -> tuple[bool, str, dict]:
+    """Classify the baseline recovery failure for phase-2 eligibility."""
+
+    record = (recovery or {}).get("record") or {}
+    if not isinstance(record, Mapping):
+        record = {}
+    reason = str((recovery or {}).get("reason") or record.get("reason") or "")
+    info = {
+        "baseline_reason": reason,
+        "deadline_aborted": bool(
+            record.get("deadline_aborted")
+            or record.get("staging_deadline_aborted")
+        ),
+        "budget_aborted": bool(record.get("budget_aborted")),
+        "collision_events": len(record.get("collision_events") or []),
+    }
+    if info["collision_events"]:
+        return False, "baseline_collision", info
+    if info["deadline_aborted"] or "telemetry_evidence_expired" in reason:
+        return False, "baseline_deadline_or_evidence_expired", info
+    if info["budget_aborted"] or "search_budget" in reason:
+        return False, "baseline_budget_exhausted", info
+    if "authorization_inactive" in reason:
+        return False, "baseline_authorization_inactive", info
+    if (
+        "evidence_expired" in reason
+        or "evidence_insufficient" in reason
+        or "telemetry_evidence_unavailable" in reason
+    ):
+        return False, "baseline_evidence_invalid", info
+    if "production_route_error" in reason or "no_entry_route_selector" in reason:
+        return False, "baseline_production_route_failure", info
+    if reason not in _WP2_PHASE2_ELIGIBLE_BASELINE_REASONS:
+        return False, "baseline_failure_not_a_candidate_search_failure", info
+    return True, "baseline_candidate_search_failure", info
+
+
+def _wp2_pose_matches(pose_meta, world_pose, *, tolerance=1e-3) -> bool:
+    if not isinstance(pose_meta, Mapping):
+        return False
+    try:
+        return (
+            abs(float(pose_meta.get("x")) - float(world_pose[0])) <= tolerance
+            and abs(float(pose_meta.get("y")) - float(world_pose[1]))
+            <= tolerance
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _wp2_phase2_plan(wp2_recovery, target) -> dict:
+    """Pure planning of the second-phase experience search (R1-2/R1-3).
+
+    Converts the WP2 handoff's pre-screened candidate WORLD poses into
+    production restaging offsets against the alignment reference the
+    search uses, verifying ``candidate world pose == reconstructed
+    world pose`` per candidate. Returns an executable plan (grid +
+    explicit pose budget) or the recorded reason it must not run. Pure:
+    no CARLA, no selector, no motion.
+    """
+
+    handoff = (wp2_recovery or {}).get("restaging_candidate_handoff") or {}
+    candidates = handoff.get("candidates") or []
+    if str((wp2_recovery or {}).get("verdict")) != "RECOVERY_CANDIDATES_READY":
+        return {"invoked": False, "reason": "no_recovery_candidates"}
+    if not candidates:
+        return {"invoked": False, "reason": "empty_handoff"}
+    target_meta = (
+        target.to_metadata()
+        if hasattr(target, "to_metadata")
+        else dict(target) if isinstance(target, Mapping) else {}
+    )
+    reference_xy = target_meta.get("reference_xy")
+    reference_heading = target_meta.get("reference_heading_rad")
+    if (
+        not isinstance(reference_xy, (list, tuple))
+        or len(reference_xy) < 2
+        or not isinstance(reference_heading, (int, float))
+    ):
+        return {"invoked": False, "reason": "reference_unavailable"}
+    rows = []
+    for candidate in candidates:
+        world_pose = candidate.get("world_pose") or []
+        if not isinstance(world_pose, (list, tuple)) or len(world_pose) < 3:
+            return {
+                "invoked": False,
+                "reason": "handoff_world_pose_identity_verification_failed",
+            }
+        offsets = world_pose_to_restaging_offsets(
+            world_pose,
+            reference_xy=reference_xy,
+            reference_heading_rad=float(reference_heading),
+        )
+        reconstructed = restaging_offsets_to_world_pose(
+            offsets,
+            reference_xy=reference_xy,
+            reference_heading_rad=float(reference_heading),
+        )
+        position_match = all(
+            abs(a - b) <= 1e-6
+            for a, b in zip(world_pose[:2], reconstructed[:2])
+        )
+        heading_delta = abs(float(world_pose[2]) - float(reconstructed[2])) % (
+            2 * math.pi
+        )
+        heading_match = (
+            min(heading_delta, 2 * math.pi - heading_delta) <= 1e-6
+        )
+        rows.append(
+            {
+                "candidate_id": candidate.get("candidate_id"),
+                "world_pose": list(world_pose),
+                "restaging_offsets": {
+                    "lateral_m": offsets[0],
+                    "longitudinal_m": offsets[1],
+                    "heading_deg": offsets[2],
+                },
+                "reconstructed_world_pose": [
+                    round(value, 9) for value in reconstructed
+                ],
+                "world_pose_identity": bool(position_match and heading_match),
+            }
+        )
+        if not (position_match and heading_match):
+            return {
+                "invoked": False,
+                "reason": "handoff_world_pose_identity_verification_failed",
+                "candidate_offset_mapping": rows,
+            }
+    lateral = tuple(
+        sorted({round(row["restaging_offsets"]["lateral_m"], 6) for row in rows})
+    )
+    longitudinal = tuple(
+        sorted(
+            {
+                round(row["restaging_offsets"]["longitudinal_m"], 6)
+                for row in rows
+            }
+        )
+    )
+    heading = tuple(
+        sorted({round(row["restaging_offsets"]["heading_deg"], 6) for row in rows})
+    )
+    pose_budget = len(lateral) * len(longitudinal) * len(heading)
+    return {
+        "invoked": True,
+        "candidate_offset_mapping": rows,
+        "grid": {
+            "lateral_offsets_m": list(lateral),
+            "longitudinal_offsets_m": list(longitudinal),
+            "heading_offsets_deg": list(heading),
+            "pose_count": pose_budget,
+        },
+        "max_poses": pose_budget,
+    }
+
+
 def _run_entry_restaging(
     *,
     session,
@@ -1827,6 +2249,7 @@ def _run_entry_restaging(
     operator_abort=None,
     calibration_experiment_id: str | None = None,
     require_calibration_only: bool = False,
+    user_instruction: str | None = None,
 ) -> dict:
     """Production Entry restaging: staging discovery -> Kernel reposition ->
     fresh reobservation -> relocated Alignment completion -> Entry retry.
@@ -1963,6 +2386,42 @@ def _run_entry_restaging(
                 "frame": current_state.get("frame"),
             },
         }
+        # CAP-SIM-LOOP-15-WP1 (+R1): experience-guided Entry failure
+        # recovery on the live measurement. Pre-screened planning
+        # evidence only: the verdict CONTROLS the flow below (SAFE_STOP
+        # / DEFERRED_REOBSERVE / internal error block the current
+        # recovery execution path), and pre-screened candidate world
+        # poses are handed to a separate second-phase search AFTER the
+        # unchanged baseline search — never merged into the baseline
+        # grid, so the 105 baseline candidates keep their search
+        # opportunity.
+        record["stages"].append("WP2_EXPERIENCE_RECOVERY")
+        wp2_recovery = _run_wp2_experience_recovery(
+            args=args,
+            task_id=TASK_ID,
+            session_id=host_session_id,
+            run_identity=str(out_dir),
+            entry_result=entry_result,
+            current_state=current_state,
+            target=target,
+            user_instruction=user_instruction,
+        )
+        record["wp2_recovery"] = wp2_recovery
+        try:
+            session01._write_json(out_dir / "wp2_recovery.json", wp2_recovery)
+        except Exception as write_error:  # noqa: BLE001 - evidence write only
+            record["wp2_recovery_write_error"] = (
+                f"{type(write_error).__name__}: {write_error}"
+            )
+        wp2_block = _wp2_recovery_disposition_gate(wp2_recovery)
+        if wp2_block is not None:
+            block_status, block_class, block_reason = wp2_block
+            record.update(
+                status=block_status,
+                reason=block_reason,
+                failure_class=block_class,
+            )
+            return record
         record["stages"].append("STAGING_FEASIBILITY_VALIDATION")
         recovery = align03._execute_wide_reposition_recovery(
             session=session,
@@ -1985,6 +2444,9 @@ def _run_entry_restaging(
             max_attempts=2,
             region_margin_m=0.0,
             max_lateral_worsening_m=None,
+            # Baseline search grid: the unchanged production fine grid
+            # (R1-3). Experience candidates are NEVER merged into this
+            # grid; they run in a separate second phase below.
             lateral_offsets=ENTRY_RESTAGING_FINE_LATERAL_OFFSETS_M,
             longitudinal_offsets=ENTRY_RESTAGING_FINE_LONGITUDINAL_OFFSETS_M,
             heading_offsets_deg=ENTRY_RESTAGING_FINE_HEADING_OFFSETS_DEG,
@@ -2012,6 +2474,180 @@ def _run_entry_restaging(
                     restaging_calibration_record.get("experiment_id")
                     or calibration_experiment_id
                 )
+        # CAP-SIM-LOOP-15-WP1-R1 (R1-3): second-phase experience search.
+        # Runs only when the UNCHANGED baseline search found nothing and
+        # the WP2 verdict handed over pre-screened candidate world
+        # poses. The baseline 105-candidate grid keeps its full search
+        # opportunity; experience candidates are an explicit incremental
+        # phase with its own bounded pose budget, converted to restaging
+        # offsets against the SAME alignment reference the search uses
+        # (world-pose identity verified per candidate before searching).
+        wp2_phase2: dict = {"invoked": False, "reason": None}
+        record["wp2_phase2_search"] = wp2_phase2
+        if recovery.get("ok"):
+            wp2_phase2["reason"] = "baseline_search_succeeded"
+        else:
+            # R2-2: ANY actual motion (reposition, calibration, endpoint
+            # displacement, collision) invalidates the pre-recovery
+            # measurement/ego/obstacle state — phase-2 on that old state
+            # is forbidden until a fresh re-observation exists.
+            moved, motion_signals = _wp2_recovery_moved_vehicle(
+                recovery, current_state
+            )
+            # R2-3: phase-2 only on a genuine baseline candidate-search
+            # failure; authorization/evidence/deadline/budget/collision/
+            # route failures never trigger it.
+            trigger_eligible, trigger_reason, trigger_info = (
+                _wp2_phase2_trigger_eligible(recovery)
+            )
+            wp2_phase2["baseline"] = {
+                "reason": trigger_info.get("baseline_reason"),
+                "trigger_eligible": trigger_eligible,
+                "trigger_reason": trigger_reason,
+                "motion_state": motion_signals,
+            }
+            phase2_plan = _wp2_phase2_plan(wp2_recovery, target)
+            if not trigger_eligible:
+                wp2_phase2["reason"] = trigger_reason
+            elif moved:
+                wp2_phase2["reason"] = (
+                    "baseline_motion_requires_reobservation_before_phase2"
+                )
+            elif not phase2_plan.get("invoked"):
+                wp2_phase2["reason"] = phase2_plan.get("reason")
+            else:
+                phase2_lateral = tuple(
+                    phase2_plan["grid"]["lateral_offsets_m"]
+                )
+                phase2_longitudinal = tuple(
+                    phase2_plan["grid"]["longitudinal_offsets_m"]
+                )
+                phase2_heading = tuple(
+                    phase2_plan["grid"]["heading_offsets_deg"]
+                )
+                phase2_pose_budget = int(phase2_plan["max_poses"])
+                wp2_phase2.update(
+                    {
+                        "invoked": True,
+                        "candidate_offset_mapping": phase2_plan[
+                            "candidate_offset_mapping"
+                        ],
+                        "grid": phase2_plan["grid"],
+                        "budgets": {
+                            "max_poses": phase2_pose_budget,
+                            "selector_invocations": (
+                                "ENTRY_STAGING_SEARCH_MAX_SELECTOR_"
+                                "INVOCATIONS (production, unchanged)"
+                            ),
+                        },
+                        "baseline_preserved": {
+                            "grid": (
+                                "ENTRY_RESTAGING_FINE_* (unchanged 105-"
+                                "candidate baseline searched first)"
+                            ),
+                            "baseline_result": {
+                                "ok": bool(recovery.get("ok")),
+                                "reason": recovery.get("reason"),
+                            },
+                        },
+                    }
+                )
+                phase2_dir = out_dir / "wp2_phase2"
+                phase2_dir.mkdir(parents=True, exist_ok=True)
+                session01._write_json(
+                    out_dir / "recovery_phase1.json",
+                    recovery.get("record") or {},
+                )
+                recovery = align03._execute_wide_reposition_recovery(
+                    session=session,
+                    ego=ego,
+                    target=target,
+                    binding=binding,
+                    authorization=authorization,
+                    out_dir=phase2_dir,
+                    measurement=measurement,
+                    state=current_state,
+                    samples=samples,
+                    collision_events=collision_events,
+                    round_records=[],
+                    all_trace_poses=[],
+                    host_client=host_client,
+                    bridge=bridge,
+                    alignment_handler=align03.make_alignment_handler(
+                        session=session, ego=ego, out_dir=phase2_dir
+                    ),
+                    max_attempts=2,
+                    region_margin_m=0.0,
+                    max_lateral_worsening_m=None,
+                    lateral_offsets=phase2_lateral,
+                    longitudinal_offsets=phase2_longitudinal,
+                    heading_offsets_deg=phase2_heading,
+                    require_tracking_preview=True,
+                    max_poses=phase2_pose_budget,
+                    max_reachable_maneuvers=0,
+                    operator_abort=operator_abort,
+                )
+                phase2_record = recovery.get("record") or {}
+                evaluated = phase2_record.get("evaluated_candidates")
+                unevaluated = phase2_record.get("unevaluated_candidates")
+                selected_pose = (
+                    (phase2_record.get("selected_staging") or {}).get("pose")
+                    if isinstance(
+                        phase2_record.get("selected_staging"), Mapping
+                    )
+                    else None
+                )
+                for row in phase2_plan["candidate_offset_mapping"]:
+                    world_pose = row["world_pose"]
+                    row["phase2_disposition"] = {
+                        "audited_by_production_search": any(
+                            _wp2_pose_matches(
+                                (
+                                    candidate.get("pose")
+                                    if isinstance(candidate, Mapping)
+                                    else None
+                                ),
+                                world_pose,
+                            )
+                            for candidate in (evaluated or [])
+                            if isinstance(candidate, Mapping)
+                        ),
+                        "selected_by_production_search": _wp2_pose_matches(
+                            selected_pose, world_pose
+                        ),
+                        "executable_claim": (
+                            "only production-selector-audited and selected "
+                            "candidates are executable; unaudited "
+                            "candidates are recorded, never claimed"
+                        ),
+                    }
+                wp2_phase2["outcome"] = {
+                    "ok": bool(recovery.get("ok")),
+                    "reason": recovery.get("reason"),
+                    "executed": bool(
+                        (recovery.get("record") or {}).get("executed")
+                    ),
+                }
+                wp2_phase2["accounting"] = {
+                    "generated_candidates": int(
+                        phase2_plan["grid"]["pose_count"]
+                    ),
+                    "audited_by_production_selector": (
+                        len(evaluated)
+                        if isinstance(evaluated, list)
+                        else None
+                    ),
+                    "not_audited": (
+                        len(unevaluated)
+                        if isinstance(unevaluated, list)
+                        else None
+                    ),
+                    "note": (
+                        "counts come from the production search record; "
+                        "unaudited candidates are never presented as "
+                        "executable"
+                    ),
+                }
         # Restaging phases spend Agent-Kernel permits and advance the Session
         # Context revision. Reobservation and the Entry retry must send the
         # Host's current revision, not the pre-restaging value.
@@ -3744,6 +4380,26 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     )
     parser.add_argument("--scenario-config", default=None)
     parser.add_argument(
+        "--dynamic-target-bridge",
+        default=None,
+        help=(
+            "Path to one live-discovery target record (schema "
+            "vln.carla.parking_target_record.v1). The record must pass every "
+            "evidence gate (identity, geometry, occupancy CLEAR and fresh, "
+            "approach clear, side constraint) before it is registered for "
+            "this process as a production target."
+        ),
+    )
+    parser.add_argument(
+        "--dynamic-side-constraint",
+        default="",
+        choices=("", "RIGHT", "LEFT", "AHEAD"),
+        help=(
+            "Direction constraint enforced at bridge time in addition to the "
+            "instruction-level binding filter."
+        ),
+    )
+    parser.add_argument(
         "--resume-from",
         default=None,
         help=(
@@ -3768,6 +4424,45 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     )
     parser.add_argument("--memory-enabled", action="store_true", default=False)
     parser.add_argument("--memory-db", default=None)
+    parser.add_argument(
+        "--wp2-recovery-disabled",
+        action="store_true",
+        default=False,
+        help=(
+            "skip the WP2 experience-guided Entry failure recovery stage "
+            "inside Entry restaging (planning evidence only)"
+        ),
+    )
+    parser.add_argument(
+        "--wp2-recovery-library",
+        default=None,
+        help=(
+            "comma-separated UnifiedEpisode library directories used by "
+            "the WP2 Entry failure recovery experience retrieval"
+        ),
+    )
+    parser.add_argument(
+        "--wp2-recovery-max-selector-invocations",
+        type=int,
+        default=None,
+        help=(
+            "bound on pre-screen selector invocations inside the WP2 "
+            "Entry failure recovery proposal (default: 6 = online "
+            "default; an explicit value is recorded as such)"
+        ),
+    )
+    parser.add_argument(
+        "--wp2-recovery-time-budget-s",
+        type=float,
+        default=None,
+        help=(
+            "wall-clock time budget for the whole WP2 Entry failure "
+            "recovery stage (default: "
+            f"{WP2_RECOVERY_DEFAULT_TIME_BUDGET_S:.0f}s online default); "
+            "an insufficient budget defers to re-observation instead of "
+            "planning on evidence the planning delay would render stale"
+        ),
+    )
     parser.add_argument(
         "--approach-continuation",
         choices=ApproachContinuationMode.ALL,
@@ -3979,6 +4674,33 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         if args.scenario_config
         else DEFAULT_SCENARIO
     )
+    bridged_target = None
+    if args.dynamic_target_bridge is not None:
+        try:
+            with open(args.dynamic_target_bridge, encoding="utf-8") as handle:
+                bridge_record = json.load(handle)
+            bridged_target = bridge_discovery_target(
+                bridge_record,
+                ego=EgoPose2D(
+                    x=float(scenario.spawn["x"]),
+                    y=float(scenario.spawn["y"]),
+                    yaw_deg=float(scenario.spawn["yaw_deg"]),
+                ),
+                side_constraint=args.dynamic_side_constraint,
+            )
+            register_bridged_target(bridged_target)
+        except (OSError, ValueError, BridgeRejected) as error:
+            raise SystemExit(
+                f"dynamic target bridge rejected: {error}"
+            ) from None
+        scenario = replace(
+            scenario,
+            scenario_id=(
+                f"{scenario.scenario_id}:dynamic:{bridged_target.bay_id}"
+            ),
+            target_bay=bridged_target.bay_id,
+            target_slot_node=bridged_target.slot_node_id,
+        )
     try:
         scenario_profile = require_target_profile(
             scenario.target_bay, scenario.target_slot_node
@@ -5436,6 +6158,14 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         path_acquisition_completed = False
         if args.joint_connector_plan:
             joint_plan = load_joint_connector_plan(args.joint_connector_plan)
+            if bridged_target is not None and not joint_plan_identity_matches(
+                joint_plan.candidate_id, bridged_target
+            ):
+                raise RuntimeError(
+                    "joint connector plan identity "
+                    f"{joint_plan.candidate_id!r} does not match the bridged "
+                    f"target {bridged_target.bay_id!r}"
+                )
             joint_alignment_policy = _joint_alignment_policy(joint_plan)
             run_state["joint_alignment_policy"] = joint_alignment_policy
             joint_terminal_offset_m = joint_terminal_offset_for_length(
@@ -6617,6 +7347,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                         restaging_calibration_experiment_id
                     ),
                     require_calibration_only=restaging_calibration_required,
+                    user_instruction=instruction,
                 )
                 restaging_span.set(
                     status=entry_restaging.get("status"),

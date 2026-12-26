@@ -406,12 +406,25 @@ def test_real_geometry_with_documented_clear_occupancy_drives_the_chain(
         scene_id="north-strip-clear-occupancy",
     )
 
+    # CAP-SIM-LOOP-18-WP1: the connector evaluator now enforces the
+    # commandable steering limit (MAX_STEER_EFF * STEER_COMMAND_LIMIT =
+    # 40.5 deg) instead of the 45 deg model limit. Every connector family
+    # this scene's default search grid can express needs more than 40.5 deg
+    # on at least one arc (LAL 3.00-3.20 m, short Dubins 1.1x3.0 = 3.30 m),
+    # so with clear occupancy the chain correctly refuses feasibility at
+    # the connector stage instead of handing an uncommandable path
+    # downstream. Before that gate this scene reported >= 1 geometry-
+    # feasible candidate that required 43-45 deg of steering.
     stage = result.stage_status
     assert stage["candidates_generated"] is True
-    assert stage["connector_geometry_feasible_count"] >= 1
-    assert stage["alignment_confirmed_count"] >= 1
+    assert stage["connector_candidate_count"] > 0
+    assert stage["connector_geometry_feasible_count"] == 0
+    assert stage["feasible_count"] == 0
+    assert stage["alignment_confirmed_count"] == 0
     assert stage["production_executable"] is False
-    assert result.status == STATUS_EVIDENCE_PENDING
+    classifications = stage["classification_counts"]
+    assert classifications.get("INFEASIBLE_KINEMATICS", 0) > 0
+    assert "FEASIBLE" not in classifications
     assert result.joint_plan.status != "FEASIBLE"
     assert result.joint_plan.selected is None
     assert set(result.planning_input.production_blockers) >= {
@@ -419,31 +432,6 @@ def test_real_geometry_with_documented_clear_occupancy_drives_the_chain(
         "entry_face_unverified",
         "directional_region_not_production_ready",
     }
-
-    geometric = [
-        item
-        for item in result.joint_plan.candidates
-        if item.stage_evidence["connector_geometry_ok"]
-        and item.stage_evidence["alignment_continuity_ok"]
-    ]
-    assert geometric
-    # The generated staging pose is the measured Entry reference, not a
-    # profile constant.
-    measured_staging = {
-        (round(endpoint.x, 6), round(endpoint.y, 6), round(endpoint.yaw_rad, 9))
-        for endpoint in result.planning_input.entry_candidate.staging_endpoints
-    }
-    for item in geometric:
-        pose = item.staging_pose
-        assert (
-            round(pose["x"], 6),
-            round(pose["y"], 6),
-            round(pose["yaw_rad"], 9),
-        ) in measured_staging
-    # Alignment is confirmed, Entry evidence is pending (unverified boundary).
-    assert any(
-        item.stage_evidence["entry_ok"] is None for item in geometric
-    )
 
 
 def test_live_model_without_entry_direction_is_blocked() -> None:
