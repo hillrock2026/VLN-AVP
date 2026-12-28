@@ -772,6 +772,19 @@ class SearchConfig:
     # cells are never dropped. Default False keeps all offline/replay callers
     # byte-identical; enabled only on the live scene-derived planning path.
     ego_self_exclusion: bool = False
+    #: EXP-04-WP3-B: opt-in straight-family generation. When True, a target
+    #: that is ALREADY aligned with the start (same heading within the
+    #: endpoint heading tolerance, on the start ray within the endpoint
+    #: position tolerance, ahead along the ray) additionally gets a single
+    #: straight-segment candidate. No tolerance is widened to manufacture
+    #: alignment; every audit gate applies to the straight candidate
+    #: unchanged. Default False keeps legacy callers byte-identical.
+    straight_family: bool = False
+    #: EXP-05: bounded S-curve angles/radii for the aligned-target S family
+    #: (steering-excitation variants of the straight connector). Empty radii
+    #: or angles disable the family.
+    s_family_angles_deg: tuple[float, ...] = ()
+    s_family_radii_m: tuple[float, ...] = ()
     #: Connector end-pose residual acceptance. Default 1e-6 keeps every existing
     #: analytic family byte-identical; the scene approach planner may widen it
     #: for the STRAIGHT family only, where the line cannot bend to a staging
@@ -1221,6 +1234,22 @@ def evaluate_candidate(
     w6 = inputs.w6
     footprint = w6.footprint
     tolerances = w6.tolerances
+    # EXP-04-WP3-A reference unification: the planned path poses are
+    # ACTOR-ORIGIN reference - the production motion loop reads the live ego
+    # (actor-origin) state and drives it onto the planned poses, so the
+    # nominal execution position of the vehicle geometry IS the path pose.
+    # The footprint/clearance audit below therefore ALWAYS places the
+    # footprint at the path pose (the WP2 "P + offset * heading" audit
+    # placement was a systematic misplacement of the audited vehicle and is
+    # removed). The declared origin-to-rear-axle offset applies ONLY to the
+    # steering-demand gate: the origin cannot follow an arc of curvature k
+    # without a larger rear-axle curvature k/sqrt(1-(d*k)^2), so the
+    # classic atan(L*k) demand would understate the real command (the
+    # EXP-02 root cause). None/0 keeps the classic rear-referenced demand
+    # for legacy callers (byte-identical behaviour).
+    vehicle_origin_offset = getattr(w6, "vehicle_origin_offset_m", None)
+    if vehicle_origin_offset is None:
+        vehicle_origin_offset = 0.0
     ego_self_cells = _ego_self_cells(inputs, config)
     hard_failures: list[str] = []
     unknown_reasons: list[str] = []
@@ -1319,8 +1348,33 @@ def evaluate_candidate(
     steering_cap_deg = min(
         math.degrees(w6.max_steer_rad), COMMANDABLE_STEER_LIMIT_DEG
     )
+
+    def _origin_tracking_steer_deg(primitive) -> float:
+        """Rear-axle steering demand for the ORIGIN to track ``primitive``.
+
+        The path poses are actor-origin reference (the production motion
+        loop drives the vehicle origin onto them). An origin arc of
+        curvature ``k`` needs the rear axle to follow the rigid-body
+        curvature ``k / sqrt(1 - (d*k)^2)`` (EXP-03/WP3-A), so the demand is
+        ``atan(L * k / sqrt(1 - (d*k)^2))``. ``d == 0`` degenerates to the
+        classic rear-referenced ``atan(L*k)`` (legacy callers). An arc
+        radius below the origin offset cannot be followed at any rear
+        steering and returns infinity (fail-closed at the gate below).
+        """
+
+        base = primitive.required_steer_deg(w6.wheelbase_m)
+        if vehicle_origin_offset > 0.0 and primitive.radius_m is not None:
+            k = 1.0 / primitive.radius_m
+            radical = 1.0 - (vehicle_origin_offset * k) ** 2
+            if radical <= 1e-9:
+                return float("inf")
+            return math.degrees(
+                math.atan(w6.wheelbase_m * k / math.sqrt(radical))
+            )
+        return base
+
     for primitive in candidate.primitives:
-        steer = primitive.required_steer_deg(w6.wheelbase_m)
+        steer = _origin_tracking_steer_deg(primitive)
         max_steer_deg = max(max_steer_deg, steer)
         if primitive.radius_m is not None:
             min_radius = (
@@ -1337,7 +1391,7 @@ def evaluate_candidate(
     curvature_step = 0.0
     previous_steer = 0.0
     for primitive in candidate.primitives:
-        current_steer = primitive.required_steer_deg(w6.wheelbase_m)
+        current_steer = _origin_tracking_steer_deg(primitive)
         curvature_step = max(
             curvature_step, abs(current_steer - previous_steer)
         )
@@ -1361,6 +1415,11 @@ def evaluate_candidate(
     pose_records: list[dict] = []
 
     for pose in poses:
+        # EXP-04-WP3-A: the footprint audit places the vehicle geometry AT
+        # the path pose - the nominal execution position (the controller
+        # drives the actor origin onto the planned poses). The former
+        # "pose + offset * heading" placement audited a position the real
+        # vehicle never occupies and is removed.
         cell_summary = _cell_intersection_summary(
             inputs.cells, footprint, pose.x, pose.y, pose.yaw_rad, ego_self_cells
         )
@@ -1637,6 +1696,86 @@ def run_search(
 
     for endpoint in w6.endpoints:
         target = Pose2D(endpoint.x, endpoint.y, endpoint.yaw_rad)
+        if config.straight_family:
+            heading_gap = abs(_wrap(target.yaw_rad - start.yaw_rad))
+            forward = (math.cos(start.yaw_rad), math.sin(start.yaw_rad))
+            displacement = (target.x - start.x, target.y - start.y)
+            along = _dot(forward, displacement)
+            lateral = _cross(forward, displacement)
+            if (
+                heading_gap <= config.endpoint_heading_tolerance_rad
+                and abs(lateral) <= config.endpoint_position_tolerance_m
+                and along > 0.0
+            ):
+                candidates.append(
+                    PathCandidate(
+                        candidate_id=(
+                            f"STRAIGHT_L{along:.3f}_{endpoint.endpoint_id}"
+                        ),
+                        family="STRAIGHT",
+                        endpoint_id=endpoint.endpoint_id,
+                        target=target,
+                        primitives=(line_primitive(start, along),),
+                    )
+                )
+                # EXP-05: bounded three-arc S variants of the aligned
+                # connector: L(+a) -> R(-2a) -> L(+a) returns to the axis
+                # with the original heading (mirror-symmetric, net offset
+                # exactly zero), then the final straight reaches the target.
+                # The Entry stage demands fresh closed-loop high-command
+                # steering evidence; a pure straight exercises none and
+                # forces a forward calibration maneuver that is geometrically
+                # impossible at a nose-in staging. Every S goes through the
+                # same audit, steering and boundary gates as any other
+                # family - only the family space is widened.
+                for angle_deg in config.s_family_angles_deg:
+                    for radius in config.s_family_radii_m:
+                        delta = math.radians(angle_deg)
+                        east = 4.0 * radius * math.sin(delta)
+                        # The final straight carries the coarse/fine
+                        # hand-off window: the coarse stops INSIDE it (see
+                        # the live staging-offset refinement), so it must be
+                        # long enough to both straighten the arc-tracking
+                        # residual before the stop and leave the terminal
+                        # fine a straight window.
+                        if east + 1.5 >= along:
+                            continue
+                        try:
+                            arc1 = arc_primitive(start, radius, delta)
+                            arc2 = arc_primitive(arc1.end, radius, -2.0 * delta)
+                            arc3 = arc_primitive(arc2.end, radius, delta)
+                            gap = _dot(
+                                forward,
+                                (target.x - arc3.end.x, target.y - arc3.end.y),
+                            )
+                            cross = _cross(
+                                forward,
+                                (target.x - arc3.end.x, target.y - arc3.end.y),
+                            )
+                            if (
+                                gap <= 1e-6
+                                or abs(cross) > config.endpoint_position_tolerance_m
+                            ):
+                                continue
+                            primitives = [arc1, arc2, arc3]
+                            if gap > _EPS:
+                                primitives.append(
+                                    line_primitive(arc3.end, gap)
+                                )
+                            candidates.append(
+                                PathCandidate(
+                                    candidate_id=(
+                                        f"S_R{radius:.2f}_a{angle_deg:.0f}_"
+                                        f"{endpoint.endpoint_id}"
+                                    ),
+                                    family="LALAL_RL",
+                                    endpoint_id=endpoint.endpoint_id,
+                                    target=target,
+                                    primitives=tuple(primitives),
+                                )
+                            )
+                        except ValueError:
+                            continue
         for turn_mode in config.lal_turn_modes:
             for radius in config.lal_radii_m:
                 candidate, reason = solve_lal(

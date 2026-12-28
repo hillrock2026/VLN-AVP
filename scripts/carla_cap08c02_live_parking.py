@@ -639,6 +639,89 @@ def _fast_path_enabled_for_memory(expected_ids) -> bool:
     return not bool(tuple(expected_ids or ()))
 
 
+def _expected_injected_ids(memory_enabled: bool, injection) -> tuple:
+    """Only ids that were ACTUALLY injected may drive the fast-path decision
+    and the first-prompt check. Retrieval candidates alone are diagnostics,
+    never an injection claim (CAP-LEARN-05-WP1-R1)."""
+
+    if memory_enabled and injection is not None and injection.injected:
+        return tuple(injection.experience_ids or ())
+    return ()
+
+
+def _apply_memory_stage_result(
+    args,
+    *,
+    retrieval,
+    injection,
+    result: dict,
+    run_state: dict,
+    memory_record: dict,
+    state: dict,
+) -> bool:
+    """Apply the parking main line's policy to one memory stage outcome.
+
+    A run started with ``--memory-strict-experiment`` IS a memory
+    validation experiment and keeps the original semantics: a failed
+    retrieval/injection marks ``INVALID_EXPERIMENT_SETUP`` and stops the
+    run (RuntimeError).
+
+    Any other run is an ordinary parking task: memory is an optional
+    historical-experience reference, never execution eligibility
+    (CAP-LEARN-05-WP1-R1). A failure is recorded on the memory record
+    alone — no execution status is touched, no historical experience is
+    fabricated, the context revision stays unchanged — and the main line
+    continues without experience.
+    """
+
+    failed = retrieval.status != "matched" or not injection.injected
+    if failed and getattr(args, "memory_strict_experiment", False):
+        result["experiment_status"] = "INVALID_EXPERIMENT_SETUP"
+        run_state["failure"] = (
+            "INVALID_EXPERIMENT_SETUP: memory retrieval/injection did "
+            f"not produce a matched experience "
+            f"(status={retrieval.status}, error={injection.error})"
+        )
+        raise RuntimeError(run_state["failure"])
+    if failed:
+        memory_record["degraded_reason"] = (
+            f"retrieval_status={retrieval.status}"
+            + (
+                f"; injection_error={injection.error}"
+                if injection.error
+                else ""
+            )
+        )
+        return True
+    entry04.CONTEXT_REVISION = injection.context_revision_after
+    if result.get("experiment") is not None:
+        result["experiment"]["context_revision"] = entry04.CONTEXT_REVISION
+    if isinstance(injection.historical_experience, dict):
+        state["historical_experience"] = injection.historical_experience
+    return True
+
+
+def _apply_first_prompt_experience_check(
+    args,
+    *,
+    contains: bool,
+    result: dict,
+    run_state: dict,
+) -> None:
+    """Escalate a failed first-prompt experience check only for a strict
+    memory validation experiment. An ordinary parking task records the
+    outcome (already stored on the memory record) and continues."""
+
+    if contains or not getattr(args, "memory_strict_experiment", False):
+        return
+    result["experiment_status"] = "INVALID_EXPERIMENT_SETUP"
+    run_state["failure"] = (
+        "INVALID_EXPERIMENT_SETUP: the first planning input did "
+        "not contain the injected historical experience"
+    )
+    raise RuntimeError(run_state["failure"])
+
+
 def _run_taichu_task_understanding(
     *,
     session,
@@ -1012,6 +1095,54 @@ NORMAL_BINDING_VIEWS = (
     ("v_left2", (0.0, 3.0, 2.0), -15.0, -55.0, 100.0),
 )
 
+#: The relative bearing the static tables were aimed at (reference scene:
+#: target ahead-right of the ego). Dynamic re-aiming preserves each view's
+#: measured offset/pitch/fov and the inter-view diversity around this aim.
+_STATIC_VIEW_AIM_DEG = -55.0
+
+
+def _bearing_aimed_views(
+    views, *, ego_xy, ego_yaw_deg: float, target_xy
+):
+    """Re-aim a static binding view table at a dynamically bridged target.
+
+    The static tables were measured for the reference scene where the target
+    sat at roughly -55 deg relative bearing. For a dynamically discovered
+    bay (``dyn-*``) the camera must instead aim at the target's actual
+    bearing so the bay is in frame; offsets, pitches and FOVs stay exactly
+    as measured, and the pre-Session LOS preflight remains the authority on
+    whether the aimed view is actually usable (fail-closed unchanged).
+    """
+
+    bearing = math.degrees(
+        math.atan2(target_xy[1] - ego_xy[1], target_xy[0] - ego_xy[0])
+    )
+    relative = bearing - ego_yaw_deg
+    while relative > 180.0:
+        relative -= 360.0
+    while relative < -180.0:
+        relative += 360.0
+    shift = relative - _STATIC_VIEW_AIM_DEG
+    return tuple(
+        (name, offset, pitch, yaw + shift, fov)
+        for name, offset, pitch, yaw, fov in views
+    )
+
+
+def _binding_views_for_target(views, *, ego_xy, ego_yaw_deg, target_bay_id):
+    """The binding view table for one target: re-aimed for dynamic bays,
+    unchanged for the static scene."""
+
+    if not str(target_bay_id).startswith("dyn-"):
+        return views
+    entity = binder.bay_entity(target_bay_id)
+    return _bearing_aimed_views(
+        views,
+        ego_xy=ego_xy,
+        ego_yaw_deg=float(ego_yaw_deg),
+        target_xy=entity.center,
+    )
+
 
 def _binding_preflight(
     *,
@@ -1033,12 +1164,15 @@ def _binding_preflight(
     )
     entity = binder.bay_entity(target_bay_id)
     boxes, occluder_unknown = binder._occluder_boxes(session, ego, entity)
+    view_table = _binding_views_for_target(
+        (*NORMAL_BINDING_VIEWS, *RECOVERY_VIEWS),
+        ego_xy=(float(state["x"]), float(state["y"])),
+        ego_yaw_deg=float(state["yaw_deg"]),
+        target_bay_id=target_bay_id,
+    )
     candidates = tuple(
         CameraCandidate(name, offset, pitch, yaw, fov)
-        for name, offset, pitch, yaw, fov in (
-            *NORMAL_BINDING_VIEWS,
-            *RECOVERY_VIEWS,
-        )
+        for name, offset, pitch, yaw, fov in view_table
     )
     scene_frame_id = int(state["frame"])
     return preflight_binding_views(
@@ -1095,7 +1229,14 @@ def _run_binding_recovery(
     observation_records = []
     attempts = []
     assessment = None
-    for index, (viewpoint, offset, pitch, yaw, fov) in enumerate(RECOVERY_VIEWS):
+    recovery_view_state = _state(session, ego)
+    recovery_views = _binding_views_for_target(
+        RECOVERY_VIEWS,
+        ego_xy=(float(recovery_view_state["x"]), float(recovery_view_state["y"])),
+        ego_yaw_deg=float(recovery_view_state["yaw_deg"]),
+        target_bay_id=target_bay_id,
+    )
+    for index, (viewpoint, offset, pitch, yaw, fov) in enumerate(recovery_views):
         if index >= max_views:
             break
         if allowed_views is not None and viewpoint not in allowed_views:
@@ -3115,7 +3256,13 @@ def _run_binding(
     # bay, so the formal two-independent-VACANT contract can be met before the
     # occluded low views are asked for a judgement.  At w6 the high views are
     # still occluded and all views are excluded, preserving the safe refusal.
-    views = NORMAL_BINDING_VIEWS
+    _view_state = _state(session, ego)
+    views = _binding_views_for_target(
+        NORMAL_BINDING_VIEWS,
+        ego_xy=(float(_view_state["x"]), float(_view_state["y"])),
+        ego_yaw_deg=float(_view_state["yaw_deg"]),
+        target_bay_id=target_bay_id,
+    )
     attempts = []
     normal_evidence = []
     normal_identities = []
@@ -3833,6 +3980,38 @@ def _path_acquisition_approach_run(
     }
 
 
+def _joint_final_straight_length_m(joint_plan) -> float:
+    """Length of the plan's final straight run (same-heading tail).
+
+    Scans the planned poses backwards while consecutive poses stay collinear
+    within a 1e-4 rad heading band; returns the along-path length of that
+    tail (0.0 when there is no straight tail).
+    """
+
+    poses = tuple(joint_plan.poses)
+    if len(poses) < 2:
+        return 0.0
+    tail_heading = poses[-1][2]
+    index = len(poses) - 1
+    while index > 0:
+        previous = poses[index - 1]
+        if abs(_wrap_angle_rad(previous[2] - tail_heading)) > 1e-4:
+            break
+        index -= 1
+    if index >= len(poses) - 1:
+        return 0.0
+    return math.hypot(
+        poses[-1][0] - poses[index][0], poses[-1][1] - poses[index][1]
+    )
+
+
+def _wrap_angle_rad(angle: float) -> float:
+    wrapped = math.fmod(angle + math.pi, 2.0 * math.pi)
+    if wrapped < 0.0:
+        wrapped += 2.0 * math.pi
+    return wrapped - math.pi
+
+
 def _joint_connector_length_m(joint_plan) -> float:
     poses = tuple(joint_plan.poses)
     return sum(
@@ -4424,6 +4603,27 @@ def main(argv: list[str] | None = None, demo=None) -> int:
     )
     parser.add_argument("--memory-enabled", action="store_true", default=False)
     parser.add_argument("--memory-db", default=None)
+    parser.add_argument(
+        "--memory-timeout-s",
+        type=float,
+        default=30.0,
+        help=(
+            "bounded timeout for one Memory host invocation (default 30 s); "
+            "the call happens once, before Goal Understanding"
+        ),
+    )
+    parser.add_argument(
+        "--memory-strict-experiment",
+        action="store_true",
+        default=False,
+        help=(
+            "run as a Memory validation experiment: a retrieval/injection/"
+            "first-prompt failure marks INVALID_EXPERIMENT_SETUP and stops "
+            "the run. Without this flag memory is an optional experience "
+            "reference and any memory failure only degrades the memory "
+            "record (CAP-LEARN-05-WP1-R1)."
+        ),
+    )
     parser.add_argument(
         "--wp2-recovery-disabled",
         action="store_true",
@@ -5788,6 +5988,7 @@ def main(argv: list[str] | None = None, demo=None) -> int:
         }
         result["memory"] = memory_record
 
+        injection = None
         if args.memory_enabled:
             map_name = session.world.get_map().name
             scene = ParkingSceneQuery(
@@ -5813,7 +6014,12 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     host_client,
                     args.session_id,
                     scene,
-                    memory_client=AgentKernelMemoryClient(args.memory_db),
+                    memory_client=AgentKernelMemoryClient(
+                        args.memory_db,
+                        timeout_s=float(
+                            getattr(args, "memory_timeout_s", 30.0) or 30.0
+                        ),
+                    ),
                     limit=3,
                     create_session=False,
                     request_id_prefix=f"{TASK_ID}-memory",
@@ -5861,31 +6067,23 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                 memory_dir / "context_injection.json",
                 injection.to_metadata(),
             )
-            if retrieval.status != "matched" or not injection.injected:
-                result["experiment_status"] = "INVALID_EXPERIMENT_SETUP"
-                run_state["failure"] = (
-                    "INVALID_EXPERIMENT_SETUP: memory retrieval/injection did "
-                    f"not produce a matched experience "
-                    f"(status={retrieval.status}, error={injection.error})"
-                )
-                raise RuntimeError(run_state["failure"])
-            entry04.CONTEXT_REVISION = injection.context_revision_after
-            if result.get("experiment") is not None:
-                result["experiment"]["context_revision"] = (
-                    entry04.CONTEXT_REVISION
-                )
-            if isinstance(injection.historical_experience, dict):
-                state["historical_experience"] = (
-                    injection.historical_experience
-                )
+            _apply_memory_stage_result(
+                args,
+                retrieval=retrieval,
+                injection=injection,
+                result=result,
+                run_state=run_state,
+                memory_record=memory_record,
+                state=state,
+            )
         else:
             session01._write_json(memory_dir / "retrieval.json", memory_record)
 
-        expected_ids: tuple[str, ...] = tuple(
-            cast(
-                tuple[str, ...],
-                memory_record.get("retrieved_experience_ids") or (),
-            )
+        # Only ids that were ACTUALLY injected may drive the fast-path
+        # decision and the first-prompt check: retrieval candidates alone
+        # are diagnostics, never an injection claim.
+        expected_ids: tuple[str, ...] = _expected_injected_ids(
+            bool(args.memory_enabled), injection
         )
         # A Memory experiment validates that the injected experience reaches
         # the first model prompt.  It therefore must use the original image +
@@ -5920,12 +6118,12 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             stage_span.set_status("ok" if task.get("ok") else "error")
         run_state["task"] = task
         session01._write_json(task_dir / "result.json", task)
-        if args.memory_enabled:
+        if args.memory_enabled and expected_ids:
             first_prompts = [
                 ((attempt.get("request") or {}).get("final_prompt") or "")
                 for attempt in task.get("attempts") or ()
             ]
-            contains = bool(expected_ids) and any(
+            contains = any(
                 experience_id in prompt
                 for experience_id in expected_ids
                 for prompt in first_prompts
@@ -5939,13 +6137,12 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                     "first_prompt_contains_experience": contains,
                 },
             )
-            if not contains:
-                result["experiment_status"] = "INVALID_EXPERIMENT_SETUP"
-                run_state["failure"] = (
-                    "INVALID_EXPERIMENT_SETUP: the first planning input did "
-                    "not contain the injected historical experience"
-                )
-                raise RuntimeError(run_state["failure"])
+            _apply_first_prompt_experience_check(
+                args,
+                contains=contains,
+                result=result,
+                run_state=run_state,
+            )
         if not task.get("ok"):
             run_state["failure"] = (
                 "task understanding did not start: "
@@ -6171,21 +6368,44 @@ def main(argv: list[str] | None = None, demo=None) -> int:
             joint_terminal_offset_m = joint_terminal_offset_for_length(
                 _joint_connector_length_m(joint_plan)
             )
+            # Geometry-aware coarse/fine split: when the plan ends with a
+            # straight segment, stop the coarse AT ITS START so the split
+            # station is on a straight (projection-stable) and the bounded
+            # terminal stage receives nearly the whole straight as its
+            # range. The fine's start connector is an exact-tangent cubic:
+            # its min radius scales with the square of the chord, so a
+            # stop deep inside the straight leaves too short a chord for
+            # the measured stop transient (EXP-05 attempt 11: 0.70 m
+            # remaining, +2.13 deg/+0.035 m same-side residual → best
+            # connector radius 0.24 m < 3.0 m floor), while attempt 10
+            # (1.23 m remaining) was feasible and converged. The coarse
+            # settling the deeper station gives up is absorbed by the
+            # connector over the long chord instead.
+            final_line_m = _joint_final_straight_length_m(joint_plan)
+            if final_line_m >= 1.4:
+                joint_terminal_offset_m = final_line_m - 0.10
             staging_x, staging_y, staging_yaw = joint_plan.staging_pose
             if not feasibility_target.region_contains(staging_x, staging_y):
                 raise RuntimeError(
                     "joint candidate staging pose is outside the measured "
                     "Alignment acceptance region"
                 )
+            # The hand-off consistency is measured against the ENTRY START -
+            # the measured alignment reference the Entry route departs from -
+            # not the entry_xy waypoint it passes later (straight-in
+            # descriptors like east11 stage 2.9 m outside entry_xy by
+            # design). For every static geometry this is also stricter:
+            # bay03's staging sits 0.55 m from entry_xy but exactly on its
+            # reference.
             entry_distance = math.hypot(
-                staging_x - feasibility_target.entry_xy[0],
-                staging_y - feasibility_target.entry_xy[1],
+                staging_x - feasibility_target.reference_xy[0],
+                staging_y - feasibility_target.reference_xy[1],
             )
             if entry_distance > APPROACH_AREA_RADIUS_M + 1e-9:
                 raise RuntimeError(
                     "joint candidate staging pose is "
-                    f"{entry_distance:.3f} m from the Entry point "
-                    f"(limit {APPROACH_AREA_RADIUS_M:.3f} m)"
+                    f"{entry_distance:.3f} m from the measured Entry start "
+                    f"(alignment reference; limit {APPROACH_AREA_RADIUS_M:.3f} m)"
                 )
             stop_offset = float(args.joint_approach_stop_offset_m)
             if stop_offset < 0.0:
@@ -6575,6 +6795,12 @@ def main(argv: list[str] | None = None, demo=None) -> int:
                         target=feasibility_target,
                         task_id=TASK_ID,
                         max_alignment_rounds=4,
+                        # The fixed-trajectory joint mode stops at the
+                        # evaluated staging pose, not at the terminal-area
+                        # node; its scene layer disables exactly this check
+                        # (same documented semantics as
+                        # scene_approach_planning).
+                        enforce_approach_area=(joint_plan is None),
                     )
                     endpoint_check_meta = endpoint_check.to_metadata()
                     entry_ok = endpoint_check.ok

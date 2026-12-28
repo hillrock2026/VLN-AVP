@@ -8,7 +8,8 @@ No threshold, footprint or validator is reimplemented here.
 from __future__ import annotations
 
 import math
-from typing import Callable, Optional, Sequence
+from datetime import datetime
+from typing import Any, Callable, Optional, Sequence
 
 from vln.carla.entry_route import build_segments, route_geometry_audit
 from vln.carla.parking_target_descriptor import ParkingTargetDescriptor
@@ -116,6 +117,7 @@ def build_descriptor_entry_route(
     obstacle_points: Sequence[Sequence[float]] = (),
     tolerances: Optional[EntryTolerances] = None,
     budget: Optional[EntryBudget] = None,
+    include_mouth_waypoint: bool = True,
 ) -> tuple[EntryRoute, dict]:
     if type(task_id) is not str or not task_id.strip():
         raise ValueError("task_id must be a non-blank str")
@@ -135,11 +137,36 @@ def build_descriptor_entry_route(
     points: list[tuple[float, float]] = [
         (float(actual_pose[0]), float(actual_pose[1]))
     ]
-    for point in (reference.entry_xy, (target_x, target_y)):
+    waypoints = (
+        (reference.entry_xy, (target_x, target_y))
+        if include_mouth_waypoint
+        else ((target_x, target_y),)
+    )
+    for point in waypoints:
         if math.hypot(point[0] - points[-1][0], point[1] - points[-1][1]) > 1e-6:
             points.append((float(point[0]), float(point[1])))
     if len(points) < 2:
         raise EntryGeometryError("descriptor Entry route has no length")
+    if not include_mouth_waypoint and len(points) == 2:
+        # The straight variant carries the mouth as an interior crossing, not
+        # as a waypoint: keep the route collinear (zero steering demand) while
+        # giving downstream consumers that index the production route by the
+        # entry_xy - the Entry staging search takes the route suffix from the
+        # mouth and needs points there - a sampled spine instead of two bare
+        # endpoints.
+        (x0, y0), (x1, y1) = points
+        span = math.hypot(x1 - x0, y1 - y0)
+        steps = max(
+            4,
+            math.ceil(span / min(float(budget.max_segment_distance_m), 1.0)),
+        )
+        points = [
+            (
+                x0 + (x1 - x0) * index / steps,
+                y0 + (y1 - y0) * index / steps,
+            )
+            for index in range(steps + 1)
+        ]
     route_points = tuple(points)
     cumulative = tuple(cumulative_lengths(route_points))
     segments = build_segments(

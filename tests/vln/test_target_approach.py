@@ -6,6 +6,7 @@ Module under test: :mod:`vln.carla.target_approach`.
 from __future__ import annotations
 
 import math
+import sys
 
 import pytest
 
@@ -159,3 +160,60 @@ def test_non_bound_binding_and_wrong_approach_are_refused() -> None:
             approach_node_id="bay11_turn",
             goal_evaluation=_goal_ok(node_id="bay11_turn", x=-7.61, y=-16.14),
         )
+
+
+def test_dynamic_slot_resolves_registered_profile_approach_node() -> None:
+    from vln.carla import parking_entities, target_profiles
+
+    bay_id = "dyn-test-approach-bay"
+    slot_node_id = "dyn-test-approach-bay_slot"
+    mouth_node_id = f"{slot_node_id}_mouth"
+    entity = parking_entities.BayEntity(
+        bay_id,
+        slot_node_id,
+        polygon=((0.0, 0.0), (2.6, 0.0), (2.6, 5.6), (0.0, 5.6)),
+        center=(1.3, 2.8),
+    )
+    profile = target_profiles.ParkingTargetProfile(
+        bay_id=bay_id,
+        slot_node_id=slot_node_id,
+        approach_node_id=mouth_node_id,
+        bay_polygon=entity.polygon,
+        bay_center=entity.center,
+        slot_pose=(1.3, 2.8, 0.0),
+        entry_xy=(1.3, -1.2),
+        arc_radius_m=3.6,
+        alignment_target=lambda **_: None,
+        entry_route=lambda **_: None,
+    )
+    previous_entities = parking_entities.BAY_ENTITIES
+    previous_by_id = dict(parking_entities._BY_ID)
+    previous_by_slot = dict(parking_entities._BY_SLOT)
+    previous_profiles = dict(target_profiles.PARKING_TARGET_PROFILES)
+    try:
+        parking_entities.register_dynamic_bay_entity(entity)
+        # The dyn slot has no static graph node, so before its measured
+        # profile is registered the lookup must still fail closed.
+        with pytest.raises(KeyError):
+            approach_node_for_slot(slot_node_id)
+        target_profiles.PARKING_TARGET_PROFILES[(bay_id, slot_node_id)] = profile
+        assert approach_node_for_slot(slot_node_id) == mouth_node_id
+        # Static slots are untouched by the dynamic fallback.
+        assert approach_node_for_slot(PARKING_SLOT_NODE_ID) == "park_entry"
+    finally:
+        # register_dynamic_bay_entity rebinds BAY_ENTITIES in every module
+        # holding the old tuple; the full snapshot/restore dance from
+        # test_cap17_wp2_dynamic_target_bridge.py prevents cross-file leaks.
+        parking_entities.BAY_ENTITIES = previous_entities
+        parking_entities._BY_ID.clear()
+        parking_entities._BY_ID.update(previous_by_id)
+        parking_entities._BY_SLOT.clear()
+        parking_entities._BY_SLOT.update(previous_by_slot)
+        for module in list(sys.modules.values()):
+            if module is not None and module.__dict__.get("BAY_ENTITIES") is not None:
+                try:
+                    module.BAY_ENTITIES = previous_entities
+                except Exception:
+                    pass
+        target_profiles.PARKING_TARGET_PROFILES.clear()
+        target_profiles.PARKING_TARGET_PROFILES.update(previous_profiles)

@@ -71,6 +71,7 @@ from vln.carla.target_profiles import (
     PARKING_TARGET_PROFILES,
     require_target_profile,
 )
+from vln.parking.alignment import _point_in_polygon
 
 _LIVE01_RECORD = json.loads(
     (
@@ -303,3 +304,22 @@ def test_static_registry_unchanged_by_registration(bridged):
     assert static_ids == ["bay03", "bay11", "east11"]
     with pytest.raises(ValueError):
         register_bridged_target(bridged)
+
+
+def test_bridged_alignment_target_is_constructible(bridged):
+    # The entry reference's reference_xy is the standoff staging point, not
+    # the mouth (which lies on the slot polygon edge); the alignment region
+    # must contain that staging point. Otherwise the production
+    # AlignmentTarget constructor rejects its own bridged geometry.
+    profile = require_target_profile(bridged.bay_id, bridged.slot_node_id)
+    target = profile.alignment_target(task_id="cap17-wp2-alignment-check")
+    staging_x = bridged.mouth_xy[0] - bridged.standoff_m
+    assert target.approach_terminal_xy[0] == pytest.approx(staging_x, abs=1e-6)
+    xs = [point[0] for point in bridged.polygon]
+    ys = [point[1] for point in bridged.polygon]
+    assert not _point_in_polygon(
+        target.approach_terminal_xy[0], target.approach_terminal_xy[1],
+        target.bay_polygon,
+    )
+    assert target.region_contains(staging_x, bridged.mouth_xy[1])
+    assert xs and ys

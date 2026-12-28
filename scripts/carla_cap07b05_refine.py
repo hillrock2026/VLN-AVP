@@ -44,6 +44,8 @@ from vln.carla.parking_verdict import (  # noqa: E402
 )
 from vln.carla.refinement_plan import (  # noqa: E402
     BIAS_PHASE_LABEL,
+    RefinementPathPlan,
+    _sha256 as _plan_content_hash,
     build_clearance_bias_phase_plan,
     build_refinement_phase_plan,
     measure_real_bbox_clearance,
@@ -67,6 +69,7 @@ from vln.parking.refinement import (  # noqa: E402
     RefinementStage,
     RefinementTolerances,
     RefinementStability,
+    _candidate as _refinement_candidate_pose,
     authorize_refinement,
     boundary_recovery_gate,
     compute_entry_completion_id,
@@ -84,6 +87,146 @@ from vln.parking.refinement import (  # noqa: E402
 
 TASK_ID = "cap07b-05"
 SKILL_ID = "vln.parking.refinement"
+
+
+def _refinement_identity_candidate(current, tolerances, obstacle_points):
+    """Evaluate the measured current pose as a production refinement target.
+
+    Uses the production candidate evaluator unchanged with the ORIGINAL
+    absolute tolerances. The returned candidate is the no-motion refinement
+    target; ``accepted`` is the production acceptance verdict for that pose.
+    """
+
+    profile = _ACTIVE_PROFILE
+    if profile is None:
+        return None
+    return _refinement_candidate_pose(
+        x=float(current.x),
+        y=float(current.y),
+        heading_rad=float(current.yaw_rad),
+        center=(
+            float(profile.bay_center[0]),
+            float(profile.bay_center[1]),
+        ),
+        bay_heading_rad=float(profile.slot_pose[2]),
+        bay_polygon=tuple(
+            (float(x), float(y)) for x, y in profile.bay_polygon
+        ),
+        footprint=PARKING_FOOTPRINT,
+        obstacle_points=tuple(obstacle_points),
+        tolerances=tolerances,
+    )
+
+
+def _refinement_identity_plan(
+    *,
+    current,
+    target,
+    tolerances,
+    real_bbox,
+    boundary_policy,
+):
+    """Zero-phase refinement plan: verify the pose where it stands.
+
+    The plan content is hashed with the same content-hash helper the motion
+    planner uses, over the real measured pose, the real evaluated target and
+    the unchanged policy blocks. It authorizes and audits a verification-only
+    refinement: no phase, no motion, the measured pose preserved.
+    """
+
+    from vln.carla.entry_terminal import (  # noqa: PLC0415 - lazy import
+        terminal_correction_config_for_bay,
+    )
+
+    profile = _ACTIVE_PROFILE
+    plan_hash = _plan_content_hash(
+        {
+            "plan_kind": "identity_no_motion",
+            "current": [
+                round(float(current.x), 6),
+                round(float(current.y), 6),
+                round(float(current.yaw_rad), 9),
+            ],
+            "target": target.to_metadata(),
+            "phases": [],
+            "policy": {
+                "yaw_response_factor": tolerances.yaw_response_factor,
+                "phase_labels": [],
+                "bias_distance_m": None,
+            },
+            "tolerances": tolerances.to_metadata(),
+            **(
+                {}
+                if not isinstance(real_bbox, dict)
+                else {
+                    "real_bbox": {
+                        "clearance_m": round(
+                            float(real_bbox.get("clearance_m") or 0.0), 6
+                        ),
+                        "half_length": float(
+                            real_bbox.get("half_length") or 0.0
+                        ),
+                        "half_width": float(
+                            real_bbox.get("half_width") or 0.0
+                        ),
+                    },
+                    "boundary_policy": boundary_policy.to_metadata(),
+                }
+            ),
+        }
+    )
+    pose = (
+        float(current.x),
+        float(current.y),
+        float(current.yaw_rad),
+    )
+    return RefinementPathPlan(
+        ok=True,
+        reasons=(),
+        target=target,
+        phases=(),
+        config=terminal_correction_config_for_bay(
+            tuple((float(x), float(y)) for x, y in profile.bay_polygon),
+            terminal_pose=(
+                float(profile.slot_pose[0]),
+                float(profile.slot_pose[1]),
+                float(profile.slot_pose[2]),
+            ),
+        ),
+        simulated_poses=(pose,),
+        min_boundary_clearance_m=current.boundary_clearance_m,
+        min_obstacle_clearance_m=current.obstacle_clearance_m,
+        final_pose=pose,
+        predicted_final=current,
+        plan_hash=plan_hash,
+        yaw_response_factor=float(tolerances.yaw_response_factor),
+        real_bbox_clearance_m=(
+            None
+            if not isinstance(real_bbox, dict)
+            else real_bbox.get("clearance_m")
+        ),
+        predicted_real_bbox_clearance_m=(
+            None
+            if not isinstance(real_bbox, dict)
+            else real_bbox.get("clearance_m")
+        ),
+        real_bbox_min_clearance_m=(
+            None
+            if not isinstance(real_bbox, dict)
+            else real_bbox.get("clearance_m")
+        ),
+        boundary_margin_policy=(
+            None if boundary_policy is None else boundary_policy.to_metadata()
+        ),
+        recovery_mode=isinstance(real_bbox, dict),
+        bias_distance_m=None,
+        phase_labels=(),
+        candidates_evaluated=(),
+        predicted_travel_m=0.0,
+        predicted_sim_seconds=0.0,
+    )
+
+
 HISTORICAL_ENTRY_RESULT = (
     REPO_ROOT / "docs" / "evidence" / "vln-carla-cap-07b-04" / "result.json"
 )
@@ -778,6 +921,167 @@ def _callback(
                 "final_heading_error_deg": current.heading_error_deg,
                 "entry_completion_id": no_safe_completion_id,
             }
+            # EXP-05: a post-Entry pose that already satisfies every fixed
+            # absolute readiness threshold needs no refinement motion. The
+            # margin-policy improvement target governs refinement MOVEMENT
+            # candidates (a motion must never regress the boundary beyond the
+            # execution residual); it is not an additional absolute
+            # readiness requirement. First exercised live by the EXP-05
+            # dynamic target: Entry finished at -0.31 deg heading and
+            # 0.329 m boundary clearance, every absolute threshold met, and
+            # no bounded motion could improve the heading by the required
+            # 0.5 deg - the improvement search correctly found nothing, but
+            # the preserved pose is ready. Fail-closed: any absolute check,
+            # candidate acceptance or real-boundary gate that does not pass
+            # falls through to the original NO_SAFE_REFINEMENT outcome.
+            identity = _refinement_identity_candidate(
+                current, tolerances, resolved_obstacles
+            )
+            ready_preserved = no_safe_refinement_result(
+                task_id=TASK_ID,
+                bay_id=_ACTIVE_PROFILE.bay_id,
+                slot_node_id=_ACTIVE_PROFILE.slot_node_id,
+                entry_completion_id=no_safe_completion_id,
+                current=current,
+                reasons=(),
+                tolerances=tolerances,
+                real_boundary_clearance_m=real_clearance,
+                minimum_boundary_clearance_m=boundary_gate.guard_floor_m,
+                require_real_boundary=True,
+            )
+            identity_checks = dict(ready_preserved.checks or {})
+            if (
+                identity is not None
+                and identity.accepted
+                and real_clearance is not None
+                and identity_checks
+                and all(bool(value) for value in identity_checks.values())
+            ):
+                identity_plan = _refinement_identity_plan(
+                    current=current,
+                    target=identity,
+                    tolerances=tolerances,
+                    real_bbox=initial_real_bbox,
+                    boundary_policy=boundary_policy,
+                )
+                authorization = authorize_refinement(
+                    task_id=TASK_ID,
+                    bay_id=_ACTIVE_PROFILE.bay_id,
+                    slot_node_id=_ACTIVE_PROFILE.slot_node_id,
+                    entry_completion_id=no_safe_completion_id,
+                    entry_authorization_id=(
+                        entry_authorization.authorization_id
+                    ),
+                    start_pose=(
+                        float(current.x),
+                        float(current.y),
+                        float(current.yaw_rad),
+                    ),
+                    target_pose=(
+                        float(identity.x),
+                        float(identity.y),
+                        float(identity.heading_rad),
+                    ),
+                    plan_hash=identity_plan.plan_hash,
+                    tolerances=tolerances,
+                    evidence={
+                        "entry_route_hash": route.route_hash,
+                        "entry_completion": base["entry_reestablished"],
+                        "no_motion_pose_ready": {
+                            "absolute_checks": {
+                                name: bool(value)
+                                for name, value in identity_checks.items()
+                            },
+                            "note": (
+                                "zero-phase refinement: the measured pose "
+                                "already satisfies every fixed absolute "
+                                "threshold; no motion authorized or executed"
+                            ),
+                        },
+                    },
+                )
+                authorization = consume_refinement_authorization(
+                    authorization,
+                    task_id=TASK_ID,
+                    bay_id=_ACTIVE_PROFILE.bay_id,
+                    slot_node_id=_ACTIVE_PROFILE.slot_node_id,
+                    entry_completion_id=no_safe_completion_id,
+                    plan_hash=identity_plan.plan_hash,
+                )
+                ready_result = verify_refinement(
+                    task_id=TASK_ID,
+                    bay_id=_ACTIVE_PROFILE.bay_id,
+                    slot_node_id=_ACTIVE_PROFILE.slot_node_id,
+                    entry_completion_id=no_safe_completion_id,
+                    plan_hash=identity_plan.plan_hash,
+                    authorization=authorization,
+                    measurement=current,
+                    tolerances=tolerances,
+                    real_boundary_clearance_m=real_clearance,
+                    minimum_boundary_clearance_m=boundary_gate.guard_floor_m,
+                    require_real_boundary=True,
+                )
+                if ready_result.ready:
+                    base.update(
+                        {
+                            "status": "PASS",
+                            "decision": ready_result.stage,
+                            "no_safe_refinement": False,
+                            "parking_pose_ready": True,
+                            "no_motion_pose_ready": True,
+                            "refinement_verification": (
+                                ready_result.to_metadata()
+                            ),
+                            "refinement_authorization": (
+                                authorization.to_metadata()
+                            ),
+                            "error": None,
+                            "final_state": current_state,
+                            "final_measurement": current.to_metadata(),
+                            "entry_completion_id": no_safe_completion_id,
+                            "finished_utc": _utc_now(),
+                        }
+                    )
+                    _write_json(
+                        out_dir / "refinement_authorization.json",
+                        authorization.to_metadata(),
+                    )
+                    _write_json(
+                        out_dir / "refinement_route.json",
+                        identity_plan.to_metadata(),
+                    )
+                    _write_json(
+                        out_dir / "refinement_verification.json",
+                        ready_result.to_metadata(),
+                    )
+                    _write_json(
+                        out_dir / "refinement_final.json",
+                        {
+                            "state": current_state,
+                            "measurement": current.to_metadata(),
+                            "verification": ready_result.to_metadata(),
+                        },
+                    )
+                    _write_json(
+                        out_dir / "refinement_rounds.json", {"rounds": []}
+                    )
+                    _write_geometry(
+                        out_dir, current, current, identity_plan, base["rounds"]
+                    )
+                    _snapshot_bridge(out_dir, bridge)
+                    _write_json(out_dir / "result.json", base)
+                    outcome.update(
+                        {
+                            "code": 0,
+                            "status": "PASS",
+                            "decision": ready_result.stage,
+                            "result": base,
+                        }
+                    )
+                    return outcome
+                base["no_motion_pose_ready_verification"] = (
+                    ready_result.to_metadata()
+                )
             result = no_safe_refinement_result(
                 task_id=TASK_ID,
                 bay_id=_ACTIVE_PROFILE.bay_id,

@@ -52,9 +52,24 @@ def approach_node_for_slot(slot_node_id: str) -> str:
     try:
         return APPROACH_NODE_BY_SLOT[slot_node_id]
     except KeyError:
-        raise KeyError(
-            f"no approach node is defined for slot {slot_node_id!r}"
-        ) from None
+        pass
+    # Dynamically bridged bays have no static graph node. Their measured
+    # descriptor names its own approach reference (``<slot>_mouth``); the
+    # value comes from the registered profile, it is not invented here.
+    from vln.carla.parking_entities import entity_for_slot_node
+    from vln.carla.target_profiles import resolve_target_profile
+
+    try:
+        entity = entity_for_slot_node(slot_node_id)
+    except KeyError:
+        entity = None
+    if entity is not None:
+        profile = resolve_target_profile(entity.bay_id, slot_node_id)
+        if profile is not None and profile.approach_node_id:
+            return profile.approach_node_id
+    raise KeyError(
+        f"no approach node is defined for slot {slot_node_id!r}"
+    ) from None
 
 
 @dataclass(frozen=True)

@@ -134,6 +134,8 @@ from vln.carla.route_arbitration import (  # noqa: E402
     route_node_progress_s,
 )
 from vln.carla.route_control import (  # noqa: E402
+    CollisionEventGate,
+    STOP_COLLISION,
     STOP_INTERMEDIATE_LOCALIZATION,
     STOP_STUCK,
     STOP_TIMEOUT,
@@ -219,6 +221,7 @@ from vln.carla.target_approach import (  # noqa: E402
     evaluate_target_approach,
 )
 from vln.carla.joint_execution import (  # noqa: E402
+    STATIC_PARKING_SLOT_NODE_IDS,
     approach_stop_pose,
     fixed_route_arbitration,
     fixed_route_from_plan,
@@ -227,6 +230,13 @@ from vln.carla.joint_execution import (  # noqa: E402
     fixed_route_stop_from_plan,
     load_joint_connector_plan,
     require_live_start,
+    validate_dynamic_joint_only_admission,
+)
+from vln.carla.dynamics_feasibility import (  # noqa: E402
+    verify_dynamic_plan_dynamics,
+)
+from vln.carla.north_strip_w6_reassessment import (  # noqa: E402
+    footprint_obstacle_clearance,
 )
 from vln.carla.approach_endpoint_execution import (  # noqa: E402
     APPROACH_TERMINAL_HEADING_TOLERANCE_DEG,
@@ -1127,6 +1137,29 @@ def configure_scenario(name: str) -> None:
     )
     SCENARIO = name
     NODES = {node_id: (node.x, node.y) for node_id, node in GRAPH.nodes.items()}
+
+
+def _task_start_pose(args) -> tuple[float, float, Optional[float]] | None:
+    """The explicitly declared task start as ``(x, y, yaw_rad|None)``.
+
+    The dynamic joint-only admission compares the joint plan's recorded
+    start pose against the spawn this run explicitly declares
+    (``--spawn-x/--spawn-y``). Without an explicit spawn there is no honest
+    declared-start geometry to compare against: the static start node is a
+    logical graph anchor, not the physical spawn (the live parking runtime
+    passes its own ego). In that case admission gets ``None`` and the real
+    live-vehicle-versus-plan-start consistency remains the job of the
+    mandatory ``require_live_start`` gate that runs before any motion.
+    """
+
+    if args.spawn_x is None or args.spawn_y is None:
+        return None
+    yaw = (
+        math.radians(float(args.start_yaw_deg))
+        if args.start_yaw_deg is not None
+        else None
+    )
+    return (float(args.spawn_x), float(args.spawn_y), yaw)
 
 
 def utc_now() -> str:
@@ -3532,6 +3565,11 @@ def _drive_segment(
     last_details = initial_details
     last_min_hit = initial_min
     last_ground = initial_ground
+    # EXP-04-WP1: consume the collision-event buffer inside the motion loop.
+    # The baseline isolates historical events from earlier phases/segments;
+    # the per-step check below stops the vehicle before any further normal
+    # control command once a collision event lands in the buffer.
+    collision_gate = CollisionEventGate.start(_collision_count())
     while steps < args.max_steps:
         state = _state_metadata(session, ego)
         s, _, _, cross = project_to_path(
@@ -3569,6 +3607,26 @@ def _drive_segment(
             blocked=blocked,
             yaw_rad=math.radians(state["yaw"]),
         )
+        # EXP-04-WP1: a consumed collision event is a hard-safety fact and
+        # takes precedence over every other stop reason (including success).
+        # Events appended during the previous tick are visible here, before
+        # this step's control command is computed and applied; the existing
+        # reason-break path below stops the loop and the post-loop
+        # brake_to_stop halts the vehicle through the normal executor stop.
+        new_collisions = collision_gate.check(_collision_count())
+        if new_collisions > 0:
+            reason = STOP_COLLISION
+            monitor.stop_reason = reason
+            monitor.stop_t = state["t"]
+            result["collision_stop"] = {
+                "detect_step": steps,
+                "detect_frame": state.get("snapshot_frame"),
+                "new_events_this_check": new_collisions,
+                "gate": collision_gate.to_metadata(),
+                "events_since_baseline": _collision_snapshot()[
+                    collision_gate.baseline:
+                ],
+            }
         localization_stop = None
         if approach_only and next_intermediate < target_index:
             while (
@@ -5087,36 +5145,53 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
     round_fovs = [float(item) for item in args.round_fovs.split(",") if item.strip()]
     if not round_fovs or any(fov <= 0 or fov >= 180 for fov in round_fovs):
         raise ValueError("--round-fovs must contain one or more FOVs in (0, 180)")
-    route = resolve_route(
-        GRAPH,
-        args.start_node,
-        args.goal_node,
-        start_previous_node_id=args.start_previous_node,
-        start_yaw_deg=args.start_yaw_deg,
-    )
-    start_yaw_deg = math.degrees(route.start_yaw_rad)
-    # A route to the current parking target must not be planned through a
-    # different declared parking target (the undirected graph would otherwise
-    # offer a long loop through the other bay's slot).
-    # Only exclude parking goals that exist in this scenario's graph. The
-    # parking-slot node belongs to the carpark graph and must not be passed as
-    # an excluded node to a Town10 route arbitration.
-    other_parking_goals = {
-        node
-        for node in (PARKING_GOAL_NODES - {route.goal_node_id})
-        if GRAPH.has_node(node)
-    }
-    route_name = args.route_name or (
-        f"{route.start_node_id}-to-{route.goal_node_id}"
-    )
+    dynamic_admission = getattr(args, "dynamic_joint_only", None)
+    if dynamic_admission is None:
+        route = resolve_route(
+            GRAPH,
+            args.start_node,
+            args.goal_node,
+            start_previous_node_id=args.start_previous_node,
+            start_yaw_deg=args.start_yaw_deg,
+        )
+        start_yaw_deg = math.degrees(route.start_yaw_rad)
+        # A route to the current parking target must not be planned through a
+        # different declared parking target (the undirected graph would
+        # otherwise offer a long loop through the other bay's slot).
+        # Only exclude parking goals that exist in this scenario's graph. The
+        # parking-slot node belongs to the carpark graph and must not be
+        # passed as an excluded node to a Town10 route arbitration.
+        other_parking_goals = {
+            node
+            for node in (PARKING_GOAL_NODES - {route.goal_node_id})
+            if GRAPH.has_node(node)
+        }
+        route_name = args.route_name or (
+            f"{route.start_node_id}-to-{route.goal_node_id}"
+        )
+    else:
+        # Dynamic Joint-Only: no static graph route exists for this target
+        # and none is planned. The evaluated joint connector trajectory is
+        # the executed route; the admission record carries the measured
+        # identity, geometry and plan validation.
+        route = None
+        start_yaw_deg = (
+            float(args.start_yaw_deg)
+            if args.start_yaw_deg is not None
+            else math.degrees(dynamic_admission.start_pose[2])
+        )
+        other_parking_goals = set()
+        route_name = args.route_name or (
+            f"{dynamic_admission.candidate_id}:joint-only"
+        )
     if args.spawn_x is None:
-        spawn_x, spawn_y = NODES[route.start_node_id]
+        spawn_x, spawn_y = NODES[args.start_node]
         spawn_pose_source = "start_node"
     else:
         spawn_x, spawn_y = float(args.spawn_x), float(args.spawn_y)
         if math.hypot(
-            spawn_x - NODES[route.start_node_id][0],
-            spawn_y - NODES[route.start_node_id][1],
+            spawn_x - NODES[args.start_node][0],
+            spawn_y - NODES[args.start_node][1],
         ) > MAX_NODE_DISTANCE_M:
             raise ValueError(
                 "explicit spawn pose is more than "
@@ -5191,16 +5266,33 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 "timeout_s": args.timeout,
                 "stream": False,
             },
-            "start_node": route.start_node_id,
-            "start_previous_node": route.start_previous_node_id,
+            "start_node": args.start_node,
+            "start_previous_node": (
+                route.start_previous_node_id if route is not None else None
+            ),
             "start_yaw_deg": round(start_yaw_deg, 3),
-            "start_yaw_source": route.start_yaw_source,
-            "goal_node": route.goal_node_id,
+            "start_yaw_source": (
+                route.start_yaw_source
+                if route is not None
+                else (
+                    "explicit"
+                    if args.start_yaw_deg is not None
+                    else "dynamic_joint_only_plan_start_pose"
+                )
+            ),
+            "goal_node": args.goal_node,
             "task_id": getattr(args, "task_id", None),
             "target_id": getattr(args, "target_id", None),
             "target_binding": getattr(args, "target_binding_meta", None),
             "target_approach": getattr(args, "target_approach_meta", None),
-            "route_selection": route.to_metadata(),
+            "route_selection": (
+                route.to_metadata() if route is not None else None
+            ),
+            "dynamic_joint_only": (
+                None
+                if dynamic_admission is None
+                else dynamic_admission.to_metadata()
+            ),
             "spawn_pose_requested": {
                 "x": spawn_x,
                 "y": spawn_y,
@@ -5395,6 +5487,13 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         approach_endpoint_target = None
         approach_plan_path = getattr(args, "approach_endpoint_plan", None)
         if approach_plan_path:
+            if dynamic_admission is not None:
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                    "--approach-endpoint-plan is incompatible with dynamic "
+                    "joint-only mode; the evaluated joint connector plan is "
+                    "the endpoint authority",
+                )
             approach_endpoint_target = load_approach_endpoint_plan(
                 approach_plan_path,
                 expected_approach_node_id=route.goal_node_id,
@@ -5443,11 +5542,46 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             }
         joint_connector_plan = None
         joint_connector_plan_path = getattr(args, "joint_connector_plan", None)
+        joint_dynamics_gate3a = None
         if joint_connector_plan_path:
             joint_connector_plan = load_joint_connector_plan(
                 joint_connector_plan_path
             )
-            if route.goal_node_id not in PARKING_ARC_ENTRY_NODE_IDS:
+            if dynamic_admission is not None:
+                # Dynamic Joint-Only: eligibility is the admitted measured
+                # identity chain, not static parking-arc-entry membership.
+                # The re-check here guards against the plan file changing
+                # between argument admission and this load.
+                if (
+                    joint_connector_plan.candidate_id
+                    != dynamic_admission.candidate_id
+                ):
+                    raise ApproachTerminalError(
+                        TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                        "joint plan identity "
+                        f"{joint_connector_plan.candidate_id!r} does not "
+                        "match the admitted dynamic target "
+                        f"{dynamic_admission.candidate_id!r}",
+                    )
+                # EXP-04-WP2 gate 3a: re-verify the dynamics evidence from
+                # the file as it exists NOW (guards the same swap window);
+                # the live-blueprint identity check runs at gate 3b once
+                # the ego actor exists.
+                with open(joint_connector_plan_path, encoding="utf-8") as handle:
+                    gate3_payload = json.load(handle)
+                gate3_dynamics = verify_dynamic_plan_dynamics(
+                    gate3_payload,
+                    footprint=PARKING_FOOTPRINT,
+                    clearance_fn=footprint_obstacle_clearance,
+                )
+                if not gate3_dynamics["ok"]:
+                    raise ApproachTerminalError(
+                        TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                        "dynamic joint-only plan dynamics verification "
+                        "rejected: " + "; ".join(gate3_dynamics["reasons"]),
+                    )
+                joint_dynamics_gate3a = gate3_dynamics
+            elif route.goal_node_id not in PARKING_ARC_ENTRY_NODE_IDS:
                 raise ApproachTerminalError(
                     TerminalFailureCode.ROUTE_PLANNING_FAILED,
                     "joint connector execution requires the bound parking "
@@ -5502,7 +5636,19 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     "yaw_rad": round(stop_pose[2], 9),
                 },
                 "pose_count": len(joint_connector_plan.poses),
-                "goal_node_id": route.goal_node_id,
+                "goal_node_id": args.goal_node,
+                "dynamics_gate3a": (
+                    None
+                    if not dynamic_admission
+                    or not isinstance(joint_dynamics_gate3a, dict)
+                    else {
+                        "ok": joint_dynamics_gate3a.get("ok"),
+                        "blueprint_id": joint_dynamics_gate3a.get("blueprint_id"),
+                        "recomputed_classification": (
+                            joint_dynamics_gate3a.get("recomputed_classification")
+                        ),
+                    }
+                ),
                 "start_tolerances": {
                     "position_m": float(
                         args.joint_start_position_tolerance_m
@@ -5540,21 +5686,37 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 f"loaded map is {result['meta']['map_loaded']!r}, expected {MAP_NAME!r}"
             )
 
-        path = list(route.path)
-        result["planning"] = {
-            "path": path,
-            "status": "reachable",
-            "path_length_m": round(route.length_m, 3),
-            "edge_keys": [list(edge) for edge in route.edge_keys],
-            "graph_note": route.graph_note,
-        }
+        if route is not None:
+            path = list(route.path)
+            result["planning"] = {
+                "path": path,
+                "status": "reachable",
+                "path_length_m": round(route.length_m, 3),
+                "edge_keys": [list(edge) for edge in route.edge_keys],
+                "graph_note": route.graph_note,
+            }
+        else:
+            # Dynamic Joint-Only: the executed route is the evaluated joint
+            # connector trajectory, not a graph node path.
+            path = []
+            result["planning"] = {
+                "path": [],
+                "status": "dynamic_joint_only_fixed_route",
+                "candidate_id": dynamic_admission.candidate_id,
+                "pose_count": dynamic_admission.pose_count,
+                "path_length_m": round(dynamic_admission.path_length_m, 3),
+                "graph_note": (
+                    "no static graph route is planned; the evaluated joint "
+                    "connector trajectory is executed verbatim"
+                ),
+            }
         approach_target = getattr(args, "approach_endpoint_target", None)
         if approach_target is not None:
             joint_mode = (
                 getattr(args, "joint_connector_plan_loaded", None) is not None
             )
             goal_spec = GoalSpec(
-                node_id=route.goal_node_id,
+                node_id=args.goal_node,
                 x=approach_target.x,
                 y=approach_target.y,
                 heading_rad=approach_target.yaw_rad,
@@ -5589,6 +5751,11 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 ),
             }
         else:
+            if route is None:
+                raise ValueError(
+                    "dynamic joint-only execution requires the evaluated "
+                    "joint connector endpoint target"
+                )
             goal_spec = GoalSpec(
                 node_id=route.goal_node_id,
                 x=NODES[route.goal_node_id][0],
@@ -5611,6 +5778,26 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                 "path": path,
             }
             valid = True
+        elif route is None:
+            # Dynamic Joint-Only: no graph node path exists; the floor is
+            # probed along the evaluated connector trajectory itself (the
+            # measured plan poses plus the static start node).
+            joint_loaded = getattr(args, "joint_connector_plan_loaded", None)
+            probe_nodes = {"start": NODES[args.start_node]}
+            for index, pose in enumerate(joint_loaded.poses):
+                if index % 8 == 0 or index == len(joint_loaded.poses) - 1:
+                    probe_nodes[f"joint_pose_{index:03d}"] = (
+                        float(pose[0]),
+                        float(pose[1]),
+                    )
+            valid, waypoint_report = nav01b.validate_waypoints(
+                session,
+                list(probe_nodes),
+                nodes=probe_nodes,
+                expected_floor=FLOOR_Z,
+                floor_probe_z=FLOOR_PROBE_Z,
+            )
+            result["waypoint_validation"] = waypoint_report
         else:
             valid, waypoint_report = nav01b.validate_waypoints(
                 session,
@@ -5676,6 +5863,43 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
             result["meta"]["collision_sensor"] = {
                 "role_name": COLLISION_ROLE,
                 "attached": True,
+            }
+        if dynamic_admission is not None:
+            # EXP-04-WP2 gate 3b: the live ego actor now exists - bind the
+            # plan's dynamics evidence to the ACTUAL vehicle blueprint before
+            # any motion authorization. A plan produced for another vehicle,
+            # or an uncalibrated one, is rejected fail-closed here.
+            live_blueprint = getattr(ego, "type_id", None)
+            gate3b_payload_path = getattr(args, "joint_connector_plan", None)
+            with open(gate3b_payload_path, encoding="utf-8") as handle:
+                gate3b_payload = json.load(handle)
+            gate3b_dynamics = verify_dynamic_plan_dynamics(
+                gate3b_payload,
+                expected_blueprint_id=live_blueprint,
+                footprint=PARKING_FOOTPRINT,
+                clearance_fn=footprint_obstacle_clearance,
+            )
+            if not gate3b_dynamics["ok"]:
+                raise ApproachTerminalError(
+                    TerminalFailureCode.ROUTE_PLANNING_FAILED,
+                    "live vehicle dynamics verification rejected "
+                    f"(blueprint {live_blueprint!r}): "
+                    + "; ".join(gate3b_dynamics["reasons"]),
+                )
+            result["meta"]["joint_dynamics_verification"] = {
+                "gate": "live_vehicle_admission",
+                "ok": True,
+                "live_blueprint_id": live_blueprint,
+                "blueprint_id": gate3b_dynamics.get("blueprint_id"),
+                "model_identity_digest": gate3b_dynamics.get(
+                    "model_identity_digest"
+                ),
+                "recomputed_classification": gate3b_dynamics.get(
+                    "recomputed_classification"
+                ),
+                "recomputed_robust_clearance_m": gate3b_dynamics.get(
+                    "recomputed_robust_clearance_m"
+                ),
             }
         initial_goal = evaluate_goal(
             goal_spec,
@@ -5983,21 +6207,21 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     fixed_nodes, fixed_points, fixed_target = (
                         fixed_route_stop_from_plan(
                             joint_plan,
-                            start_node_id=route.start_node_id,
-                            goal_node_id=route.goal_node_id,
+                            start_node_id=args.start_node,
+                            goal_node_id=args.goal_node,
                             stop_offset_m=stop_offset,
                         )
                     )
                 else:
                     fixed_nodes, fixed_points = fixed_route_from_plan(
                         joint_plan,
-                        start_node_id=route.start_node_id,
-                        goal_node_id=route.goal_node_id,
+                        start_node_id=args.start_node,
+                        goal_node_id=args.goal_node,
                     )
                     fixed_target = joint_plan.staging_pose
                 arbitration = fixed_route_arbitration(
-                    start_node_id=route.start_node_id,
-                    goal_node_id=route.goal_node_id,
+                    start_node_id=args.start_node,
+                    goal_node_id=args.goal_node,
                     points=fixed_points,
                 )
                 round_result["arbitration"] = arbitration.to_metadata()
@@ -6201,9 +6425,39 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                         yaw_rad=joint_plan.staging_pose[2],
                         source="joint_connector_plan",
                     )
+                    # The terminal fine consumes the REMAINING connector, not
+                    # the whole plan: the coarse stage stops short by the
+                    # staging offset by design, so the suffix is trimmed at
+                    # the live station. Handing the full path here makes
+                    # plan_approach_terminal keep the already-driven prefix
+                    # and the bounded 3 m terminal range correctly rejects
+                    # it (EXP-05 attempt 3: full 5.917 m route after a
+                    # successful 3.446 m coarse).
+                    fine_route_points = list(joint_plan.path_xy)
+                    if len(fine_route_points) >= 2:
+                        fine_cumulative = cumulative_lengths(fine_route_points)
+                        coarse_s, _px, _py, _dist = project_to_path(
+                            fine_route_points,
+                            fine_cumulative,
+                            coarse_state["x"],
+                            coarse_state["y"],
+                        )
+                        trim_index = 0
+                        for _i, _c in enumerate(fine_cumulative):
+                            # keep a 0.5 m lead BEHIND the live station so the
+                            # vehicle projects strictly inside the trimmed
+                            # route; cutting exactly at the projection left
+                            # the vehicle behind the first point and the
+                            # clamped alignment read it as off-route
+                            # (EXP-05 attempt 9)
+                            if _c >= coarse_s - 0.5:
+                                trim_index = _i
+                                break
+                        trim_index = min(trim_index, len(fine_route_points) - 2)
+                        fine_route_points = fine_route_points[trim_index:]
                     try:
                         terminal_plan = plan_terminal_fine_approach(
-                            route_points=joint_plan.path_xy,
+                            route_points=fine_route_points,
                             target=terminal_target,
                             start_pose=(
                                 coarse_state["x"],
@@ -6275,10 +6529,10 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     result["joint_connector_execution"][
                         "terminal_fine_plan"
                     ] = terminal_plan.to_metadata()
-                    terminal_nodes = [route.start_node_id, route.goal_node_id]
+                    terminal_nodes = [args.start_node, args.goal_node]
                     terminal_arbitration = fixed_route_arbitration(
-                        start_node_id=route.start_node_id,
-                        goal_node_id=route.goal_node_id,
+                        start_node_id=args.start_node,
+                        goal_node_id=args.goal_node,
                         points=terminal_plan.route_points,
                         direction="fixed_joint_connector_terminal",
                     )
@@ -6434,6 +6688,16 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
                     ),
                 }
                 break
+            if route is None:
+                # The joint connector round always terminates the loop above
+                # (goal reached or execution failed). Reaching here means a
+                # dynamic joint-only run fell through into the model-driven
+                # graph navigation loop, which has no dynamic route: refuse.
+                raise RuntimeError(
+                    "dynamic joint-only mode must not enter the model "
+                    "decision loop; the joint connector trajectory is the "
+                    "only execution path"
+                )
             if (
                 getattr(args, "remove_obstacles_round", 0)
                 and round_index == int(args.remove_obstacles_round)
@@ -8202,10 +8466,14 @@ def run(args, runtime: dict | None = None) -> tuple[int, dict]:
         ]
         result["summary"] = {
             "route_name": route_name,
-            "start_node": route.start_node_id,
-            "goal_node": route.goal_node_id,
-            "planned_path": list(route.path),
-            "path_length_m": round(route.length_m, 3),
+            "start_node": args.start_node,
+            "goal_node": args.goal_node,
+            "planned_path": list(route.path) if route is not None else [],
+            "path_length_m": (
+                round(route.length_m, 3)
+                if route is not None
+                else round(dynamic_admission.path_length_m, 3)
+            ),
             "attempted_rounds": len(rounds),
             "real_model_rounds": real_model_rounds,
             "successful_segments": successful_segments,
@@ -9814,25 +10082,120 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 )
             except (KeyError, ValueError) as error:
                 parser.error(str(error))
-            if not GRAPH.has_node(approach_node):
-                parser.error(
-                    f"bound approach node {approach_node!r} is not in the "
-                    f"{args.scenario} graph"
+            if binding_artifact.slot_node_id in STATIC_PARKING_SLOT_NODE_IDS:
+                # Static bound target: the approach node must be a real node
+                # of the measured static graph (unchanged static semantics).
+                if not GRAPH.has_node(approach_node):
+                    parser.error(
+                        f"bound approach node {approach_node!r} is not in the "
+                        f"{args.scenario} graph"
+                    )
+                if explicit_goal_node is not None and explicit_goal_node != approach_node:
+                    parser.error(
+                        f"--goal-node {explicit_goal_node!r} conflicts with "
+                        f"the bound approach node {approach_node!r}"
+                    )
+                args.goal_node = approach_node
+                args.target_approach_meta = {
+                    "enabled": True,
+                    "task_id": args.task_id,
+                    "target_id": args.target_id,
+                    "bay_id": binding_artifact.bay_id,
+                    "slot_node_id": binding_artifact.slot_node_id,
+                    "approach_node_id": approach_node,
+                }
+            else:
+                # Dynamic Joint-Only mode: the bound target has no static
+                # graph node. Admission replaces graph membership with the
+                # measured binding/descriptor/plan identity chain. Every
+                # missing condition is a hard reject; there is no fallback.
+                if not args.joint_connector_plan:
+                    parser.error(
+                        "dynamic bound target "
+                        f"{binding_artifact.bay_id!r} has no static graph "
+                        "route; --joint-connector-plan is required for "
+                        "dynamic joint-only execution"
+                    )
+                try:
+                    dynamic_plan = load_joint_connector_plan(
+                        args.joint_connector_plan
+                    )
+                except ApproachTerminalError as error:
+                    parser.error(
+                        "dynamic joint-only plan rejected: " f"{error}"
+                    )
+                task_start_pose = _task_start_pose(args)
+                try:
+                    dynamic_admission = validate_dynamic_joint_only_admission(
+                        binding=binding_artifact,
+                        plan=dynamic_plan,
+                        task_start_pose=task_start_pose,
+                    )
+                except (TypeError, ValueError) as error:
+                    parser.error(
+                        "dynamic joint-only admission rejected: "
+                        f"{type(error).__name__}: {error}"
+                    )
+                # EXP-04-WP2 runtime second admission, gate 1: the plan file
+                # must carry dynamics evidence from the dynamics-aware
+                # production planner AND the evidence must re-verify here.
+                # A pre-WP2 plan (no dynamics block) is rejected; a tampered
+                # block is rejected by the recompute. Fail-closed, before
+                # any world connection or motion authorization.
+                try:
+                    with open(args.joint_connector_plan, encoding="utf-8") as handle:
+                        dynamic_plan_payload = json.load(handle)
+                except (OSError, ValueError) as error:
+                    parser.error(
+                        "dynamic joint-only plan payload unreadable: "
+                        f"{type(error).__name__}: {error}"
+                    )
+                dynamics_verification = verify_dynamic_plan_dynamics(
+                    dynamic_plan_payload,
+                    footprint=PARKING_FOOTPRINT,
+                    clearance_fn=footprint_obstacle_clearance,
                 )
-            if explicit_goal_node is not None and explicit_goal_node != approach_node:
-                parser.error(
-                    f"--goal-node {explicit_goal_node!r} conflicts with the "
-                    f"bound approach node {approach_node!r}"
-                )
-            args.goal_node = approach_node
-            args.target_approach_meta = {
-                "enabled": True,
-                "task_id": args.task_id,
-                "target_id": args.target_id,
-                "bay_id": binding_artifact.bay_id,
-                "slot_node_id": binding_artifact.slot_node_id,
-                "approach_node_id": approach_node,
-            }
+                if not dynamics_verification["ok"]:
+                    parser.error(
+                        "dynamic joint-only plan dynamics verification "
+                        "rejected: "
+                        + "; ".join(dynamics_verification["reasons"])
+                    )
+                if (
+                    explicit_goal_node is not None
+                    and explicit_goal_node != dynamic_admission.approach_node_id
+                ):
+                    parser.error(
+                        f"--goal-node {explicit_goal_node!r} conflicts with "
+                        "the dynamic target approach reference "
+                        f"{dynamic_admission.approach_node_id!r}"
+                    )
+                args.goal_node = dynamic_admission.approach_node_id
+                args.dynamic_joint_only = dynamic_admission
+                args.target_approach_meta = {
+                    "enabled": True,
+                    "task_id": args.task_id,
+                    "target_id": args.target_id,
+                    "bay_id": binding_artifact.bay_id,
+                    "slot_node_id": binding_artifact.slot_node_id,
+                    "approach_node_id": dynamic_admission.approach_node_id,
+                    "mode": "dynamic_joint_only",
+                    "admission": dynamic_admission.to_metadata(),
+                    "dynamics_verification": {
+                        "gate": "argument_admission",
+                        "ok": dynamics_verification["ok"],
+                        "blueprint_id": dynamics_verification.get("blueprint_id"),
+                        "model_identity_digest": dynamics_verification.get(
+                            "model_identity_digest"
+                        ),
+                        "recomputed_classification": dynamics_verification.get(
+                            "recomputed_classification"
+                        ),
+                        "recomputed_robust_clearance_m": dynamics_verification.get(
+                            "recomputed_robust_clearance_m"
+                        ),
+                    },
+                }
         else:
             if explicit_goal_node is not None and explicit_goal_node != bound_goal:
                 parser.error(
@@ -10061,7 +10424,11 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
         parser.error("--goal-stop-speed must be non-negative")
     if not GRAPH.has_node(args.start_node):
         parser.error(f"unknown --start-node {args.start_node!r}")
-    if not GRAPH.has_node(args.goal_node):
+    # A dynamic joint-only run starts from a real static graph node and ends
+    # at a dynamic target reference; the goal-node graph check and the A*
+    # pre-flight apply to static routes only (unchanged for them).
+    dynamic_joint_only = getattr(args, "dynamic_joint_only", None)
+    if dynamic_joint_only is None and not GRAPH.has_node(args.goal_node):
         parser.error(f"unknown --goal-node {args.goal_node!r}")
     if args.start_node == args.goal_node:
         parser.error("--start-node and --goal-node must differ")
@@ -10088,12 +10455,18 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                 "--spawn-x/--spawn-y must be within "
                 f"{MAX_NODE_DISTANCE_M:.1f} m of --start-node"
             )
-    route_path, route_status = GRAPH.astar(args.start_node, args.goal_node)
-    if route_path is None:
-        parser.error(
-            f"no route {args.start_node!r}->{args.goal_node!r} "
-            f"(A* status {route_status!r})"
-        )
+    if dynamic_joint_only is not None:
+        # No static route is planned for a dynamic joint-only run; the
+        # evaluated connector trajectory is the executed route.
+        route_path = None
+        route_status = "dynamic_joint_only_fixed_route"
+    else:
+        route_path, route_status = GRAPH.astar(args.start_node, args.goal_node)
+        if route_path is None:
+            parser.error(
+                f"no route {args.start_node!r}->{args.goal_node!r} "
+                f"(A* status {route_status!r})"
+            )
     if args.binding_dry_run:
         print(
             json.dumps(
@@ -10105,8 +10478,13 @@ def main(argv: list[str] | None = None, runtime: dict | None = None) -> int:
                     "target_id": args.target_id,
                     "start_node": args.start_node,
                     "goal_node": args.goal_node,
-                    "planned_route": list(route_path),
+                    "planned_route": list(route_path or ()),
                     "route_status": route_status,
+                    "dynamic_joint_only": (
+                        None
+                        if dynamic_joint_only is None
+                        else dynamic_joint_only.to_metadata()
+                    ),
                     "target_binding": args.target_binding_meta,
                     "target_approach": getattr(args, "target_approach_meta", None),
                 },

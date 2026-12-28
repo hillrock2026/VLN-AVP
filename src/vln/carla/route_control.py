@@ -29,10 +29,12 @@ __all__ = [
     "STOP_OFF_ROUTE",
     "STOP_TIMEOUT",
     "STOP_INTERMEDIATE_LOCALIZATION",
+    "STOP_COLLISION",
     "ControlCommand",
     "PurePursuitInfo",
     "SafetyVerdict",
     "SegmentMonitor",
+    "CollisionEventGate",
     "clamp",
     "wrap_angle",
     "cumulative_lengths",
@@ -53,6 +55,12 @@ STOP_STUCK = "stuck"
 STOP_OFF_ROUTE = "off_route"
 STOP_TIMEOUT = "timeout"
 STOP_INTERMEDIATE_LOCALIZATION = "intermediate_localization"
+#: Hard-safety motion-loop stop reason for a consumed collision event
+#: (CAP-REAL-PARKING-EXPERIMENT-04-WP1). Deliberately NOT in the navigation
+#: recovery skill's RECOVERABLE_BLOCKED_STOP_REASONS, so a collision stop can
+#: never be auto-recovered as a blocked stop; the task-level classifier
+#: additionally raises the collision fact to HARD_SAFETY / HARD_STOP.
+STOP_COLLISION = "collision"
 
 #: Defaults calibrated in 01B for this map and vehicle.
 WHEELBASE = 3.0
@@ -736,6 +744,67 @@ class SegmentMonitor:
             "elapsed_s": (
                 None if self.stop_t is None else round(self.stop_t - self.start_t, 3)
             ),
+        }
+
+
+@dataclass
+class CollisionEventGate:
+    """Segment-local collision-event delta gate for production motion loops.
+
+    CAP-REAL-PARKING-EXPERIMENT-04-WP1: the Approach motion loop must consume
+    the CARLA collision-event buffer BEFORE issuing each control command.
+    The upstream buffer (``carla_vln_navigate._RUN_COLLISION_EVENTS``) is
+    append-only and lock-guarded; this gate only reads counts, so concurrent
+    producers never lose events and no consumer can remove evidence.
+
+    * ``baseline`` isolates historical events from earlier segments/phases:
+      only events appended after segment start count as new.
+    * :meth:`check` returns the number of events appended since the previous
+      check, so bursts that arrive between control steps are reported in full
+      at the next check (loop gaps cannot drop them).
+    * A shrinking observed count is a broken invariant upstream: the gate
+      fails closed with :class:`ValueError` instead of silently forgiving.
+    """
+
+    baseline: int
+    last_seen: int
+
+    @classmethod
+    def start(cls, count: int) -> "CollisionEventGate":
+        """Open the gate at segment start with the current buffer count."""
+
+        cls._validate_count(count)
+        return cls(baseline=int(count), last_seen=int(count))
+
+    @staticmethod
+    def _validate_count(count: int) -> None:
+        if type(count) is not int or count < 0:
+            raise ValueError("collision buffer count must be a non-negative int")
+
+    @property
+    def total(self) -> int:
+        """Events appended since segment start (baseline-isolated)."""
+
+        return self.last_seen - self.baseline
+
+    def check(self, count: int) -> int:
+        """Return the events appended since the previous check (never lost)."""
+
+        self._validate_count(count)
+        if count < self.last_seen:
+            raise ValueError(
+                "collision buffer count shrank below the last observed value; "
+                "failing closed (upstream buffer must be append-only)"
+            )
+        new = count - self.last_seen
+        self.last_seen = int(count)
+        return new
+
+    def to_metadata(self) -> dict:
+        return {
+            "baseline": self.baseline,
+            "last_seen": self.last_seen,
+            "segment_collision_total": self.total,
         }
 
 

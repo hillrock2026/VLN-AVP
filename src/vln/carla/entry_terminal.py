@@ -167,6 +167,8 @@ def terminal_reference_in_box(
 
 def terminal_box_for_bay(
     bay_polygon: Sequence[Sequence[float]],
+    *,
+    terminal_pose: Sequence[float] | None = None,
 ) -> tuple[float, float, float, float]:
     """Return the validated terminal box placed on this bay's rectangle.
 
@@ -174,6 +176,15 @@ def terminal_box_for_bay(
     rectangle. Applying the same insets to another measured bay keeps the
     validated envelope instead of reusing bay03 coordinates. A bay too small
     for the envelope is refused: there is no measured correction region.
+
+    A straight-in bay whose rectangle cannot host the bay03 insets (the
+    measured 6.0 m east11-style slot, first exercised by the EXP-05 dynamic
+    target) instead anchors the same validated window - the bay03 box is
+    4.0 m wide - on the bay's own validated terminal reference pose, with
+    the same wall inset on both width sides. The anchored window is clamped
+    into the rectangle; the reference pose itself must lie inside, or the
+    bay is refused. No threshold changes: the phase-distance, buffer and
+    clearance bounds are consumed unchanged from the same config.
     """
 
     try:
@@ -192,19 +203,54 @@ def terminal_box_for_bay(
     x_max = round(max(xs) - TERMINAL_BOX_X_INSET_MAX_M, 6)
     y_min = round(min(ys) + TERMINAL_BOX_Y_INSET_MIN_M, 6)
     y_max = round(max(ys) + TERMINAL_BOX_Y_EXTEND_MAX_M, 6)
-    if x_min >= x_max or y_min >= y_max:
+    if x_min < x_max and y_min < y_max:
+        return (x_min, x_max, y_min, y_max)
+    if terminal_pose is None:
         raise ValueError(
             "bay rectangle is too small for the validated terminal envelope"
         )
-    return (x_min, x_max, y_min, y_max)
+    # bay03's validated window is 4.0 m wide: (10.4 - 3.6 - 2.8).
+    half_width_m = 2.0
+    reference_x = float(terminal_pose[0])
+    reference_y = float(terminal_pose[1])
+    anchored_x_min = round(
+        max(
+            min(xs) + TERMINAL_BOX_Y_INSET_MIN_M,
+            reference_x - half_width_m,
+        ),
+        6,
+    )
+    anchored_x_max = round(
+        min(
+            max(xs) - TERMINAL_BOX_Y_INSET_MIN_M,
+            reference_x + half_width_m,
+        ),
+        6,
+    )
+    anchored_y_min = round(min(ys) + TERMINAL_BOX_Y_INSET_MIN_M, 6)
+    anchored_y_max = round(max(ys) - TERMINAL_BOX_Y_INSET_MIN_M, 6)
+    if (
+        anchored_x_min >= anchored_x_max
+        or anchored_y_min >= anchored_y_max
+        or not (anchored_x_min <= reference_x <= anchored_x_max)
+        or not (anchored_y_min <= reference_y <= anchored_y_max)
+    ):
+        raise ValueError(
+            "bay rectangle is too small for the validated terminal envelope"
+        )
+    return (anchored_x_min, anchored_x_max, anchored_y_min, anchored_y_max)
 
 
 def terminal_correction_config_for_bay(
     bay_polygon: Sequence[Sequence[float]],
+    *,
+    terminal_pose: Sequence[float] | None = None,
 ) -> TerminalCorrectionConfig:
     """Bounded terminal-correction policy placed on ``bay_polygon``."""
 
-    x_min, x_max, y_min, y_max = terminal_box_for_bay(bay_polygon)
+    x_min, x_max, y_min, y_max = terminal_box_for_bay(
+        bay_polygon, terminal_pose=terminal_pose
+    )
     return replace(
         TerminalCorrectionConfig(),
         terminal_box_x_min=x_min,

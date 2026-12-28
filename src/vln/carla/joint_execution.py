@@ -31,9 +31,18 @@ from vln.carla.route_arbitration import (
     RouteArbitrationStatus,
     RouteCandidate,
 )
+from vln.carla.parking_verdict import (
+    BAY11_SLOT_NODE_ID,
+    PARKING_SLOT_NODE_ID,
+)
+from vln.carla.target_profiles import resolve_target_profile
+from vln.parking.alignment import _point_in_polygon
 
 __all__ = [
+    "STATIC_PARKING_SLOT_NODE_IDS",
+    "DynamicJointOnlyAdmission",
     "JointConnectorExecutionPlan",
+    "validate_dynamic_joint_only_admission",
     "fixed_route_arbitration",
     "fixed_route_from_plan",
     "approach_stop_pose",
@@ -413,6 +422,197 @@ def require_live_start(
             + "; ".join(reasons),
         )
     return metadata
+
+
+#: The parking slots that own static measured graph approach nodes. A bound
+#: slot outside this set is a dynamically bridged target: it has no static
+#: graph route and may only run in dynamic joint-only mode.
+STATIC_PARKING_SLOT_NODE_IDS = frozenset(
+    {PARKING_SLOT_NODE_ID, BAY11_SLOT_NODE_ID}
+)
+
+
+@dataclass(frozen=True)
+class DynamicJointOnlyAdmission:
+    """The validated dynamic-target chain that replaces graph admission.
+
+    Carries only measured or evaluated data: the bound dynamic identity, the
+    registered production profile's approach/entry geometry and the evaluated
+    joint connector plan. No static graph node is referenced or invented; the
+    static graph keeps no role as this target's execution-eligibility proxy.
+    """
+
+    bay_id: str
+    slot_node_id: str
+    approach_node_id: str
+    candidate_id: str
+    endpoint_id: str
+    start_pose: tuple[float, float, float]
+    staging_pose: tuple[float, float, float]
+    entry_xy: tuple[float, float]
+    pose_count: int
+    path_length_m: float
+    checks: tuple[str, ...]
+
+    def to_metadata(self) -> dict:
+        return {
+            "schema": "vln.carla.dynamic_joint_only_admission.v1",
+            "mode": "dynamic_joint_only",
+            "bay_id": self.bay_id,
+            "slot_node_id": self.slot_node_id,
+            "approach_node_id": self.approach_node_id,
+            "candidate_id": self.candidate_id,
+            "endpoint_id": self.endpoint_id,
+            "start_pose": {
+                "x": round(self.start_pose[0], 6),
+                "y": round(self.start_pose[1], 6),
+                "yaw_rad": round(self.start_pose[2], 9),
+            },
+            "staging_pose": {
+                "x": round(self.staging_pose[0], 6),
+                "y": round(self.staging_pose[1], 6),
+                "yaw_rad": round(self.staging_pose[2], 9),
+            },
+            "entry_xy": [round(self.entry_xy[0], 6), round(self.entry_xy[1], 6)],
+            "pose_count": self.pose_count,
+            "path_length_m": round(self.path_length_m, 6),
+            "checks": list(self.checks),
+            "semantics": (
+                "no static graph route is planned or consulted for this "
+                "target; the evaluated joint connector trajectory is the "
+                "executed route and the pre-execution safety gate, the "
+                "single-use Kernel permit and parking.move remain the only "
+                "motion authority"
+            ),
+        }
+
+
+def validate_dynamic_joint_only_admission(
+    *,
+    binding: Any,
+    plan: JointConnectorExecutionPlan,
+    task_start_pose: Optional[Sequence[Optional[float]]] = None,
+    start_position_tolerance_m: float = _LIVE_START_TOLERANCE_M,
+    start_heading_tolerance_deg: float = _LIVE_START_HEADING_TOLERANCE_DEG,
+) -> DynamicJointOnlyAdmission:
+    """Admission control for the dynamic joint-only navigation mode.
+
+    Every condition is checked fail-closed with a specific reason; there is
+    no fallback to a static identity and no silent acceptance:
+
+    * the binding is ``bound`` on a dynamically registered slot (a static
+      slot is rejected: it owns a graph route and must use it);
+    * the joint plan was built for exactly this bound target;
+    * a measured production profile is registered for the identity and
+      carries a finite Entry point;
+    * the evaluated staging pose lies outside the measured bay polygon;
+    * the plan's recorded start pose matches the task's declared start
+      (position always; heading when the task declares one). The live
+      vehicle is still checked separately by :func:`require_live_start`.
+    """
+
+    checks: list[str] = []
+    status = getattr(binding, "status", None)
+    bay_id = getattr(binding, "bay_id", None)
+    slot_node_id = getattr(binding, "slot_node_id", None)
+    if status != "bound":
+        raise ValueError(f"binding status {status!r} is not bound")
+    if type(bay_id) is not str or not bay_id.strip():
+        raise ValueError("bound binding must carry bay_id")
+    if type(slot_node_id) is not str or not slot_node_id.strip():
+        raise ValueError("bound binding must carry slot_node_id")
+    if slot_node_id in STATIC_PARKING_SLOT_NODE_IDS:
+        raise ValueError(
+            f"slot {slot_node_id!r} owns a static graph approach; static "
+            "targets must use the static graph route, not dynamic joint-only "
+            "mode"
+        )
+    checks.append("binding_bound_dynamic_slot")
+    if not isinstance(plan, JointConnectorExecutionPlan):
+        raise TypeError("plan must be a JointConnectorExecutionPlan")
+    plan_bay_id = plan.candidate_id.split(":", 1)[0]
+    if plan_bay_id != bay_id:
+        raise ValueError(
+            f"joint plan {plan.candidate_id!r} was not built for the bound "
+            f"target {bay_id!r}"
+        )
+    checks.append("plan_identity_matches_binding")
+    profile = resolve_target_profile(bay_id, slot_node_id)
+    if profile is None:
+        raise ValueError(
+            "no measured production target profile registered for "
+            f"{bay_id!r}/{slot_node_id!r}"
+        )
+    approach_node_id = str(profile.approach_node_id)
+    if not approach_node_id.strip():
+        raise ValueError("registered profile has no approach node id")
+    checks.append("measured_profile_registered")
+    staging_xy = (plan.staging_pose[0], plan.staging_pose[1])
+    if _point_in_polygon(staging_xy[0], staging_xy[1], profile.bay_polygon):
+        raise ValueError(
+            "joint plan staging pose is inside the measured bay polygon"
+        )
+    checks.append("staging_outside_bay_polygon")
+    entry_xy = (
+        _finite(profile.entry_xy[0], "profile.entry_xy.x"),
+        _finite(profile.entry_xy[1], "profile.entry_xy.y"),
+    )
+    checks.append("entry_geometry_finite")
+    poses = plan.poses
+    path_length_m = float(
+        sum(
+            math.hypot(
+                poses[index + 1][0] - poses[index][0],
+                poses[index + 1][1] - poses[index][1],
+            )
+            for index in range(len(poses) - 1)
+        )
+    )
+    if task_start_pose is not None:
+        task_x = _finite(task_start_pose[0], "task_start_pose.x")
+        task_y = _finite(task_start_pose[1], "task_start_pose.y")
+        position_error = math.hypot(
+            plan.start_pose[0] - task_x, plan.start_pose[1] - task_y
+        )
+        if position_error > start_position_tolerance_m:
+            raise ValueError(
+                "joint plan start pose is "
+                f"{position_error:.3f} m from the task start "
+                f"(tolerance {start_position_tolerance_m:.3f} m)"
+            )
+        checks.append("plan_start_matches_task_start_position")
+        task_yaw = (
+            task_start_pose[2]
+            if len(task_start_pose) > 2 and task_start_pose[2] is not None
+            else None
+        )
+        if task_yaw is not None:
+            task_yaw = _finite(task_yaw, "task_start_pose.yaw_rad")
+            heading_error = abs(
+                _wrap_deg(
+                    math.degrees(plan.start_pose[2] - float(task_yaw))
+                )
+            )
+            if heading_error > start_heading_tolerance_deg:
+                raise ValueError(
+                    "joint plan start heading differs from the task start "
+                    f"by {heading_error:.3f} deg (tolerance "
+                    f"{start_heading_tolerance_deg:.3f} deg)"
+                )
+            checks.append("plan_start_matches_task_start_heading")
+    return DynamicJointOnlyAdmission(
+        bay_id=bay_id,
+        slot_node_id=slot_node_id,
+        approach_node_id=approach_node_id,
+        candidate_id=plan.candidate_id,
+        endpoint_id=plan.endpoint_id,
+        start_pose=tuple(float(value) for value in plan.start_pose),
+        staging_pose=tuple(float(value) for value in plan.staging_pose),
+        entry_xy=entry_xy,
+        pose_count=len(poses),
+        path_length_m=path_length_m,
+        checks=tuple(checks),
+    )
 
 
 def fixed_route_arbitration(

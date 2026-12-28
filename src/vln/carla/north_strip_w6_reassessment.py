@@ -233,6 +233,27 @@ class W6Inputs:
     wheelbase_m: float
     max_steer_rad: float
     stripped_north_segment_note: str
+    #: EXP-04-WP3-A reference-frame semantics. The planned path poses are
+    #: ACTOR-ORIGIN reference: the production motion loop reads the live ego
+    #: (actor-origin) state and drives it onto the planned poses, so the
+    #: nominal execution position of the vehicle geometry IS the path pose -
+    #: every footprint/clearance audit in the search places the footprint at
+    #: the path pose. This offset (origin ahead of the effective rear axle,
+    #: MEASURED on EXP-02 for vehicle.dodge.charger: 1.548 m) applies ONLY
+    #: to the steering-demand gate through the rigid-body curvature
+    #: transformation k_rear = k_origin / sqrt(1 - (d*k_origin)^2):
+    #: the classic atan(L*k) demand would understate the real command for an
+    #: origin-referenced arc (the EXP-02 saturation root cause). None/0
+    #: keeps the classic rear-referenced demand (legacy behaviour).
+    vehicle_origin_offset_m: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        offset = self.vehicle_origin_offset_m
+        if offset is not None:
+            if type(offset) not in (int, float) or not math.isfinite(offset):
+                raise ValueError("vehicle_origin_offset_m must be finite or None")
+            if offset < 0.0:
+                raise ValueError("vehicle_origin_offset_m must be non-negative")
 
     @property
     def min_legal_radius_m(self) -> float:
@@ -278,6 +299,19 @@ class W6Inputs:
             "max_steer_deg": round(math.degrees(self.max_steer_rad), 6),
             "min_legal_radius_m": round(self.min_legal_radius_m, 6),
             "north_segment": self.stripped_north_segment_note,
+            "vehicle_origin_offset_m": (
+                None
+                if self.vehicle_origin_offset_m is None
+                else round(self.vehicle_origin_offset_m, 6)
+            ),
+            "reference_frame_note": (
+                "path poses are actor-origin reference (the controller drives "
+                "the vehicle origin onto them); the footprint audit always "
+                "places the vehicle geometry at the path pose; the origin "
+                "offset applies only to the steering-demand gate via the "
+                "rigid-body curvature transformation "
+                "k_rear = k_origin / sqrt(1 - (d*k_origin)^2)"
+            ),
         }
 
 

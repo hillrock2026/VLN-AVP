@@ -172,11 +172,20 @@ class ParkingScenario:
             MappingProxyType({key: float(self.spawn[key]) for key in ("x", "y", "z", "yaw_deg")}),
         )
         if (self.target_bay, self.target_slot_node) not in SUPPORTED_TARGETS:
-            raise ValueError(
-                "unsupported target pair "
-                f"{self.target_bay!r}/{self.target_slot_node!r}; registered "
-                f"pairs are {sorted(SUPPORTED_TARGETS)}"
-            )
+            # Dynamically bridged bays register after this module was
+            # imported (SUPPORTED_TARGETS is an import-time snapshot). Fall
+            # back to the live registry so a bridged dynamic pair stays
+            # identity-checked against a registered entity — never free-form.
+            try:
+                live = bay_entity(self.target_bay)
+            except KeyError:
+                live = None
+            if live is None or live.slot_node_id != self.target_slot_node:
+                raise ValueError(
+                    "unsupported target pair "
+                    f"{self.target_bay!r}/{self.target_slot_node!r}; registered "
+                    f"pairs are {sorted(SUPPORTED_TARGETS)}"
+                )
         if self.parked_obstacle_bay is not None:
             if self.parked_obstacle_bay not in REGISTERED_BAY_IDS:
                 raise ValueError(

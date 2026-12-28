@@ -2258,7 +2258,9 @@ def main(
         obstacles = _load_obstacles(Path(args.geometry_probe))
         base["obstacle_point_count"] = len(obstacles)
         base["obstacles"] = [list(point) for point in obstacles]
-        terminal_config = terminal_correction_config_for_bay(profile.bay_polygon)
+        terminal_config = terminal_correction_config_for_bay(
+            profile.bay_polygon, terminal_pose=profile.slot_pose
+        )
         base["terminal_correction_policy"] = terminal_config.to_metadata()
     except Exception as error:
         base["status"] = "ENTRY_REJECTED"
@@ -2383,11 +2385,19 @@ def main(
             approach_tx = (
                 run_root / "approach" / "kernel_bridge_transactions.jsonl"
             )
-            if alignment_tx.is_file():
-                evidence_inputs = [alignment_tx]
-            elif approach_tx.is_file():
-                evidence_inputs = [approach_tx]
-            else:
+            # Both stage files contribute real closed-loop motion records:
+            # the alignment stage may have made no forward motion at all
+            # (EXP-05 attempt 15: a stale alignment-only file with zero
+            # qualified FORWARD phases made the analysis fail and silently
+            # dropped the entry audit onto the archived production
+            # reference). The union is analyzed; phases stay deduplicated by
+            # the analyzer's own phase qualification.
+            evidence_inputs = [
+                path
+                for path in (alignment_tx, approach_tx)
+                if path.is_file()
+            ]
+            if not evidence_inputs:
                 evidence_inputs = [run_root]
             if calibration_requested:
                 if (

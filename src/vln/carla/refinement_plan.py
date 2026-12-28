@@ -210,10 +210,12 @@ def measure_real_bbox_clearance(
 
 
 def _config(
-    tolerances: RefinementTolerances, bay_polygon
+    tolerances: RefinementTolerances,
+    bay_polygon,
+    terminal_pose: tuple[float, float, float] | None = None,
 ) -> TerminalCorrectionConfig:
     return replace(
-        terminal_correction_config_for_bay(bay_polygon),
+        terminal_correction_config_for_bay(bay_polygon, terminal_pose=terminal_pose),
         reverse_max_distance_m=tolerances.reverse_max_distance_m,
         reverse_speed_cap_mps=tolerances.reverse_speed_cap_mps,
         reverse_max_sim_seconds=tolerances.reverse_max_sim_seconds,
@@ -484,7 +486,15 @@ def plan_refinement_path(
         real_bbox_clearance = None
         real_floor = None
         trajectory_residual_floor = None
-    config = _config(tolerances, bay_polygon)
+    config = _config(
+        tolerances,
+        bay_polygon,
+        terminal_pose=(
+            float(target.x),
+            float(target.y),
+            float(target.heading_rad),
+        ),
+    )
     # The current boundary clearance is the no-regression floor.
     boundary_floor = (
         current.boundary_clearance_m

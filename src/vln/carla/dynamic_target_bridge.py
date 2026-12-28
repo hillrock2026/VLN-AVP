@@ -40,6 +40,7 @@ from vln.carla.parking_target_descriptor import (
     register_dynamic_descriptor,
 )
 from vln.carla.parking_verdict import PARKING_FOOTPRINT
+from vln.parking.alignment import AlignmentTolerances
 from vln.carla.target_profiles import ParkingTargetProfile, register_dynamic_profile
 
 OCCUPANCY_CLEAR = "CLEAR_AT_TESTED_QUERY"
@@ -340,7 +341,20 @@ def bridge_discovery_target(
         0.5 * (edge[0][0] + edge[1][0]),
         0.5 * (edge[0][1] + edge[1][1]),
     )
-    standoff_m = min(1.2, max(0.4, float(approach_depth) * 0.4))
+    # EXP-05 alignment-consistency: the staging/reference must keep the whole
+    # origin-referenced footprint outside the bay polygon with the Alignment
+    # boundary tolerance at every staging-grid offset - the same measured
+    # convention as the static east11 sibling of this bay family (standoff
+    # 2.9 m for a 5.006 m footprint: entry_xy = the polygon mouth, reference
+    # 2.9 m outside). The legacy 1.2 m cap put the 5.0 m vehicle's nose 1.3 m
+    # inside the bay at staging and failed the production boundary gate.
+    legacy_standoff_m = min(1.2, max(0.4, float(approach_depth) * 0.4))
+    standoff_m = max(
+        legacy_standoff_m,
+        PARKING_FOOTPRINT.half_length
+        + AlignmentTolerances().boundary_clearance_m
+        + 0.2,
+    )
     reasons.append(f"occupancy:{OCCUPANCY_CLEAR}@{captured_at.isoformat()}")
     reasons.append(f"side:{side}")
 
@@ -416,6 +430,20 @@ def _entry_payload(bridged: BridgedTarget) -> dict:
     inward = (-outward[0], -outward[1])
     staging_x = bridged.mouth_xy[0] + outward[0] * bridged.standoff_m
     staging_y = bridged.mouth_xy[1] + outward[1] * bridged.standoff_m
+    # The staging reference is the standoff point outside the mouth (the
+    # same semantics as the static descriptors: entry_xy - standoff*forward),
+    # never the mouth itself: the mouth lies on the slot polygon edge and an
+    # on-edge point fails the AlignmentTarget in-polygon rejection.
+    reference_xy = (staging_x, staging_y)
+    # The acceptance region must contain its own staging point, which sits
+    # standoff_m beyond the mouth on the open side (plus the connector
+    # search's endpoint tolerance, covered by margin); a plain margin < the
+    # standoff would make the region geometrically unsatisfiable.
+    outward_margin = bridged.standoff_m + margin
+    x_min = min(xs) - (outward_margin if outward[0] < 0 else margin)
+    x_max = max(xs) + (outward_margin if outward[0] > 0 else margin)
+    y_min = min(ys) - (outward_margin if outward[1] < 0 else margin)
+    y_max = max(ys) + (outward_margin if outward[1] > 0 else margin)
     open_direction = {
         "direction_id": f"{bridged.bay_id}_approach_end",
         "mouth_xy_m": [bridged.mouth_xy[0], bridged.mouth_xy[1]],
@@ -466,7 +494,7 @@ def _entry_payload(bridged: BridgedTarget) -> dict:
                     "y_m": bridged.center[1],
                     "yaw_deg": bridged.heading_deg,
                 },
-                "reference_xy_m": [bridged.mouth_xy[0], bridged.mouth_xy[1]],
+                "reference_xy_m": [reference_xy[0], reference_xy[1]],
                 "standoff_m": bridged.standoff_m,
                 "standoffs_m": [bridged.standoff_m],
                 "lateral_offsets_m": [0.0],
@@ -482,8 +510,8 @@ def _entry_payload(bridged: BridgedTarget) -> dict:
                     }
                 ],
                 "alignment_region_m": {
-                    "x_m": [min(xs) - margin, max(xs) + margin],
-                    "y_m": [min(ys) - margin, max(ys) + margin],
+                    "x_m": [x_min, x_max],
+                    "y_m": [y_min, y_max],
                 },
                 "slot_polygon": [[x, y] for x, y in bridged.polygon],
                 "fully_outside_standoff_m": bridged.standoff_m,
@@ -544,6 +572,48 @@ def register_bridged_target(
         )
     )
     profile = register_dynamic_profile(descriptor)
+    # EXP-05 attempt 17: the Entry driver resolves its fixed route through
+    # ``profile.entry_route`` (select_profile_entry_route), not through the
+    # registered selector. Give the dynamic profile the same straight sampled
+    # variant the selector uses as its candidate zero: the measured
+    # straight-in Entry is collinear through the mouth, and the mouth
+    # waypoint's kink under real stop-pose jitter (~1.4 deg steering demand)
+    # routed the production route into the per-direction steering-evidence
+    # gate and left the driver with no execution-ready candidate. The
+    # straight variant carries zero steering demand and is qualified by the
+    # pooled closed-loop evidence. Static targets are untouched: only this
+    # process-registered dynamic profile entry is replaced.
+    from dataclasses import replace as _dc_replace  # noqa: PLC0415
+
+    from vln.carla.target_profile_factories import (  # noqa: PLC0415
+        build_descriptor_entry_route,
+    )
+    from vln.carla.target_profiles import (  # noqa: PLC0415 - process-local
+        PARKING_TARGET_PROFILES,
+    )
+
+    def _dynamic_straight_entry_route(
+        *,
+        task_id: str,
+        actual_pose: Sequence[float],
+        obstacle_points: Sequence[Sequence[float]] = (),
+        tolerances=None,
+        budget=None,
+    ):
+        return build_descriptor_entry_route(
+            descriptor,
+            task_id=task_id,
+            actual_pose=actual_pose,
+            obstacle_points=obstacle_points,
+            tolerances=tolerances,
+            budget=budget,
+            include_mouth_waypoint=False,
+        )
+
+    profile = _dc_replace(profile, entry_route=_dynamic_straight_entry_route)
+    PARKING_TARGET_PROFILES[
+        (bridged.bay_id, bridged.slot_node_id)
+    ] = profile
     entity = register_dynamic_bay_entity(
         BayEntity(
             bay_id=bridged.bay_id,
@@ -552,6 +622,105 @@ def register_bridged_target(
             center=bridged.center,
         )
     )
+    # EXP-05: the live stage machine resolves Entry routes through the two
+    # static registries (approach endpoint evaluation, Entry selection,
+    # entry recovery). Register the descriptor-driven measured route under
+    # this process-registered dynamic identity so every downstream consumer
+    # behaves exactly as for a static target. The selected-route adapter is
+    # the same production selection the static descriptor targets use:
+    # the measured descriptor route is candidate zero, and the
+    # recovery/replan branches search the same audited scene-derived
+    # families with the fresh closed-loop evidence.
+    # EXP-05 attempts 12/13 recorded two defects on the way here: the
+    # earlier fail-closed adapter rejected the alignment Entry precondition
+    # purely on the recovery flags (recover_from_rejection is the normal
+    # mode whenever fresh evidence exists), and the mouth waypoint made the
+    # "straight Entry" route non-straight under real stop-pose jitter
+    # (0.255 deg steering demand), which routed it into the per-direction
+    # steering-evidence gate (200 usable samples per direction) that no
+    # bounded maneuver set at this spawn geometry can satisfy - a static
+    # flow satisfies it only through its long drive to the bay. The
+    # selected fixed route is therefore the exact straight segment from the
+    # measured pose to the measured bay target (the mouth lies on it by
+    # construction of the staging standoff); it carries zero steering
+    # demand, so the reachability layer consumes the pooled closed-loop
+    # evidence, exactly as for the static straight-in profiles. The
+    # approach-side ENTRY_ROUTE_BUILDERS registration keeps the original
+    # waypoint route byte-identical.
+    from vln.carla.entry_scene import (  # noqa: PLC0415 - process-local
+        ENTRY_ROUTE_BUILDERS,
+        ENTRY_ROUTE_SELECTORS,
+        _selected_entry_route,
+    )
+    from vln.carla.target_profile_factories import (  # noqa: PLC0415
+        build_descriptor_alignment_target,
+        build_descriptor_entry_route,
+    )
+
+    registry_key = (bridged.bay_id, bridged.slot_node_id)
+    if registry_key not in ENTRY_ROUTE_BUILDERS:
+        ENTRY_ROUTE_BUILDERS[registry_key] = profile.entry_route
+    if registry_key not in ENTRY_ROUTE_SELECTORS:
+
+        def _selected_dynamic_entry_route(
+            *,
+            task_id,
+            actual_pose,
+            obstacle_points=(),
+            tolerances=None,
+            budget=None,
+            recover_from_rejection=False,
+            recovery_evidence_mode="live",
+            recovery_evidence_now_utc=None,
+            recovery_evidence_expectation=None,
+            recovery_closed_loop_evidence=None,
+            include_alignment_replan=False,
+            planning_only=False,
+        ):
+            fixed_route, fixed_audit = build_descriptor_entry_route(
+                descriptor,
+                task_id=task_id,
+                actual_pose=actual_pose,
+                obstacle_points=obstacle_points,
+                tolerances=tolerances,
+                budget=budget,
+                include_mouth_waypoint=False,
+            )
+
+            def alignment_target_factory(**kwargs):
+                return build_descriptor_alignment_target(
+                    descriptor, **kwargs
+                )
+
+            return _selected_entry_route(
+                task_id=task_id,
+                actual_pose=(
+                    float(actual_pose[0]),
+                    float(actual_pose[1]),
+                    float(actual_pose[2]),
+                ),
+                fixed_route=fixed_route,
+                fixed_audit=fixed_audit,
+                entry_xy=descriptor.entry_reference.entry_xy,
+                slot_pose=descriptor.entry_reference.target_pose,
+                bay_polygon=descriptor.bay_geometry.slot_polygon,
+                alignment_target_factory=alignment_target_factory,
+                obstacle_points=obstacle_points,
+                tolerances=tolerances,
+                budget=budget,
+                recover_from_rejection=bool(recover_from_rejection),
+                recovery_evidence_mode=recovery_evidence_mode,
+                recovery_evidence_now_utc=recovery_evidence_now_utc,
+                recovery_evidence_expectation=recovery_evidence_expectation,
+                recovery_closed_loop_evidence=recovery_closed_loop_evidence,
+                include_alignment_replan=bool(include_alignment_replan),
+                planning_only=bool(planning_only),
+            )
+
+        _selected_dynamic_entry_route.__name__ = (
+            f"{descriptor.target_id}_entry_route_selected"
+        )
+        ENTRY_ROUTE_SELECTORS[registry_key] = _selected_dynamic_entry_route
     return descriptor, profile, entity
 
 

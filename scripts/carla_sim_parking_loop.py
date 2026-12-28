@@ -1841,7 +1841,9 @@ def _execute_entry(
         collision_count=len(collision_events),
     )
     tolerances = route.tolerances
-    terminal_config = terminal_correction_config_for_bay(route.bay_polygon)
+    terminal_config = terminal_correction_config_for_bay(
+        route.bay_polygon, terminal_pose=route.target_pose
+    )
 
     def _checks(measurement, state) -> dict:
         return {
@@ -2097,7 +2099,9 @@ def _execute_refinement(
         tolerances=tolerances,
     )
     config = replace(
-        terminal_correction_config_for_bay(profile.bay_polygon),
+        terminal_correction_config_for_bay(
+            profile.bay_polygon, terminal_pose=profile.slot_pose
+        ),
         reverse_max_distance_m=tolerances.reverse_max_distance_m,
         reverse_speed_cap_mps=tolerances.reverse_speed_cap_mps,
         reverse_max_sim_seconds=tolerances.reverse_max_sim_seconds,
